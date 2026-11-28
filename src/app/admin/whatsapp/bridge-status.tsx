@@ -1,23 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useUser } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 export default function BridgeStatusCard() {
   const [st, setSt] = useState<any>(null);
   const [err, setErr] = useState("");
+  const { user } = useUser();
+  const uid = user?.uid || "";
   useEffect(() => {
+    if (!uid) return;
     let alive = true;
+    let fails = 0;
     const load = async () => {
       try {
+        try { await user?.getIdToken(); } catch (_) {}
         const r: any = await httpsCallable(getFunctions(), "getBridgeStatus")({});
+        fails = 0;
         if (alive) { setSt(r.data); setErr(""); }
-      } catch (e: any) { if (alive) setErr(e?.message || "تعذر قراءة حالة البوت"); }
+      } catch (e: any) {
+        fails++;
+        if (alive && fails >= 3 && !st) setErr("تعذر قراءة حالة البوت، هنحاول تاني.");
+      }
     };
     load();
-    const t = setInterval(load, 4000);
+    const t = setInterval(load, 5000);
     return () => { alive = false; clearInterval(t); };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
   const setR = async (hours: number) => { try { await httpsCallable(getFunctions(), "setBridgeRestriction")({ hours }); } catch (e: any) { setErr(e?.message || "فشل"); } };
   if (!st) return err ? <div className="rounded-xl border p-3 text-sm text-red-600" dir="rtl">{err}</div> : null;
   const restrictedBox = st.restrictedUntil ? (
