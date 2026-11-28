@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import dynamic from "next/dynamic";
 const CampaignsTab = dynamic(() => import("./campaigns-tab"), { ssr: false, loading: () => <div className="p-6 text-sm text-muted-foreground" dir="rtl">بيحمّل الحملات...</div> });
+const SmartBot = dynamic(() => import("./smart-bot"), { ssr: false });
 const BridgeStatusCard = dynamic(() => import("./bridge-status"), { ssr: false });
 import { ImageField, MAX_STEPS } from "./bot-extras";
 import { BotItemsEditor, loadItems, defaultItems, defaultHandoffKeywords, DEF_HANDOFF, type BotItem, type Handoff } from "./bot-items";
@@ -501,6 +502,8 @@ export default function AdminWhatsApp() {
               />
             </CardContent>
           </Card>
+
+          <SmartBot />
 
           <Button onClick={saveSettings} disabled={savingSettings} className="rounded-xl gap-2">
             {savingSettings ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />} حفظ الإعدادات
