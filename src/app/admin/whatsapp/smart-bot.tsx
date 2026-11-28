@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useToast } from "@/hooks/use-toast";
 
-const RES: Record<string, string> = { sent: "اتبعت", no_wallet: "مفيش محفظة", "refused:none": "رفض: غير مربوط", "refused:duplicate": "رفض: رقم مكرر", "refused:unverified": "رفض: غير متحقق", "refused:mismatch": "رفض: غير مطابق", "refused:bad_number": "رفض: رقم غير صالح" };
+const RES: Record<string, string> = { sent: "اتبعت", no_wallet: "مفيش محفظة", "refused:none": "رفض: غير مربوط", "refused:duplicate": "رفض: رقم مكرر", ask_id: "طلب ID (أكتر من حساب)", id_ok: "ID صحيح: اتبعت", id_wrong: "ID غلط", id_limited: "رفض: تجاوز المحاولات", "refused:unverified": "رفض: غير متحقق", "refused:mismatch": "رفض: غير مطابق", "refused:bad_number": "رفض: رقم غير صالح" };
 
 export default function SmartBot() {
   const { toast } = useToast();
@@ -48,7 +48,9 @@ export default function SmartBot() {
           <p className="text-xs text-muted-foreground">بيرد بالرصيد فقط لو رقم واتساب مطابق لحساب واحد بالظبط ومتحقق منه. أي حالة تانية (غير مربوط، مكرر، غير متحقق) بيرد برد ثابت واحد بدون تفاصيل.</p>
           <div><div className="text-sm font-bold mb-1">عبارات السؤال (كل سطر عبارة)</div><Textarea rows={5} value={kw} onChange={(e) => setKw(e.target.value)} /></div>
           <div><div className="text-sm font-bold mb-1">نص الرد (استخدم {"{balance}"} و {"{name}"})</div><Textarea rows={3} value={w.replyText} onChange={(e) => setW({ replyText: e.target.value })} /></div>
-          <div><div className="text-sm font-bold mb-1">الرد لو الرقم غير مربوط/غير متحقق/مكرر</div><Textarea rows={3} value={w.notLinkedText} onChange={(e) => setW({ notLinkedText: e.target.value })} /></div>
+          <div><div className="text-sm font-bold mb-1">الرد لو الرقم مربوط بأكتر من حساب (بيطلب الرقم التعريفي ID)</div><Textarea rows={3} value={w.askIdText} onChange={(e) => setW({ askIdText: e.target.value })} /></div>
+          <div className="flex items-center gap-2"><div className="text-sm font-bold">أقصى محاولات ID كل ساعة لكل رقم</div><Input type="number" className="w-24" value={w.maxAttempts} onChange={(e) => setW({ maxAttempts: Number(e.target.value) })} /></div>
+          <div><div className="text-sm font-bold mb-1">الرد لو الرقم غير مربوط/غير متحقق أو الـ ID غلط</div><Textarea rows={3} value={w.notLinkedText} onChange={(e) => setW({ notLinkedText: e.target.value })} /></div>
         </div>
         <div className="space-y-3 border-t pt-4">
           <div className="flex items-center gap-3"><Switch checked={a.enabled} onCheckedChange={(v) => setA({ enabled: v })} /><b>رد الذكاء الاصطناعي على أسئلة المنصة</b></div>
