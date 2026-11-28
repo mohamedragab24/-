@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { collection } from "firebase/firestore";
 import { useFirestore, useCollection, useMemoFirebase, initializeFirebase } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
@@ -51,6 +51,10 @@ export default function AdminSessionRecordings() {
       setDiagText(out || "مفيش تسجيلات بوت");
     } catch (e: any) { toast({ variant: "destructive", title: "تعذر التشخيص", description: e?.message }); }
   };
+  const [recMode, setRecMode] = useState<string>("");
+  const loadMode = async () => { try { const r: any = await httpsCallable(fns(), "adminSetBotRecordingMode")({}); setRecMode(r.data?.mode || "web"); } catch (_) {} };
+  const setMode = async (mode: string) => { try { const r: any = await httpsCallable(fns(), "adminSetBotRecordingMode")({ mode }); setRecMode(r.data?.mode); toast({ title: mode === "mix" ? "التسجيل بقى mix (صوت + فيديو)" : "التسجيل بقى صفحة التسجيل" }); } catch (e: any) { toast({ variant: "destructive", title: "فشل", description: e?.message }); } };
+  useEffect(() => { loadMode(); }, []);
   const retry = async (id: string) => {
     try {
       const r: any = await httpsCallable(fns(), "adminRetrySessionRecording")({ requestId: id });
@@ -75,6 +79,8 @@ export default function AdminSessionRecordings() {
       </div>
       <Button variant="outline" onClick={checkAgora} className="font-black">فحص إعدادات التسجيل (Agora + صفحة التسجيل)</Button>
       <Button variant="outline" onClick={diagBot} className="font-black mr-2">تشخيص آخر تسجيلات البوت</Button>
+      <div className="flex flex-wrap items-center gap-2 text-sm" dir="rtl"><span className="font-bold">وضع تسجيل البوت:</span><Button size="sm" variant={recMode === "mix" ? "default" : "outline"} onClick={() => setMode("mix")}>mix (صوت + فيديو القناة)</Button><Button size="sm" variant={recMode === "web" ? "default" : "outline"} onClick={() => setMode("web")}>صفحة التسجيل (سبورة وملفات)</Button><span className="text-xs text-muted-foreground">لو الشاشة سودة جرّب mix.</span></div>
+      {diagText && <Button size="sm" variant="outline" className="font-black" onClick={async () => { try { await navigator.clipboard.writeText(diagText); } catch (_) { const t = document.createElement("textarea"); t.value = diagText; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); } toast({ title: "تم نسخ التشخيص" }); }}>نسخ التشخيص</Button>}
       {diagText && <pre dir="ltr" className="text-xs bg-muted rounded-xl p-3 whitespace-pre-wrap break-all max-h-96 overflow-auto select-all">{diagText}</pre>}
       <Card className="rounded-3xl overflow-hidden">
         <Table>
