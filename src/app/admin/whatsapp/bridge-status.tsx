@@ -19,6 +19,37 @@ function CodeBox({ s, label }: { s: any; label: string }) {
   return null;
 }
 
+
+/** سبب غياب كود الربط لرقم إضافي (من آخر طلب كود) */
+function codeWhy(bk: any): { text: string; bad: boolean } | null {
+  if (bk.up || bk.pairingCode || bk.state === "limit") return null;
+  const rq = Number(bk.requestAt || 0);
+  const now = Number(bk.nowMs || Date.now());
+  const cs = bk.codeStatus;
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  const bridgeDead = bk.seenAgoSec === null || bk.seenAgoSec > 120;
+  if (rq && now - rq < 180000 && (!cs || Number(cs.requestAt || 0) < rq)) {
+    if (bridgeDead) return { bad: true, text: `الطلب اتسجل ${hm(rq)} لكن البريدج مش بيبعت نبض${bk.seenAgoSec === null ? " (الرقم ده عمره ما ظهر من البريدج)" : ` (آخر نبض من ${Math.round(bk.seenAgoSec / 60)} دقيقة)`}. غالبًا البريدج واقف أو بيعيد التشغيل أو لسه ما قرأش إعداد الرقم. استنى دقيقتين وجرب تاني.` };
+    return { bad: false, text: `الطلب اتسجل ${hm(rq)} والبريدج شغال، لكن لسه ما ردش. ممكن يكون في حد الدقيقة/الساعة (حد أقصى 4 أكواد في الساعة لكل رقم) أو نسخة البريدج الحالية لا تُبلّغ بالسبب. استنى 30 ثانية.` };
+  }
+  if (cs && cs.reason && Number(cs.requestAt || 0) >= rq && now - Number(cs.atMs || 0) < 3600000) {
+    const m: Record<string, string> = {
+      waiting: "البريدج استلم الطلب وبيجهّز الكود. استنى لحد 30 ثانية.",
+      ok: "الكود اتولّد. لو ما ظهرش قدامك دوس «تحديث» أو استنى ثواني.",
+      rate_hour: `وصل الحد: 4 أكواد في الساعة لهذا الرقم. جرب بعد ${Math.ceil(Number(cs.waitSec || 0) / 60)} دقيقة تقريبًا.`,
+      gap: `لازم نستنى بين كودين. جرب بعد ${Number(cs.waitSec || 0)} ثانية.`,
+      registered: "الرقم ده مربوط بالفعل على جلسة محفوظة، فواتساب مش هيدّي كود جديد. لو عايز تربطه من الأول احذف الرقم وأضفه تاني.",
+      already_connected: "الرقم متصل أصلًا، مفيش داعي لكود.",
+      not_started: "الرقم ده لسه ما بدأش في البريدج (مش مفعّل أو مرفوض). راجع الإعدادات وحد الأرقام المتصلة.",
+      no_phone: "مفيش رقم محفوظ لهذه الخانة.",
+      failed: `واتساب رفض توليد الكود${cs.error ? " (" + cs.error + ")" : ""}. جرب بعد دقيقة.`,
+    };
+    const bad = ["rate_hour", "gap", "registered", "not_started", "no_phone", "failed"].includes(cs.reason);
+    return { bad, text: m[cs.reason] || "حالة غير معروفة: " + cs.reason };
+  }
+  return null;
+}
+
 export default function BridgeStatusCard() {
   const [st, setSt] = useState<any>(null);
   const stRef = useRef<any>(null);
@@ -143,6 +174,7 @@ export default function BridgeStatusCard() {
           </div>
           {bk.state === "limit" ? <div className="text-sm text-red-700">{bk.error || "وصلت للحد الأقصى للأرقام المتصلة"}</div> : null}
           {!bk.up && bk.pairingCode ? <CodeBox s={{ ...bk, phone: bk.configuredPhone }} label={"الرقم " + (i + 2)} /> : null}
+          {(() => { const w = codeWhy(bk); return w ? <div className={"text-sm rounded-lg p-2 border " + (w.bad ? "border-red-300 bg-red-50 text-red-800" : "border-blue-300 bg-blue-50 text-blue-900")}>{w.text}</div> : null; })()}
           {!bk.up && !bk.pairingCode && bk.state !== "limit" ? <div className="text-sm">{bk.state === "idle" ? "الكود انتهى ومحدش ربط. اضغط «كود جديد»." : "بيجهّز كود الربط... استنى لحد 30 ثانية."}</div> : null}
           {!bk.up && bk.state !== "limit" ? <button className="rounded-lg border px-3 py-1.5 text-sm bg-white" disabled={busy === "code" + id} onClick={() => call("setBridgeSlot", { action: "code", slot: id }, "code" + id)}>{busy === "code" + id ? "..." : "كود جديد"}</button> : null}
           <label className="flex items-center gap-2 text-sm">
