@@ -48,9 +48,14 @@ const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, 'auth');
 const PORT = Number(process.env.PORT || 8080);
 const ALLOW_GROUPS = String(process.env.BRIDGE_ALLOW_GROUPS || '0') === '1';
 const PREFIX = String(process.env.BRIDGE_PREFIX || '').trim();
-let restrictedUntilMs = 0;
+const restrictedUntil = { main: 0, backup: 0 };
+const profileCfg = { loaded: false, autoApply: true, imageUrl: '', about: '', description: '', website: '', address: '', email: '', applyAllAt: 0 };
+const isRestricted = (id) => Number(restrictedUntil[id] || 0) > Date.now();
+const slotCaps = { main: 100, backup: 20 };
+const MAX_SLOTS = Math.max(1, Number(process.env.MAX_SLOTS || 3)); // أقصى عدد أرقام متصلة في نفس الوقت (ذاكرة Hostless Free)
 const slotReady = {};
-const slotCfg = { primary: 'main', backup: { phone: '', enabled: false, sendEnabled: false, requestAt: 0 } };
+const slotCfg = { primary: 'main', paused: {}, extra: {} }; // extra[id] = { phone, enabled, sendEnabled, requestAt }  (backup وأي رقم إضافي)
+const restrictField = (id) => (id === 'main' ? 'untilMs' : 'untilMs_' + id);
 const ENV_PAIR_PHONE = String(process.env.PAIR_PHONE || '').replace(/[^\d]/g, '');
 const AUTH_BACKUP = String(process.env.AUTH_BACKUP || 'on') !== 'off';
 
@@ -83,19 +88,34 @@ function createSlot(CFG) {
   let started = false;
   let sendEnabled = CFG.id === 'main';
   let lastPairAt = 0;
+  let failStamps = [];
+  async function autoRestrict(reason) {
+    const until = Date.now() + 5 * 3600 * 1000;
+    const f = restrictField(CFG.id);
+    restrictedUntil[CFG.id] = until;
+    log('auto-restrict:', reason);
+    if (db) { try { await db.collection('bridgeStatus').doc('restriction').set({ [f]: until, [f + 'Auto']: true, [f + 'Reason']: String(reason).slice(0, 120) }, { merge: true }); } catch (_) {} }
+  }
+  function noteSendFail(err) {
+    if (!/rate-overlimit|429|463|forbidden|403|restrict|not-authorized|401/i.test(String(err))) return;
+    const now = Date.now();
+    failStamps = failStamps.filter((t) => now - t < 600000);
+    failStamps.push(now);
+    if (failStamps.length >= 3 && !isRestricted(CFG.id)) autoRestrict('3 send failures: ' + String(err).slice(0, 60));
+  }
   let pairStamps = [];
   function pairAllowed() {
     const now = Date.now();
     pairStamps = pairStamps.filter((t) => now - t < 3600000);
-    const gap = restrictedUntilMs > now ? 300000 : CFG.manual ? 60000 : 150000;
+    const gap = restrictedUntil[CFG.id] > now ? 300000 : CFG.manual ? 60000 : 150000;
     if (pairStamps.length >= 4 || now - lastPairAt < gap) return false;
     lastPairAt = now; pairStamps.push(now); return true;
   }
-  const canSendSlot = (id) => id === 'main' || slotCfg.backup.sendEnabled;
+  const canSendSlot = (id) => !slotCfg.paused[id] && (id === 'main' || (slotCfg.extra[id] || {}).sendEnabled === true);
   const canSend = () => canSendSlot(CFG.id);
-  function activeSlot() {
-    const order = slotCfg.primary === 'backup' ? ['backup', 'main'] : ['main', 'backup'];
-    return order.find((id) => slotReady[id] && canSendSlot(id)) || null;
+  function activeSlot(newChat) {
+    const order = [slotCfg.primary, ...Object.keys(slots).filter((i) => i !== slotCfg.primary)];
+    return order.find((id) => slotReady[id] && canSendSlot(id) && !(newChat && isRestricted(id))) || null;
   }
   async function shouldHandle(data) {
     if (!ready || !canSend()) return false;
@@ -104,8 +124,9 @@ function createSlot(CFG) {
     if (!want && k !== 'otp' && !k.startsWith('campaign') && data.waId && db) {
       try { want = String(((await db.collection('whatsappConversations').doc(String(data.waId)).get()).data() || {}).slot || ''); } catch (_) {}
     }
-    if (want && slotReady[want] && canSendSlot(want)) return want === CFG.id;
-    return activeSlot() === CFG.id;
+    const newChat = k.startsWith('campaign');
+    if (want && slotReady[want] && canSendSlot(want) && !(newChat && isRestricted(want))) return want === CFG.id;
+    return activeSlot(newChat) === CFG.id;
   }
 // ===== حد إرسال عام (حماية الرقم من الحظر) =====
 // كل الرسائل الصادرة بتعدي من هنا: OTP له أولوية، والحملات بتستنى لو فيه OTP مستني.
@@ -273,6 +294,7 @@ async function start() {
         log('ready — البوت متصل. الرقم:', sock?.user?.id || '؟');
         scheduleAuthBackup('connected');
         sweepOutbox();
+        setTimeout(() => { applyProfile(false).catch((e) => log('profile apply failed:', e.message)); }, 25000);
       }
 
       if (connection === 'close') {
@@ -280,6 +302,8 @@ async function start() {
         connecting = false;
         if (!started) return;
         const code = lastDisconnect?.error?.output?.statusCode;
+        if (db && code && code !== 408) db.collection('bridgeStatus').doc(CFG.id).set({ lastCloseCode: Number(code), lastCloseAt: admin.firestore.FieldValue.serverTimestamp(), ...(code === 403 ? { state: 'banned' } : {}) }, { merge: true }).catch(() => {});
+        if (code === 403) { log('واتساب رجّع 403 (منع/حظر محتمل). مش هعيد المحاولة تلقائيًا.'); return; }
         const loggedOut = code === DisconnectReason.loggedOut;
         log('connection closed:', code || '؟', loggedOut ? '(اتعمل logout — محتاج ربط جديد)' : '— إعادة اتصال بعد 10 ثواني');
         if (CFG.manual && !state.creds.registered) {
@@ -366,7 +390,7 @@ async function handleIncoming(m) {
   const type = map.mediaTypeOf(m);
   const choiceId = map.choiceIdOf(m) || map.choiceFromText(text, lastMenu.get(waId));
 
-  if (OPTOUT_RE.test(String(text || '').trim()) && db) {
+  if (OPTOUT_RE.test(normOpt(text)) && db) {
     try {
       await db.collection('whatsappOptOut').doc(waId).set({ waId, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
       await sock.sendMessage(jid, { text: 'تمام، وقفنا الرسائل الدعائية على رقمك. لو احتجت أي مساعدة ابعتلنا هنا.' });
@@ -439,7 +463,7 @@ async function processOutbox(ref, data) {
       return;
     }
 
-    if (String(data.kind || '').startsWith('campaign') && restrictedUntilMs > Date.now()) {
+    if (String(data.kind || '').startsWith('campaign') && isRestricted(CFG.id)) {
       await ref.set({ status: 'failed', error: 'restricted', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
       log('outbox blocked (account restricted) ->', String(waId).slice(0, 4) + '***');
       return;
@@ -494,6 +518,7 @@ async function processOutbox(ref, data) {
     log('outbox sent ->', waId);
   } catch (e) {
     const err = String(e.message || e).slice(0, 200);
+    if (String(data.kind || '').startsWith('campaign')) noteSendFail(err);
     await ref.set({ status: 'failed', error: err, ...(isOtp ? { text: '[otp]' } : {}), sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
     if (msgRef) await msgRef.set({ status: 'failed' }, { merge: true }).catch(() => {});
     log('outbox failed ->', waId, err);
@@ -534,7 +559,9 @@ function watchOutbox() {
 
 
 // ===== حملات واتساب الإعلانية =====
-const OPTOUT_RE = /^(إيقاف|ايقاف|ايقاف الرسائل|إيقاف الرسائل|stop|unsubscribe)$/i;
+const OPTOUT_RE = /^(ايقاف|ايقاف الرسائل|ايقاف الاشتراك|الغاء|الغاء الرسائل|الغاء الاشتراك|stop|unsubscribe|cancel subscription)$/i;
+const normOpt = (t) => String(t || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/["'«»“”.!؟?،,]/g, '').replace(/\s+/g, ' ').trim();
+const OPTOUT_FOOTER = '\n\nلإيقاف الرسائل ارسل "إلغاء"';
 const IMAGE_MAX_BYTES = 1.5 * 1024 * 1024;
 
 // فحص حجم الصورة قبل الإرسال (من غير تحميلها في الذاكرة)
@@ -567,8 +594,7 @@ async function waitWhileRunning(cref, ms) {
 
 async function campaignTick() {
   if (campaignBusy || !ready || !sock || !db) return;
-  if (!canSend() || activeSlot() !== CFG.id) return;
-  if (restrictedUntilMs > Date.now()) return;
+  if (!canSend() || isRestricted(CFG.id)) return;
   campaignBusy = true;
   try {
     const q = await db.collection('whatsappCampaigns').where('status', '==', 'running').limit(1).get();
@@ -580,24 +606,37 @@ async function campaignTick() {
     while (ready) {
       const c = (await cref.get()).data() || {};
       if (c.status !== 'running') break;
-      if (restrictedUntilMs > Date.now()) { await cref.set({ status: 'paused', pausedReason: 'restricted' }, { merge: true }); log('campaign: وقفت (الرقم مقيّد)'); break; }
+      if (isRestricted(CFG.id)) { log('campaign: الرقم ده مقيّد، بيقف هو بس'); break; }
 
       const day = new Date().toISOString().slice(0, 10);
       const statRef = db.collection('whatsappCampaignStats').doc(day);
-      const sentToday = Number((await statRef.get()).data()?.sent || 0);
+      const stat = (await statRef.get()).data() || {};
+      const sentToday = Number(stat.sent || 0);
       if (sentToday >= Number(c.dailyCap || 100)) {
         await cref.set({ status: 'paused', pausedReason: 'daily_cap' }, { merge: true });
-        log('campaign: وقفت (الحد اليومي)');
+        log('campaign: وقفت (الحد اليومي للحملة)');
         break;
       }
+      const myCap = Number(slotCaps[CFG.id] || 0);
+      if (myCap && Number(stat['sent_' + CFG.id] || 0) >= myCap) { log('campaign: الرقم ده وصل حده اليومي', myCap); break; }
 
       const rs = await cref.collection('recipients').where('status', '==', 'pending').limit(1).get();
       if (rs.empty) {
-        await cref.set({ status: 'done', finishedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-        log('campaign: خلصت');
+        const left = await cref.collection('recipients').where('status', '==', 'sending').limit(1).get();
+        if (left.empty) {
+          await cref.set({ status: 'done', finishedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          log('campaign: خلصت');
+        }
         break;
       }
       const rd = rs.docs[0];
+      const claimedIt = await db.runTransaction(async (tx) => {
+        const sn = await tx.get(rd.ref);
+        if (!sn.exists || sn.data().status !== 'pending') return false;
+        tx.set(rd.ref, { status: 'sending', slot: CFG.id, claimedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        return true;
+      });
+      if (!claimedIt) { await sleep(500 + Math.floor(Math.random() * 800)); continue; }
       const r = rd.data();
       const inc = admin.firestore.FieldValue.increment(1);
 
@@ -620,7 +659,9 @@ async function campaignTick() {
       if (lidJid && !lidJid.includes('@')) lidJid += '@lid';
       const target = lidJid || pnJid;
       const greeting = r.name ? `أهلاً ${r.name} 👋\n` : '';
-      const body = (greeting + String(c.message || '')).slice(0, 1024);
+      const msgText = String(c.message || '');
+      const footer = msgText.includes('إلغاء') ? '' : OPTOUT_FOOTER;
+      const body = (greeting + msgText).slice(0, 1024 - footer.length) + footer;
       try {
         await acquireSlot('campaign');
         if (c.imageUrl && (await imageOk(c.imageUrl))) {
@@ -630,17 +671,19 @@ async function campaignTick() {
         } else {
           await sock.sendMessage(target, { text: body });
         }
-        await rd.ref.set({ status: 'sent', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        await rd.ref.set({ status: 'sent', slot: CFG.id, sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
         await cref.set({ sent: inc }, { merge: true });
-        await statRef.set({ sent: inc }, { merge: true });
+        await statRef.set({ sent: inc, ['sent_' + CFG.id]: inc }, { merge: true });
         consecutiveFails = 0;
+        failStamps = [];
         sinceBatch++;
         log('campaign: sent ->', r.waId.replace(/\d{4}$/, '****'));
       } catch (e) {
         const err = String(e.message || e).slice(0, 120);
-        await rd.ref.set({ status: 'failed', error: err }, { merge: true });
+        await rd.ref.set({ status: 'failed', slot: CFG.id, error: err }, { merge: true });
         await cref.set({ failed: inc }, { merge: true });
         consecutiveFails++;
+        noteSendFail(err);
         log('campaign: failed ->', err);
         if (consecutiveFails >= 5) {
           await cref.set({ status: 'paused', pausedReason: 'errors' }, { merge: true });
@@ -661,6 +704,7 @@ async function campaignTick() {
     campaignBusy = false;
   }
 }
+
 setInterval(campaignTick, 20000);
 
 
@@ -689,9 +733,18 @@ setInterval(campaignTick, 20000);
     if (!phone) return;
     if (started && phone === pairPhone) return;
     if (started) await remove(true);
-    if (phone === digitsOf(ENV_PAIR_PHONE)) { log('نفس رقم البوت الأساسي. تجاهل.'); return; }
+    if (phone === digitsOf(ENV_PAIR_PHONE) || Object.entries(slotCfg.extra).some(([i, c]) => i !== CFG.id && c.phone === phone && c.enabled)) { log('الرقم ده مضاف في خانة تانية. تجاهل.'); return; }
     pairPhone = phone;
-    await wipeLocal();
+    // بعد restart نفس الرقم: لا نمسح جلسة Firestore المحفوظة (وإلا الرقم المتصل يحتاج ربط من جديد)
+    let keep = false;
+    if (db) {
+      try {
+        const st0 = (await db.collection('bridgeStatus').doc(CFG.id).get()).data() || {};
+        const bk0 = await authBackupRef().get();
+        keep = digitsOf(st0.pairPhone) === phone && bk0.exists && Object.keys((bk0.data() || {}).files || {}).length > 0;
+      } catch (_) {}
+    }
+    if (!keep) await wipeLocal(); else log('نفس الرقم وجلسته محفوظة: استعادة بدون مسح');
     await boot();
   }
   async function remove(keepStatus) {
@@ -711,38 +764,114 @@ setInterval(campaignTick, 20000);
     sock = null; connecting = false;
     await start();
   }
-  return { boot, configure, remove, requestCode, heartbeat, setSend: (v) => { sendEnabled = !!v; }, isReady: () => ready, shutdown: () => { try { sock?.end(undefined); } catch (_) {} } };
+
+  // ---- ملف واتساب الموحّد (صورة + About + حقول البيزنس) من settings/whatsappProfile
+  let profileBusy = false;
+  async function applyProfile(force) {
+    if (!db || !sock || !ready || profileBusy) return;
+    const pc = profileCfg;
+    if (!pc.loaded) return;
+    if (isRestricted(CFG.id)) return;
+    const fields = { imageUrl: pc.imageUrl, about: pc.about, description: pc.description, website: pc.website, address: pc.address, email: pc.email };
+    if (!fields.imageUrl && !fields.about && !fields.description && !fields.website && !fields.address && !fields.email) return;
+    const version = require('crypto').createHash('md5').update(JSON.stringify(fields)).digest('hex').slice(0, 12);
+    const ref = db.collection('bridgeStatus').doc(CFG.id);
+    let prev = {};
+    try { prev = ((await ref.get()).data() || {}).profile || {}; } catch (_) {}
+    const wantAuto = pc.autoApply && prev.version !== version;
+    const wantForce = pc.applyAllAt && Number(pc.applyAllAt) > Number(prev.applyAllAt || 0);
+    if (!wantAuto && !wantForce) return;
+    profileBusy = true;
+    const res = {};
+    try {
+      if (fields.imageUrl) {
+        try {
+          const r = await fetch(fields.imageUrl);
+          if (!r.ok) throw new Error('http ' + r.status);
+          const buf = Buffer.from(await r.arrayBuffer());
+          await sock.query({ tag: 'iq', attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'w:profile:picture' }, content: [{ tag: 'picture', attrs: { type: 'image' }, content: buf }] });
+          res.picture = 'ok';
+        } catch (e) { res.picture = 'failed: ' + String(e.message || e).slice(0, 80); }
+      }
+      if (fields.about) {
+        try { await sock.updateProfileStatus(String(fields.about).slice(0, 139)); res.about = 'ok'; }
+        catch (e) { res.about = 'failed: ' + String(e.message || e).slice(0, 80); }
+      }
+      if (fields.description || fields.website || fields.address || fields.email) {
+        try {
+          if (typeof sock.updateBussinesProfile !== 'function') throw new Error('unsupported');
+          const args = {};
+          if (fields.description) args.description = String(fields.description).slice(0, 512);
+          if (fields.address) args.address = String(fields.address).slice(0, 256);
+          if (fields.email) args.email = String(fields.email).slice(0, 128);
+          if (fields.website) args.websites = [String(fields.website).slice(0, 256)];
+          await sock.updateBussinesProfile(args);
+          res.business = 'ok';
+        } catch (e) { res.business = 'مش مدعوم لهذا الرقم (' + String(e.message || e).slice(0, 60) + ')'; }
+      }
+    } finally { profileBusy = false; }
+    log('profile applied', CFG.id, JSON.stringify(res));
+    try { await ref.set({ profile: { version, applyAllAt: Number(pc.applyAllAt || 0), atMs: Date.now(), result: res } }, { merge: true }); } catch (_) {}
+  }
+  return { boot, configure, remove, requestCode, heartbeat, applyProfile, setSend: (v) => { sendEnabled = !!v; }, isReady: () => ready, isStarted: () => started, shutdown: () => { try { sock?.end(undefined); } catch (_) {} } };
 }
 
 const slots = {
   main: createSlot({ id: 'main', authDir: AUTH_DIR, authDoc: 'whatsapp-v7', pairPhone: ENV_PAIR_PHONE, manual: false }),
-  backup: createSlot({ id: 'backup', authDir: AUTH_DIR + '-backup', authDoc: 'whatsapp-v7-backup', pairPhone: '', manual: true }),
 };
+function ensureSlot(id) {
+  if (!slots[id]) slots[id] = createSlot({ id, authDir: AUTH_DIR + '-' + id, authDoc: 'whatsapp-v7-' + id, pairPhone: '', manual: true });
+  return slots[id];
+}
+ensureSlot('backup');
 
 async function readRestriction() {
   if (!db) return;
-  try { restrictedUntilMs = Number(((await db.collection('bridgeStatus').doc('restriction').get()).data() || {}).untilMs || 0); } catch (_) {}
+  try {
+    const d = (await db.collection('bridgeStatus').doc('restriction').get()).data() || {};
+    for (const k of Object.keys(d)) { if (/(Auto|Reason)$/.test(k)) continue; const m = /^untilMs(?:_(.+))?$/.exec(k); if (m) restrictedUntil[m[1] || 'main'] = Number(d[k] || 0); }
+  } catch (_) {}
 }
 setInterval(readRestriction, 30000);
 
 function watchSlotConfig() {
   if (!db) return;
+  db.collection('settings').doc('whatsappProfile').onSnapshot(
+    (snap) => {
+      const d = snap.exists ? snap.data() || {} : {};
+      Object.assign(profileCfg, { loaded: true, autoApply: d.autoApply !== false, imageUrl: String(d.imageUrl || ''), about: String(d.about || ''), description: String(d.description || ''), website: String(d.website || ''), address: String(d.address || ''), email: String(d.email || ''), applyAllAt: Number(d.applyAllAt || 0) });
+      for (const id of Object.keys(slots)) { try { slots[id].applyProfile(false).catch((e) => log('profile apply failed:', e.message)); } catch (_) {} }
+    },
+    (err) => log('profile watcher error:', err.message)
+  );
   db.collection('bridgeSlots').onSnapshot(
     (snap) => {
       snap.docChanges().forEach(async (ch) => {
         const d = ch.doc.data() || {};
         try {
-          if (ch.doc.id === 'config') { slotCfg.primary = d.primary === 'backup' ? 'backup' : 'main'; return; }
-          if (ch.doc.id !== 'backup') return;
-          const prevReq = slotCfg.backup.requestAt;
+          const id = ch.doc.id;
+          if (id === 'main') { slotCaps.main = d.dailyCap !== undefined && Number(d.dailyCap) >= 0 ? Number(d.dailyCap) : 100; slotCfg.paused.main = d.paused === true; return; }
+          if (id === 'config') { slotCfg.primary = d.primary && d.primary !== 'config' ? String(d.primary) : 'main'; return; }
+          if (!/^[a-z0-9]{2,16}$/.test(id)) return;
+          const prev = slotCfg.extra[id] || { phone: '', enabled: false, sendEnabled: false, requestAt: 0 };
           if (ch.type === 'removed' || !d.phone || d.enabled === false) {
-            slotCfg.backup = { phone: '', enabled: false, sendEnabled: false, requestAt: 0 };
-            await slots.backup.remove(false);
+            slotCfg.extra[id] = { phone: '', enabled: false, sendEnabled: false, requestAt: 0 };
+            slotCfg.paused[id] = false;
+            if (slots[id]) await slots[id].remove(ch.type === 'removed' ? false : true);
             return;
           }
-          slotCfg.backup = { phone: digitsOf(d.phone), enabled: true, sendEnabled: d.sendEnabled === true, requestAt: Number(d.requestAt || 0) };
-          await slots.backup.configure(d.phone);
-          if (slotCfg.backup.requestAt && slotCfg.backup.requestAt !== prevReq) await slots.backup.requestCode();
+          const active = Object.entries(slotCfg.extra).filter(([i, c]) => i !== id && c.enabled && slots[i] && slots[i].isStarted()).length + 1; // + main
+          if (!prev.enabled && active >= MAX_SLOTS) {
+            log('حد الأرقام المتصلة', MAX_SLOTS, '— رفض', id);
+            try { await db.collection('bridgeStatus').doc(id).set({ state: 'limit', ready: false, error: 'تم الوصول للحد الأقصى للأرقام المتصلة (' + MAX_SLOTS + ')', at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (_) {}
+            return;
+          }
+          slotCaps[id] = d.dailyCap !== undefined && Number(d.dailyCap) >= 0 ? Number(d.dailyCap) : 20;
+          slotCfg.paused[id] = d.paused === true;
+          slotCfg.extra[id] = { phone: digitsOf(d.phone), enabled: true, sendEnabled: d.sendEnabled === true, requestAt: Number(d.requestAt || 0) };
+          const sl = ensureSlot(id);
+          await sl.configure(d.phone);
+          if (slotCfg.extra[id].requestAt && slotCfg.extra[id].requestAt !== prev.requestAt) await sl.requestCode();
         } catch (e) { log('slot config failed:', e.message); }
       });
     },
@@ -754,7 +883,7 @@ function watchSlotConfig() {
 http
   .createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(slots.main.isReady() || slots.backup.isReady() ? 'ok: connected' : 'ok: starting');
+    res.end(Object.values(slots).some((x) => x.isReady()) ? 'ok: connected' : 'ok: starting');
   })
   .listen(PORT, () => log(`health on :${PORT}`));
 
@@ -770,6 +899,6 @@ http
 
 process.on('SIGTERM', async () => {
   log('SIGTERM — إغلاق');
-  slots.main.shutdown(); slots.backup.shutdown();
+  for (const x of Object.values(slots)) x.shutdown();
   process.exit(0);
 });
