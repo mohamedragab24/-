@@ -201,6 +201,36 @@ function detectIntent(text) {
   return null;
 }
 
+const cleanKeywords = (v) => {
+  const arr = Array.isArray(v) ? v : String(v || '').split(/[\n,،;؛|]+/);
+  return [...new Set(arr.map((k) => String(k || '').trim().toLowerCase()).filter(Boolean))].slice(0, 60);
+};
+
+/** النسخة الجديدة: botItems (عناصر كل واحد له عنوان وكلمات مفتاحية وظهور في القائمة) + handoff. لو مش موجودة بنشتغل بالقديم. */
+function parseBotItems(data) {
+  if (!Array.isArray(data.botItems)) return { botItems: null };
+  const items = data.botItems
+    .filter((m) => m && m.id && m.enabled !== false)
+    .map((m) => ({
+      id: String(m.id),
+      title: String(m.title || '').trim(),
+      description: String(m.description || '').trim(),
+      showInMenu: m.showInMenu === true,
+      keywords: cleanKeywords(m.keywords),
+      messages: m.messages,
+    }));
+  const h = data.handoff && typeof data.handoff === 'object' ? data.handoff : {};
+  return {
+    botItems: items,
+    handoff: {
+      enabled: h.enabled !== false,
+      showInMenu: h.showInMenu !== false,
+      title: String(h.title || 'التحدث مع موظف').trim(),
+      description: String(h.description || 'تحويل المحادثة لفريق الدعم').trim(),
+    },
+  };
+}
+
 async function loadBotSettings() {
   try {
     const snap = await db().collection(SETTINGS_COLLECTION).doc(SETTINGS_DOC).get();
@@ -216,6 +246,7 @@ async function loadBotSettings() {
         : [],
       handoffKeywords: Array.isArray(data.handoffKeywords) && data.handoffKeywords.length ? data.handoffKeywords : [],
       businessHours: data.businessHours || '٩ صباحاً - ١٠ مساءً',
+      ...parseBotItems(data),
     };
   } catch (e) {
     console.warn('whatsapp settings load failed', e?.message);
@@ -288,6 +319,14 @@ async function notifyAdminsHandoff({ waId, name, lastText, userUid }) {
 
 /** صفوف القائمة: اللي ظبطه الأدمن، أو الافتراضي */
 function menuRowsOf(settings) {
+  if (settings && Array.isArray(settings.botItems)) {
+    const rows = settings.botItems
+      .filter((m) => m.showInMenu && m.title)
+      .map((m) => ({ id: m.id, title: m.title.slice(0, 24), description: m.description.slice(0, 72) }));
+    const h = settings.handoff || {};
+    if (h.enabled !== false && h.showInMenu !== false) rows.push({ id: 'human', title: String(h.title || 'التحدث مع موظف').slice(0, 24), description: String(h.description || '').slice(0, 72) });
+    return rows.slice(0, 10);
+  }
   const items = settings && Array.isArray(settings.menuItems) ? settings.menuItems : [];
   if (!items.length) return MENU_ROWS;
   return items.map((m) => ({
@@ -387,6 +426,21 @@ function matchFaq(text, faqs) {
   return bestScore >= 1 ? best : null;
 }
 
+/** مطابقة عناصر البوت الجديدة: أطول كلمة/جملة مفتاحية موجودة في الرسالة تكسب */
+function matchItem(text, items) {
+  const t = String(text || '').toLowerCase();
+  let best = null;
+  let bestScore = 0;
+  for (const item of items || []) {
+    const steps = stepsOf(item);
+    if (!steps.length) continue;
+    for (const k of item.keywords || []) {
+      if (k && t.includes(k) && k.length > bestScore) { bestScore = k.length; best = { item, steps }; }
+    }
+  }
+  return best;
+}
+
 async function replyFor({ intent, texts, extraFaqs }) {
   if (!intent) return { kind: 'text', body: texts.fallback };
   const faq = extraFaqs.find((f) => String(f.id || '') === intent);
@@ -398,11 +452,13 @@ async function replyFor({ intent, texts, extraFaqs }) {
 }
 
 /** يبني ويرسل رد البوت. يرجّع { intent, handoff } */
-async function runBot({ waId, text, name, settings, conversation, io = cloudIO }) {
+async function runBot({ waId, text, name, settings, conversation, io = cloudIO, force = false }) {
   const texts = settings.texts;
   const lower = String(text || '').toLowerCase();
+  const v2 = Array.isArray(settings.botItems);
   const extraHandoff = settings.handoffKeywords.some((k) => k && lower.includes(String(k).toLowerCase()));
-  const intent = extraHandoff ? 'human' : detectIntent(text);
+  const handoffOn = !v2 || (settings.handoff || {}).enabled !== false;
+  const intent = force ? 'human' : v2 ? (extraHandoff && handoffOn ? 'human' : null) : (extraHandoff ? 'human' : detectIntent(text));
 
   if (intent === 'human') {
     await io.text(waId, texts.handoff);
@@ -421,6 +477,20 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO }
     });
     await notifyAdminsHandoff({ waId, name, lastText: text, userUid: conversation?.userUid });
     return { intent: 'human', handoff: true };
+  }
+
+  if (v2) {
+    const hit = matchItem(text, settings.botItems);
+    if (hit) {
+      await sendSteps(io, waId, hit.steps, { intent: 'faq', faqId: hit.item.id });
+      return { intent: 'faq', faqId: hit.item.id, handoff: false };
+    }
+    await io.text(waId, texts.fallback);
+    await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: texts.fallback, lastMessageAt: now(), lastIntent: 'fallback', unread: 0 });
+    await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
+      direction: 'out', type: 'text', text: texts.fallback, by: 'bot', status: 'sent', intent: 'fallback',
+    });
+    return { intent: 'fallback', handoff: false };
   }
 
   // أسئلة الأدمن لها الأولوية على الردود الجاهزة
@@ -447,11 +517,18 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO }
 
 /** الرد على اختيار من القائمة */
 async function runMenuChoice({ waId, choiceId, settings, conversation, name, io = cloudIO }) {
-  if (choiceId === 'human') return runBot({ waId, text: 'موظف', name, settings, conversation, io });
+  if (choiceId === 'human') return runBot({ waId, text: 'موظف', name, settings, conversation, io, force: true });
   if (choiceId === 'menu') {
     await io.list(waId, menuPayload(settings.texts, name, menuRowsOf(settings)));
     await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: 'القائمة الرئيسية', lastMessageAt: now() });
     return { intent: 'menu' };
+  }
+  if (Array.isArray(settings.botItems)) {
+    const it = settings.botItems.find((m) => String(m.id) === String(choiceId));
+    const st = it ? stepsOf(it) : [];
+    if (st.length) { await sendSteps(io, waId, st, { intent: choiceId }); return { intent: choiceId }; }
+    await io.text(waId, settings.texts.fallback);
+    return { intent: 'fallback' };
   }
   const customItem = (settings.menuItems || []).find((m) => String(m.id) === String(choiceId)
     && (stepsOf(m).length || String(m.answer || '').trim() || m.imageUrl));
@@ -575,7 +652,10 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
 
   // أول رسالة في المحادثة: نعرض القائمة
   const isFirst = !conversation;
-  if (isFirst && inbound.kind === 'text' && !detectIntent(inbound.text)) {
+  const hasMatch = Array.isArray(settings.botItems)
+    ? Boolean(matchItem(inbound.text, settings.botItems)) || (settings.handoff?.enabled !== false && settings.handoffKeywords.some((k) => k && String(inbound.text || '').toLowerCase().includes(String(k).toLowerCase())))
+    : Boolean(detectIntent(inbound.text));
+  if (isFirst && inbound.kind === 'text' && !hasMatch) {
     const name = platformUser?.name || contactName || '';
     await io.list(waId, menuPayload(settings.texts, name, menuRowsOf(settings)));
     await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: 'القائمة الرئيسية', lastMessageAt: now() });
