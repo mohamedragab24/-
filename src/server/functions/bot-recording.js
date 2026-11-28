@@ -66,13 +66,20 @@ function rtcConfig(p) {
   return { appId: String(process.env.AGORA_APP_ID || '').trim(), channel: p.ch, uid: rec.WEB_UID, token: rec.pageRtcToken(p.ch) };
 }
 
+/** وضع التسجيل من لوحة الأدمن: 'web' (الافتراضي: صفحة التسجيل بالسبورة والملفات) أو 'mix' (صوت + فيديو القناة، يتفادى مشكلة الشاشة السودة لو الصفحة لا تفك الفيديو). */
+async function recMode() {
+  try { const d = (await db.collection('settings').doc('botRecording').get()).data() || {}; return d.mode === 'mix' ? 'mix' : 'web'; } catch (_) { return 'web'; }
+}
+
 // ---------------------------------------------------------------- بدء البوت
 async function start(id, meta, channel, prefix, payload) {
   try {
     let state = null;
     let webError = '';
-    const url = pageUrl({ ...payload, ch: channel });
-    if (!url) webError = 'REC_PAGE_BASE_URL غير مضبوط: سيُسجَّل الصوت والفيديو فقط (بدون السبورة والملفات)';
+    const mode = await recMode();
+    const url = mode === 'mix' ? '' : pageUrl({ ...payload, ch: channel });
+    if (mode === 'mix') webError = 'وضع التسجيل مضبوط على mix (صوت + فيديو القناة) من لوحة الأدمن';
+    else if (!url) webError = 'REC_PAGE_BASE_URL غير مضبوط: سيُسجَّل الصوت والفيديو فقط (بدون السبورة والملفات)';
     else {
       try { state = { ...(await rec.startWebRecording({ cname: channel, pageUrl: url, prefix })), prefix }; }
       catch (e) { webError = msg(e); console.error('web recording failed, falling back to mix', id, webError); }

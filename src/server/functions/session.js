@@ -41,6 +41,17 @@ exports.adminBotRecordingDiag = onCall(async (request) => {
   return { rows };
 });
 
+/** الأدمن: وضع تسجيل البوت (web = صفحة التسجيل، mix = صوت + فيديو القناة) */
+exports.adminSetBotRecordingMode = onCall(async (request) => {
+  const uid = reqUid(request);
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  const mode = request.data?.mode === 'mix' ? 'mix' : request.data?.mode === 'web' ? 'web' : '';
+  const ref = db.collection('settings').doc('botRecording');
+  if (mode) await ref.set({ mode, at: Date.now() }, { merge: true });
+  const cur = (await ref.get()).data() || {};
+  return { mode: cur.mode === 'mix' ? 'mix' : 'web' };
+});
+
 /** IP كما يراه الخادم (لا يمكن للعميل تزويره): أول عنوان في x-forwarded-for. */
 exports.getMyIp = onCall(async (request) => {
   const h = request.rawRequest?.headers;
