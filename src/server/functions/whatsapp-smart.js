@@ -20,6 +20,8 @@ const DEFAULTS = {
     enabled: true,
     keywords: ['رصيد حسابي', 'رصيدي', 'كام رصيدي', 'رصيد المحفظة', 'رصيد محفظتي', 'فلوسي', 'عايز اعرف رصيدي', 'عاوز اعرف رصيدي', 'رصيد حسابى'],
     replyText: 'أهلاً {name} 👋\nرصيد حسابك على المنصة: {balance} جنيه.',
+    askIdText: 'الرقم ده مربوط بأكتر من حساب. ابعتلي الرقم التعريفي (ID) بتاع الحساب اللي عايز رصيده، هتلاقيه في صفحة الملف الشخصي على المنصة.',
+    maxAttempts: 3,
     notLinkedText: 'الرقم ده مش مربوط بحساب متحقق منه على المنصة. ادخل حسابك من الموقع وأكّد رقم الواتساب، وبعدها اسأل تاني عن رصيدك.',
   },
   ai: {
@@ -68,6 +70,8 @@ async function loadSmart(force) {
       keywords: cleanList(w.keywords).length ? cleanList(w.keywords) : DEFAULTS.wallet.keywords,
       replyText: String(w.replyText || '').trim() || DEFAULTS.wallet.replyText,
       notLinkedText: String(w.notLinkedText || '').trim() || DEFAULTS.wallet.notLinkedText,
+      askIdText: String(w.askIdText || '').trim() || DEFAULTS.wallet.askIdText,
+      maxAttempts: Math.max(1, Math.min(10, Number(w.maxAttempts) || DEFAULTS.wallet.maxAttempts)),
     },
     ai: {
       enabled: a.enabled === true,
@@ -92,38 +96,32 @@ function isBalanceAsk(text, smart) {
 
 const maskPhone = (p) => (p.length > 6 ? p.slice(0, 4) + '****' + p.slice(-2) : '***');
 
-/** يرجّع { uid, name, balance } لو الرقم يخص حسابًا واحدًا بالظبط ومتحقق منه، وإلا null (بدون أي تفصيل) */
-async function resolveVerifiedAccount(waId) {
+/** كل الحسابات المتحقق منها (phoneVerified=true) المطابقة للرقم بعد التوحيد. الحسابات غير المتحقق منها تتجاهل تمامًا. */
+async function verifiedAccountsFor(waId) {
   const wa = canonPhone(waId);
-  if (!/^\d{10,15}$/.test(wa)) return { why: 'bad_number' };
+  if (!/^\d{10,15}$/.test(wa)) return [];
   const local = wa.startsWith('20') ? '0' + wa.slice(2) : '';
   const variants = [...new Set([wa, '+' + wa, local, '00' + wa, wa.startsWith('20') ? wa.slice(2) : ''].filter(Boolean))];
   const found = new Map();
   for (const v of variants) {
     for (const f of ['phoneNumber', 'phone']) {
       try {
-        const snap = await db().collection('users').where(f, '==', v).limit(5).get();
+        const snap = await db().collection('users').where(f, '==', v).limit(10).get();
         snap.forEach((d) => {
           const u = d.data() || {};
-          if (canonPhone(u.phoneNumber || u.phone) === wa || canonPhone(v) === wa) found.set(d.id, u);
+          if (u.phoneVerified === true && canonPhone(u.phoneNumber || u.phone) === wa) found.set(d.id, u);
         });
       } catch (_) { /* حقل غير مفهرس */ }
     }
   }
-  if (found.size === 0) return { why: 'none' };
-  if (found.size > 1) return { why: 'duplicate' };
-  const [uid, u] = [...found.entries()][0];
-  if (u.phoneVerified !== true) return { why: 'unverified' };
-  if (u.phoneNumber && canonPhone(u.phoneNumber) !== wa) return { why: 'mismatch' };
-  return { uid, name: u.fullName || u.name || u.displayName || '' };
+  return [...found.entries()].map(([uid, u]) => ({ uid, name: u.fullName || u.name || u.displayName || '', publicId: String(u.publicId || '').toLowerCase() }));
 }
 
 async function balanceOf(uid) {
   const w = await db().collection('wallets').doc(uid).get();
   const b = Number(w.exists ? w.data()?.balance : NaN);
   if (Number.isFinite(b)) return Math.round(b * 100) / 100;
-  // نفس منطق الاحتياطي: بدون محفظة نعتبر الرصيد غير معروف ولا نخمّن
-  return null;
+  return null; // بدون محفظة: لا نخمّن
 }
 
 async function logBalanceAsk(waId, result) {
@@ -132,14 +130,52 @@ async function logBalanceAsk(waId, result) {
   } catch (_) {}
 }
 
-/** يرد على سؤال الرصيد. يرجّع نص الرد (دايمًا نص آمن). */
+const fillReply = (smart, acc, bal) => smart.wallet.replyText.replace(/\{name\}/g, String(acc.name || '').split(' ')[0] || '').replace(/\{balance\}/g, String(bal)).replace(/ +\n/g, '\n').trim();
+
+/**
+ * يرد على سؤال الرصيد. يرجّع { text, awaitId }.
+ * - حساب واحد متحقق: الرصيد.
+ * - أكتر من حساب متحقق: يطلب الرقم التعريفي (awaitId=true) ولا يرسل أي رصيد.
+ * - غير ذلك: الرد الثابت.
+ */
 async function balanceReply(waId, smart) {
-  const r = await resolveVerifiedAccount(waId);
-  if (!r.uid) { await logBalanceAsk(waId, 'refused:' + r.why); return smart.wallet.notLinkedText; }
-  const bal = await balanceOf(r.uid);
-  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return smart.wallet.notLinkedText; }
+  const accs = await verifiedAccountsFor(waId);
+  if (accs.length === 0) { await logBalanceAsk(waId, 'refused:none'); return { text: smart.wallet.notLinkedText, awaitId: false }; }
+  if (accs.length > 1) { await logBalanceAsk(waId, 'ask_id'); return { text: smart.wallet.askIdText, awaitId: true }; }
+  const bal = await balanceOf(accs[0].uid);
+  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return { text: smart.wallet.notLinkedText, awaitId: false }; }
   await logBalanceAsk(waId, 'sent');
-  return smart.wallet.replyText.replace(/\{name\}/g, String(r.name || '').split(' ')[0] || '').replace(/\{balance\}/g, String(bal)).replace(/ +\n/g, '\n').trim();
+  return { text: fillReply(smart, accs[0], bal), awaitId: false };
+}
+
+/** حد محاولات تخمين الـ ID: maxAttempts كل ساعة لكل رقم (ترانزاكشن) */
+async function takeAttempt(waId, max) {
+  const ref = db().collection('whatsappBalanceAttempts').doc(canonPhone(waId));
+  return db().runTransaction(async (t) => {
+    const s = await t.get(ref);
+    const now = Date.now();
+    const ts = ((s.exists ? s.data().ts : []) || []).filter((x) => now - x < 3600 * 1000);
+    if (ts.length >= max) return false;
+    ts.push(now);
+    t.set(ref, { ts, at: FV.serverTimestamp() }, { merge: true });
+    return true;
+  });
+}
+
+const ID_RE = /^[a-z0-9]{6,12}$/;
+const looksLikeId = (text) => ID_RE.test(String(text || '').trim().toLowerCase());
+
+/** الطالب بعت الـ ID بعد طلب الرصيد. يرجّع { text, done } */
+async function balanceByIdReply(waId, text, smart) {
+  if (!(await takeAttempt(waId, smart.wallet.maxAttempts))) { await logBalanceAsk(waId, 'id_limited'); return { text: smart.wallet.notLinkedText, done: true }; }
+  const id = String(text || '').trim().toLowerCase();
+  const accs = await verifiedAccountsFor(waId);
+  const hit = accs.length > 1 || accs.length === 1 ? accs.find((a) => a.publicId && a.publicId === id) : null;
+  if (!hit) { await logBalanceAsk(waId, 'id_wrong'); return { text: smart.wallet.notLinkedText, done: false }; }
+  const bal = await balanceOf(hit.uid);
+  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return { text: smart.wallet.notLinkedText, done: true }; }
+  await logBalanceAsk(waId, 'id_ok');
+  return { text: fillReply(smart, hit, bal), done: true };
 }
 
 // ------------------------------------------------------------------ الذكاء الاصطناعي
@@ -192,4 +228,4 @@ async function aiReply({ text, settings, smart, waId }) {
   } catch (_) { return null; } finally { clearTimeout(timer); }
 }
 
-module.exports = { loadSmart, resetCache, isBalanceAsk, balanceReply, aiReply, DEFAULTS, cleanList, canonPhone, resolveVerifiedAccount };
+module.exports = { loadSmart, resetCache, isBalanceAsk, balanceReply, balanceByIdReply, looksLikeId, aiReply, DEFAULTS, cleanList, canonPhone };
