@@ -22,6 +22,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import CampaignsTab from "./campaigns-tab";
+import BridgeStatusCard from "./bridge-status";
 import { ImageField, MAX_STEPS } from "./bot-extras";
 import { BotItemsEditor, loadItems, defaultItems, defaultHandoffKeywords, DEF_HANDOFF, type BotItem, type Handoff } from "./bot-items";
 import {
@@ -299,6 +300,7 @@ export default function AdminWhatsApp() {
         </div>
       </div>
 
+      <BridgeStatusCard />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="rounded-xl">
           <TabsTrigger value="chats" className="gap-2"><MessageCircle size={16} /> المحادثات</TabsTrigger>
