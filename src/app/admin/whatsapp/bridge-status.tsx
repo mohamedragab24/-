@@ -18,13 +18,25 @@ export default function BridgeStatusCard() {
     const t = setInterval(load, 4000);
     return () => { alive = false; clearInterval(t); };
   }, []);
+  const setR = async (hours: number) => { try { await httpsCallable(getFunctions(), "setBridgeRestriction")({ hours }); } catch (e: any) { setErr(e?.message || "فشل"); } };
   if (!st) return err ? <div className="rounded-xl border p-3 text-sm text-red-600" dir="rtl">{err}</div> : null;
+  const restrictedBox = st.restrictedUntil ? (
+    <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-sm text-red-800 space-y-2" dir="rtl">
+      <div className="font-bold">⛔ رقم البوت مقيّد من واتساب (مسجّل لحد {new Date(st.restrictedUntil).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}).</div>
+      <div>الحملات والتجربة متوقفة (ممنوع محادثات جديدة). ردود البوت على المحادثات الموجودة شغالة. كود OTP لرقم جديد ممكن ميوصلش لحد ما القيد ينتهي.</div>
+      <button className="underline" onClick={() => setR(0)}>القيد خلص، رجّع الإرسال</button>
+    </div>
+  ) : (
+    <button className="text-xs underline text-muted-foreground" dir="rtl" onClick={() => setR(5)}>واتساب قيّد الرقم؟ سجّل قيد 5 ساعات (بيوقف الحملات)</button>
+  );
   if (st.up) return (
+    <div className="space-y-2">{restrictedBox}
     <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800" dir="rtl">
       ● بوت واتساب متصل وشغال.
-    </div>
+    </div></div>
   );
   return (
+    <div className="space-y-2">{restrictedBox}
     <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3" dir="rtl">
       <div className="font-bold text-amber-900">بوت واتساب مش متصل دلوقتي، فمفيش رسايل بتتبعت (ولا كود OTP ولا حملات).</div>
       {st.pairingCode ? (
@@ -36,6 +48,6 @@ export default function BridgeStatusCard() {
       ) : (
         <div className="text-sm">بيجهّز كود ربط جديد... استنى لحد 30 ثانية وهيظهر هنا. {st.seenAgoSec != null ? `(آخر إشارة من البوت من ${st.seenAgoSec} ثانية)` : "(البوت مبعتش أي إشارة)"}</div>
       )}
-    </div>
+    </div></div>
   );
 }

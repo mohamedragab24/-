@@ -92,6 +92,7 @@ function CampaignDetails({ id }: { id: string }) {
 }
 
 function testFailText(r: any): string {
+  if (r?.status === "restricted") return "واتساب مقيّد رقم البوت دلوقتي ومانع المحادثات الجديدة، فالتجربة والحملات متوقفة لحد ما القيد ينتهي" + (r?.restrictedUntil ? " (حوالي " + new Date(r.restrictedUntil).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) + ")" : "") + ".";
   const e = String(r?.error || "");
   if (r?.status === "pending" || !r?.status) return "البوت مش متصل بواتساب دلوقتي فالرسالة لسه مستنية. أعد ربط رقم البوت من الأجهزة المرتبطة وجرب تاني.";
   if (e.includes("not_on_whatsapp")) return "الرقم ده مش عليه واتساب (أو مش بيتعرف عليه). راجع الرقم.";
