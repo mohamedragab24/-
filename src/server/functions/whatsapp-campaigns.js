@@ -247,6 +247,8 @@ module.exports.testWhatsappCampaign = onCall(async (request) => {
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'الحملة غير موجودة');
   const c = snap.data() || {};
+  const ru = await restrictedUntilMs();
+  if (ru) return { ok: false, status: 'restricted', error: 'restricted', restrictedUntil: ru };
   const out = db().collection('whatsappOutbox').doc();
   await out.set({
     waId: phone, text: `${c.message}\n\n(تجربة)`, imageUrl: c.imageUrl || '',
@@ -274,6 +276,7 @@ module.exports.setWhatsappCampaignStatus = onCall(async (request) => {
   if (!snap.exists) throw new HttpsError('not-found', 'الحملة غير موجودة');
   const c = snap.data() || {};
   if (action === 'start') {
+    if (await restrictedUntilMs()) throw new HttpsError('failed-precondition', 'رقم البوت مقيّد من واتساب دلوقتي. مينفعش نبدأ حملة (رسايل لمحادثات جديدة) لحد ما القيد ينتهي.');
     if (!c.testSentAt) throw new HttpsError('failed-precondition', 'ابعت تجربة لرقمك الأول وتأكد إنها وصلت.');
     if (!['draft', 'paused'].includes(c.status)) throw new HttpsError('failed-precondition', 'الحملة مش في حالة تسمح بالبدء');
     const running = await db().collection('whatsappCampaigns').where('status', '==', 'running').limit(1).get();
@@ -333,5 +336,21 @@ module.exports.getBridgeStatus = onCall(async (request) => {
   const up = d.ready === true && Date.now() - at < 90000;
   const pa = t(d.pairingAt);
   const code = d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '';
-  return { up, ready: d.ready === true, seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null, pairingCode: code, pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null, phone: d.pairPhone || '' };
+  const restrictedUntil = await restrictedUntilMs();
+  return { restrictedUntil, up, ready: d.ready === true, seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null, pairingCode: code, pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null, phone: d.pairPhone || '' };
+});
+
+async function restrictedUntilMs() {
+  try {
+    const d = (await db().doc('bridgeStatus/restriction').get()).data() || {};
+    const u = Number(d.untilMs || 0);
+    return u > Date.now() ? u : 0;
+  } catch (_) { return 0; }
+}
+
+module.exports.setBridgeRestriction = onCall(async (request) => {
+  await requireAdmin(request);
+  const hours = Math.max(0, Math.min(72, Number((request.data || {}).hours || 0)));
+  await db().doc('bridgeStatus/restriction').set({ untilMs: hours ? Date.now() + hours * 3600 * 1000 : 0, setAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  return { ok: true, hours };
 });
