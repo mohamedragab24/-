@@ -49,7 +49,7 @@ const PORT = Number(process.env.PORT || 8080);
 const ALLOW_GROUPS = String(process.env.BRIDGE_ALLOW_GROUPS || '0') === '1';
 const PREFIX = String(process.env.BRIDGE_PREFIX || '').trim();
 const restrictedUntil = { main: 0, backup: 0 };
-const profileCfg = { loaded: false, autoApply: true, imageUrl: '', about: '', description: '', website: '', address: '', email: '', applyAllAt: 0 };
+const profileCfg = { loaded: false, autoApply: true, imageUrl: '', about: '', description: '', website: '', address: '', email: '', applyAllAt: 0, displayName: '' };
 const isRestricted = (id) => Number(restrictedUntil[id] || 0) > Date.now();
 const slotCaps = { main: 100, backup: 20 };
 const MAX_SLOTS = Math.max(1, Number(process.env.MAX_SLOTS || 3)); // أقصى عدد أرقام متصلة في نفس الوقت (ذاكرة Hostless Free)
@@ -104,12 +104,22 @@ function createSlot(CFG) {
     if (failStamps.length >= 3 && !isRestricted(CFG.id)) autoRestrict('3 send failures: ' + String(err).slice(0, 60));
   }
   let pairStamps = [];
-  function pairAllowed() {
+  let pairDeny = { reason: '', waitSec: 0 };
+  let forceNext = false;
+  function pairAllowed(force) {
     const now = Date.now();
     pairStamps = pairStamps.filter((t) => now - t < 3600000);
-    const gap = restrictedUntil[CFG.id] > now ? 300000 : CFG.manual ? 60000 : 150000;
-    if (pairStamps.length >= 4 || now - lastPairAt < gap) return false;
+    const gap = force ? 15000 : restrictedUntil[CFG.id] > now ? 300000 : CFG.manual ? 60000 : 150000;
+    if (pairStamps.length >= 4) { pairDeny = { reason: 'rate_hour', waitSec: Math.ceil((3600000 - (now - pairStamps[0])) / 1000) }; return false; }
+    if (now - lastPairAt < gap) { pairDeny = { reason: 'gap', waitSec: Math.ceil((gap - (now - lastPairAt)) / 1000) }; return false; }
     lastPairAt = now; pairStamps.push(now); return true;
+  }
+  async function pubCode(reason, extra) {
+    if (!db) return;
+    try {
+      const rq = (slotCfg.extra[CFG.id] || {}).requestAt || 0;
+      await db.collection('bridgeStatus').doc(CFG.id).set({ codeStatus: { reason, atMs: Date.now(), requestAt: Number(rq), ...(extra || {}) } }, { merge: true });
+    } catch (_) {}
   }
   const canSendSlot = (id) => !slotCfg.paused[id] && (id === 'main' || (slotCfg.extra[id] || {}).sendEnabled === true);
   const canSend = () => canSendSlot(CFG.id);
@@ -252,17 +262,22 @@ async function start() {
     });
 
     // الربط بكود بدل QR (أسهل بكتير على سيرفر)
+    if (pairPhone && state.creds.registered && forceNext) { forceNext = false; await pubCode('registered'); }
     if (pairPhone && !state.creds.registered) {
       const thisSock = sock;
       const askCode = async () => {
         if (thisSock !== sock || ready || state.creds.registered) return;
-        if (!pairAllowed()) return;
+        const fz = forceNext;
+        if (!pairAllowed(fz)) { if (fz) { await pubCode(pairDeny.reason, { waitSec: pairDeny.waitSec }); } return; }
+        forceNext = false;
         try {
           const code = await thisSock.requestPairingCode(pairPhone);
+          await pubCode('ok');
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
           if (db) { try { await db.collection('bridgeStatus').doc(CFG.id).set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: pairPhone, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
         } catch (e) {
           log('pairing code failed:', e.message);
+          await pubCode('failed', { error: String(e.message || e).slice(0, 120) });
         }
       };
       setTimeout(askCode, 3000);
@@ -758,7 +773,11 @@ setInterval(campaignTick, 20000);
     log('slot removed');
   }
   async function requestCode() {
-    if (!started || ready || !pairPhone) return;
+    if (!pairPhone) { await pubCode('no_phone'); return; }
+    if (!started) { await pubCode('not_started'); return; }
+    if (ready) { await pubCode('already_connected'); return; }
+    forceNext = true;
+    await pubCode('waiting');
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     try { sock?.end(undefined); } catch (_) {}
     sock = null; connecting = false;
@@ -772,8 +791,8 @@ setInterval(campaignTick, 20000);
     const pc = profileCfg;
     if (!pc.loaded) return;
     if (isRestricted(CFG.id)) return;
-    const fields = { imageUrl: pc.imageUrl, about: pc.about, description: pc.description, website: pc.website, address: pc.address, email: pc.email };
-    if (!fields.imageUrl && !fields.about && !fields.description && !fields.website && !fields.address && !fields.email) return;
+    const fields = { displayName: pc.displayName, imageUrl: pc.imageUrl, about: pc.about, description: pc.description, website: pc.website, address: pc.address, email: pc.email };
+    if (!fields.displayName && !fields.imageUrl && !fields.about && !fields.description && !fields.website && !fields.address && !fields.email) return;
     const version = require('crypto').createHash('md5').update(JSON.stringify(fields)).digest('hex').slice(0, 12);
     const ref = db.collection('bridgeStatus').doc(CFG.id);
     let prev = {};
@@ -784,6 +803,10 @@ setInterval(campaignTick, 20000);
     profileBusy = true;
     const res = {};
     try {
+      if (fields.displayName) {
+        try { await sock.updateProfileName(String(fields.displayName).slice(0, 25)); res.name = 'ok'; }
+        catch (e) { res.name = 'failed: ' + String(e.message || e).slice(0, 80); }
+      }
       if (fields.imageUrl) {
         try {
           const r = await fetch(fields.imageUrl);
@@ -839,7 +862,7 @@ function watchSlotConfig() {
   db.collection('settings').doc('whatsappProfile').onSnapshot(
     (snap) => {
       const d = snap.exists ? snap.data() || {} : {};
-      Object.assign(profileCfg, { loaded: true, autoApply: d.autoApply !== false, imageUrl: String(d.imageUrl || ''), about: String(d.about || ''), description: String(d.description || ''), website: String(d.website || ''), address: String(d.address || ''), email: String(d.email || ''), applyAllAt: Number(d.applyAllAt || 0) });
+      Object.assign(profileCfg, { loaded: true, autoApply: d.autoApply !== false, displayName: String(d.displayName || ''), imageUrl: String(d.imageUrl || ''), about: String(d.about || ''), description: String(d.description || ''), website: String(d.website || ''), address: String(d.address || ''), email: String(d.email || ''), applyAllAt: Number(d.applyAllAt || 0) });
       for (const id of Object.keys(slots)) { try { slots[id].applyProfile(false).catch((e) => log('profile apply failed:', e.message)); } catch (_) {} }
     },
     (err) => log('profile watcher error:', err.message)
