@@ -347,7 +347,7 @@ module.exports.getBridgeStatus = onCall(async (request) => {
       seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null,
       pairingCode: d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '',
       pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null,
-      phone: d.pairPhone || '', state: d.state || '', error: d.error || '', sendEnabled: d.sendEnabled === true, lastCloseCode: d.lastCloseCode || 0, lastCloseAgoSec: t(d.lastCloseAt) ? Math.round((Date.now() - t(d.lastCloseAt)) / 1000) : null,
+      codeStatus: d.codeStatus || null, phone: d.pairPhone || '', state: d.state || '', error: d.error || '', sendEnabled: d.sendEnabled === true, lastCloseCode: d.lastCloseCode || 0, lastCloseAgoSec: t(d.lastCloseAt) ? Math.round((Date.now() - t(d.lastCloseAt)) / 1000) : null,
     };
   };
   const extras = await extraSlotDocs();
@@ -370,6 +370,8 @@ module.exports.getBridgeStatus = onCall(async (request) => {
     sl.dailyCap = cfg.dailyCap !== undefined ? Number(cfg.dailyCap) : (id === 'main' ? 100 : 20);
     sl.sentToday = Number(stat['sent_' + id] || 0);
     sl.paused = cfg.paused === true;
+    sl.requestAt = Number(cfg.requestAt || 0);
+    sl.nowMs = now;
     if (id !== 'main') { sl.configuredPhone = cfg.phone || ''; sl.sendEnabledCfg = cfg.sendEnabled === true; sl.started = !!cfg.phone && sl.started; }
     slots[id] = sl;
   }
