@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useUser } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
@@ -21,6 +21,8 @@ function CodeBox({ s, label }: { s: any; label: string }) {
 
 export default function BridgeStatusCard() {
   const [st, setSt] = useState<any>(null);
+  const stRef = useRef<any>(null);
+  useEffect(() => { stRef.current = st; }, [st]);
   const [err, setErr] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState("");
@@ -49,9 +51,18 @@ export default function BridgeStatusCard() {
         if (alive && fails >= 3) setErr("تعذر قراءة حالة البوت، هنحاول تاني.");
       }
     };
-    tick();
-    const t = setInterval(tick, 5000);
-    return () => { alive = false; clearInterval(t); };
+    let timer: any;
+    const loop = async () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") await tick();
+      if (!alive) return;
+      const cur: any = stRef.current;
+      const waiting = !cur || (cur.slots ? ((!cur.slots.main.up) || (cur.slots.backup.configuredPhone && !cur.slots.backup.up)) : !cur.up);
+      timer = setTimeout(loop, waiting ? 5000 : 30000);
+    };
+    loop();
+    const onVis = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
 

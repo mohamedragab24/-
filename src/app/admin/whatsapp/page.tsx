@@ -21,8 +21,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
-import CampaignsTab from "./campaigns-tab";
-import BridgeStatusCard from "./bridge-status";
+import dynamic from "next/dynamic";
+const CampaignsTab = dynamic(() => import("./campaigns-tab"), { ssr: false, loading: () => <div className="p-6 text-sm text-muted-foreground" dir="rtl">بيحمّل الحملات...</div> });
+const BridgeStatusCard = dynamic(() => import("./bridge-status"), { ssr: false });
 import { ImageField, MAX_STEPS } from "./bot-extras";
 import { BotItemsEditor, loadItems, defaultItems, defaultHandoffKeywords, DEF_HANDOFF, type BotItem, type Handoff } from "./bot-items";
 import {
@@ -122,8 +123,8 @@ export default function AdminWhatsApp() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const convQuery = useMemoFirebase(
-    () => (firestore ? query(collection(firestore, "whatsappConversations"), orderBy("lastMessageAt", "desc"), limit(150)) : null),
-    [firestore]
+    () => (firestore && tab === "chats" ? query(collection(firestore, "whatsappConversations"), orderBy("lastMessageAt", "desc"), limit(60)) : null),
+    [firestore, tab === "chats"]
   );
   const { data: conversations, isLoading } = useCollection(convQuery);
 
