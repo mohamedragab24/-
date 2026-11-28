@@ -148,10 +148,11 @@ function transport() {
 
 async function bridgeIsUp() {
   try {
-    for (const id of ['main', 'backup']) {
+    const extra = (await db().collection('bridgeSlots').get()).docs.filter((x) => x.id !== 'main' && x.id !== 'config').map((x) => x.id);
+    for (const id of ['main', ...extra]) {
       const snap = await db().doc('bridgeStatus/' + id).get();
       const d = snap.exists ? snap.data() || {} : {};
-      if (id === 'backup' && d.sendEnabled !== true) continue;
+      if (id !== 'main' && d.sendEnabled !== true) continue;
       if (d.ready === true && Date.now() - ms(d.at) < BRIDGE_STALE_MS) return true;
     }
     return false;

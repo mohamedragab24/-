@@ -327,6 +327,14 @@ module.exports.deleteWhatsappCampaign = onCall(async (request) => {
   return { ok: true };
 });
 
+const MAX_BRIDGE_SLOTS = 3; // أقصى عدد أرقام متصلة معًا (نفس MAX_SLOTS في البريدج) بسبب ذاكرة Hostless Free
+const slotField = (id) => (id === 'main' ? 'untilMs' : 'untilMs_' + id);
+
+async function extraSlotDocs() {
+  const snap = await db().collection('bridgeSlots').get();
+  return snap.docs.filter((d) => d.id !== 'main' && d.id !== 'config').map((d) => ({ id: d.id, cfg: d.data() || {} }));
+}
+
 module.exports.getBridgeStatus = onCall(async (request) => {
   await requireAdmin(request);
   const t = (v) => (v && v.toMillis ? v.toMillis() : 0);
@@ -339,51 +347,71 @@ module.exports.getBridgeStatus = onCall(async (request) => {
       seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null,
       pairingCode: d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '',
       pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null,
-      phone: d.pairPhone || '', state: d.state || '', sendEnabled: d.sendEnabled === true, lastCloseCode: d.lastCloseCode || 0, lastCloseAgoSec: t(d.lastCloseAt) ? Math.round((Date.now() - t(d.lastCloseAt)) / 1000) : null,
+      phone: d.pairPhone || '', state: d.state || '', error: d.error || '', sendEnabled: d.sendEnabled === true, lastCloseCode: d.lastCloseCode || 0, lastCloseAgoSec: t(d.lastCloseAt) ? Math.round((Date.now() - t(d.lastCloseAt)) / 1000) : null,
     };
   };
-  const [main, backup] = await Promise.all([read('main'), read('backup')]);
-  const cfg = ((await db().doc('bridgeSlots/backup').get()).data()) || {};
-  const pc = ((await db().doc('bridgeSlots/config').get()).data()) || {};
-  backup.configuredPhone = cfg.phone || '';
-  backup.sendEnabledCfg = cfg.sendEnabled === true;
-  backup.started = !!cfg.phone && backup.started;
-  const rs = await slotRestrictions();
+  const extras = await extraSlotDocs();
+  const ids = ['main', ...extras.map((e) => e.id)];
+  const rsDoc = ((await db().doc('bridgeStatus/restriction').get()).data()) || {};
   const mainCfg = ((await db().doc('bridgeSlots/main').get()).data()) || {};
+  const pc = ((await db().doc('bridgeSlots/config').get()).data()) || {};
   const day = new Date().toISOString().slice(0, 10);
   const stat = ((await db().doc('whatsappCampaignStats/' + day).get()).data()) || {};
-  main.restrictedUntil = rs.main; main.restrictedAuto = !!rs.mainAuto; main.restrictedReason = rs.mainReason || '';
-  backup.restrictedUntil = rs.backup; backup.restrictedAuto = !!rs.backupAuto; backup.restrictedReason = rs.backupReason || '';
-  main.dailyCap = mainCfg.dailyCap !== undefined ? Number(mainCfg.dailyCap) : 100;
-  backup.dailyCap = cfg.dailyCap !== undefined ? Number(cfg.dailyCap) : 20;
-  main.sentToday = Number(stat.sent_main || 0); backup.sentToday = Number(stat.sent_backup || 0);
+  const now = Date.now();
+  const slots = {};
+  for (const id of ids) {
+    const sl = await read(id);
+    const cfg = id === 'main' ? mainCfg : (extras.find((e) => e.id === id) || {}).cfg || {};
+    const f = slotField(id);
+    const until = Number(rsDoc[f] || 0);
+    sl.restrictedUntil = until > now ? until : 0;
+    sl.restrictedAuto = rsDoc[f + 'Auto'] === true;
+    sl.restrictedReason = rsDoc[f + 'Reason'] || '';
+    sl.dailyCap = cfg.dailyCap !== undefined ? Number(cfg.dailyCap) : (id === 'main' ? 100 : 20);
+    sl.sentToday = Number(stat['sent_' + id] || 0);
+    sl.paused = cfg.paused === true;
+    if (id !== 'main') { sl.configuredPhone = cfg.phone || ''; sl.sendEnabledCfg = cfg.sendEnabled === true; sl.started = !!cfg.phone && sl.started; }
+    slots[id] = sl;
+  }
+  const main = slots.main;
   const restrictedUntil = await restrictedUntilMs();
-  return { restrictedUntil, up: main.up, pairingCode: main.pairingCode, pairingAgeSec: main.pairingAgeSec, seenAgoSec: main.seenAgoSec, phone: main.phone, slots: { main, backup }, primary: pc.primary === 'backup' ? 'backup' : 'main' };
+  return { restrictedUntil, up: main.up, pairingCode: main.pairingCode, pairingAgeSec: main.pairingAgeSec, seenAgoSec: main.seenAgoSec, phone: main.phone, slots, order: ids, maxSlots: MAX_BRIDGE_SLOTS, primary: pc.primary && slots[pc.primary] ? pc.primary : 'main' };
 });
 
 module.exports.setBridgeSlot = onCall(async (request) => {
   await requireAdmin(request);
   const d = request.data || {};
   const act = String(d.action || '');
-  const ref = db().doc('bridgeSlots/backup');
+  const slot = String(d.slot || 'backup');
+  if (!/^[a-z0-9]{2,16}$/.test(slot) || slot === 'config') throw new HttpsError('invalid-argument', 'رقم خانة غير صالح');
+  const refOf = (id) => db().doc('bridgeSlots/' + id);
   if (act === 'add') {
     let n = toAsciiDigits(d.phone).replace(/[^\d]/g, '').replace(/^00/, '');
     if (n.length < 10 || n.length > 15) throw new HttpsError('invalid-argument', 'اكتب الرقم بالصيغة الدولية بدون + (مثال 2012XXXXXXXX)');
     const mainPhone = String(((await db().doc('bridgeStatus/main').get()).data() || {}).pairPhone || '');
     if (mainPhone && mainPhone === n) throw new HttpsError('invalid-argument', 'ده رقم البوت الأساسي نفسه');
-    await ref.set({ phone: n, enabled: true, sendEnabled: false, requestAt: Date.now(), addedAt: admin.firestore.FieldValue.serverTimestamp() });
+    const extras = await extraSlotDocs();
+    if (extras.some((e) => e.cfg.phone === n && e.cfg.enabled !== false)) throw new HttpsError('invalid-argument', 'الرقم ده مضاف بالفعل');
+    if (extras.filter((e) => e.cfg.phone && e.cfg.enabled !== false).length + 1 >= MAX_BRIDGE_SLOTS) throw new HttpsError('failed-precondition', `وصلت للحد الأقصى (${MAX_BRIDGE_SLOTS} أرقام متصلة معًا) بسبب ذاكرة الاستضافة المجانية. احذف رقم أو رقّي الاستضافة.`);
+    const id = extras.some((e) => e.id === 'backup') ? 'n' + Date.now().toString(36).slice(-6) : 'backup';
+    await refOf(id).set({ phone: n, enabled: true, sendEnabled: false, paused: false, requestAt: Date.now(), addedAt: admin.firestore.FieldValue.serverTimestamp() });
+    return { ok: true, id };
   } else if (act === 'remove') {
-    await ref.delete();
-    await db().doc('bridgeSlots/config').set({ primary: 'main' }, { merge: true });
+    if (slot === 'main') throw new HttpsError('invalid-argument', 'الرقم الأساسي مش بيتشال من هنا');
+    await refOf(slot).delete();
+    const pc = ((await db().doc('bridgeSlots/config').get()).data()) || {};
+    if (pc.primary === slot) await db().doc('bridgeSlots/config').set({ primary: 'main' }, { merge: true });
   } else if (act === 'code') {
-    await ref.set({ requestAt: Date.now() }, { merge: true });
+    await refOf(slot).set({ requestAt: Date.now() }, { merge: true });
   } else if (act === 'send') {
-    await ref.set({ sendEnabled: d.value === true }, { merge: true });
+    await refOf(slot).set({ sendEnabled: d.value === true }, { merge: true });
+  } else if (act === 'pause') {
+    await refOf(slot).set({ paused: d.value === true }, { merge: true });
   } else if (act === 'cap') {
     const v = Math.max(0, Math.min(1000, Math.round(Number(d.value) || 0)));
-    await db().doc(d.slot === 'backup' ? 'bridgeSlots/backup' : 'bridgeSlots/main').set({ dailyCap: v }, { merge: true });
+    await refOf(slot === 'backup' || slot === 'main' || /^[a-z0-9]{2,16}$/.test(slot) ? slot : 'main').set({ dailyCap: v }, { merge: true });
   } else if (act === 'primary') {
-    await db().doc('bridgeSlots/config').set({ primary: d.value === 'backup' ? 'backup' : 'main' }, { merge: true });
+    await db().doc('bridgeSlots/config').set({ primary: /^[a-z0-9]{2,16}$/.test(String(d.value || '')) ? String(d.value) : 'main' }, { merge: true });
   } else {
     throw new HttpsError('invalid-argument', 'إجراء غير معروف');
   }
@@ -394,22 +422,26 @@ async function slotRestrictions() {
   try {
     const d = (await db().doc('bridgeStatus/restriction').get()).data() || {};
     const now = Date.now();
-    const m = Number(d.untilMs || 0), b = Number(d.untilMs_backup || 0);
-    return {
-      main: m > now ? m : 0, backup: b > now ? b : 0,
-      mainAuto: d.untilMsAuto === true, backupAuto: d.untilMs_backupAuto === true,
-      mainReason: d.untilMsReason || '', backupReason: d.untilMs_backupReason || '',
-    };
-  } catch (_) { return { main: 0, backup: 0 }; }
+    const out = {};
+    for (const k of Object.keys(d)) {
+      if (/(Auto|Reason)$/.test(k)) continue;
+      const m = /^untilMs(?:_(.+))?$/.exec(k);
+      if (m) out[m[1] || 'main'] = Number(d[k]) > now ? Number(d[k]) : 0;
+    }
+    return out;
+  } catch (_) { return {}; }
 }
 
-/** 0 لو فيه رقم مفعّل مش مقيّد. غير كده وقت انتهاء أقرب قيد (كل الأرقام المفعّلة مقيّدة). */
+/** 0 لو فيه رقم مفعّل مش مقيّد وبيرسل. غير كده وقت انتهاء أقرب قيد (كل الأرقام المرسِلة مقيّدة). */
 async function restrictedUntilMs() {
   const r = await slotRestrictions();
-  const cfg = ((await db().doc('bridgeSlots/backup').get()).data()) || {};
-  const times = [r.main];
-  if (cfg.phone && cfg.sendEnabled === true) times.push(r.backup);
-  if (times.some((t) => !t)) return 0;
+  const mainCfg = ((await db().doc('bridgeSlots/main').get()).data()) || {};
+  const times = [];
+  if (mainCfg.paused !== true) times.push(r.main || 0);
+  for (const e of await extraSlotDocs()) {
+    if (e.cfg.phone && e.cfg.enabled !== false && e.cfg.sendEnabled === true && e.cfg.paused !== true) times.push(r[e.id] || 0);
+  }
+  if (!times.length || times.some((t) => !t)) return 0;
   return Math.min(...times);
 }
 
@@ -417,7 +449,9 @@ module.exports.setBridgeRestriction = onCall(async (request) => {
   await requireAdmin(request);
   const d = request.data || {};
   const hours = Math.max(0, Math.min(72, Number(d.hours || 0)));
-  const f = d.slot === 'backup' ? 'untilMs_backup' : 'untilMs';
+  const slot = String(d.slot || 'main');
+  if (!/^[a-z0-9]{2,16}$/.test(slot)) throw new HttpsError('invalid-argument', 'رقم خانة غير صالح');
+  const f = slotField(slot);
   await db().doc('bridgeStatus/restriction').set({ [f]: hours ? Date.now() + hours * 3600 * 1000 : 0, [f + 'Auto']: false, [f + 'Reason']: '', setAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   return { ok: true, hours };
 });
@@ -460,7 +494,8 @@ module.exports.getWhatsappProfile = onCall(async (request) => {
   await requireAdmin(request);
   const d = (await db().collection('settings').doc('whatsappProfile').get()).data() || {};
   const slots = {};
-  for (const id of ['main', 'backup']) {
+  const pids = ['main', ...(await extraSlotDocs()).map((e) => e.id)];
+  for (const id of pids) {
     const x = (await db().collection('bridgeStatus').doc(id).get()).data() || {};
     slots[id] = { ready: x.ready === true, profile: x.profile || null };
   }
