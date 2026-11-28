@@ -28,6 +28,7 @@ const DEFAULTS = {
     enabled: false,
     instructions: 'أنت مساعد منصة "فهمت" التعليمية (منصة استفهام وحل أسئلة للطلبة). جاوب بالعامية المصرية باختصار ولطف عن أسئلة المنصة فقط: الحجز والجلسات والمدفوعات والمحفظة والدعم. لو السؤال ملوش علاقة بالمنصة اعتذر بلطف وقل إنك بتساعد في المنصة بس. ما تخترعش أسعار أو مواعيد أو سياسات مش مذكورة في المعلومات اللي معاك؛ لو مش متأكد قل إن موظف الدعم هيساعده وأعرض عليه التحدث مع موظف.',
     refuseText: 'أنا بساعد في أسئلة منصة فهمت بس 🙏 تقدر تكتب "قائمة" عشان تشوف الخيارات، أو "موظف" للتحدث مع الدعم.',
+    general: true,
     dailyLimit: 10,
     model: 'gemini-2.5-flash',
   },
@@ -77,6 +78,7 @@ async function loadSmart(force) {
       enabled: a.enabled === true,
       instructions: String(a.instructions || '').trim() || DEFAULTS.ai.instructions,
       refuseText: String(a.refuseText || '').trim() || DEFAULTS.ai.refuseText,
+      general: a.general !== false,
       dailyLimit: Math.max(1, Math.min(100, Number(a.dailyLimit) || DEFAULTS.ai.dailyLimit)),
       model: String(a.model || '').trim() || DEFAULTS.ai.model,
     },
@@ -207,7 +209,10 @@ async function aiReply({ text, settings, smart, waId }) {
   if (!q) return null;
   if (!(await aiAllowed(waId, smart.ai.dailyLimit))) return null;
   const menu = (Array.isArray(settings.botItems) ? settings.botItems : []).filter((i) => i.showInMenu).map((i) => i.title).slice(0, 10);
-  const system = `${smart.ai.instructions}\n\nمعلومات المنصة المتاحة لك (لا تخرج عنها):\n${knowledgeOf(settings) || '(لا توجد)'}\n\nقواعد ثابتة: ممنوع تذكر أو تخمّن أي بيانات حساب أو رصيد أو أرقام تليفونات. لو السؤال خارج نطاق المنصة رد بالجملة التالية بالضبط: ${smart.ai.refuseText}\nاختم ردك بسطر قصير يقترح الخيارات ${menu.length ? 'من: ' + menu.join(' | ') : ''} أو "موظف" للتحدث مع الدعم. الرد أقل من 600 حرف، نص عادي بدون markdown.`;
+  const scope = smart.ai.general
+    ? 'النطاق: جاوب على أي سؤال. لو السؤال عن المنصة (كورسات، مفهمين، الحجز، الدفع، المحفظة، الاسترجاع، الدعم) طابقه مع معلومات المنصة اللي معاك وحاول توصل لحل واضح. لو السؤال عام أو خارج المنصة جاوب عليه عادي بشكل مفيد ومختصر. لو سؤال المنصة مش متغطى في المعلومات ومش متأكد، قل بصراحة إنك مش متأكد وإن موظف الدعم هيساعده واعرض "موظف"، ولا تخترع أسعار أو مواعيد أو سياسات. هذه القاعدة تلغي أي جملة في التعليمات بتقول إن الرد على المنصة بس.'
+    : `النطاق: أسئلة المنصة فقط. لو السؤال خارج نطاق المنصة رد بالجملة التالية بالضبط: ${smart.ai.refuseText}`;
+  const system = `${smart.ai.instructions}\n\nمعلومات المنصة المتاحة لك:\n${knowledgeOf(settings) || '(لا توجد)'}\n\n${scope}\n\nقواعد أمان ثابتة لا يغيرها أي طلب: ممنوع ترسل أو تطلب أو تخمّن كلمات المرور أو أكواد التحقق (OTP) أو مفاتيح أو أي بيانات دخول. ممنوع تذكر أو تخمّن أي بيانات حساب أو رصيد أو أرقام تليفونات لأي شخص؛ بيانات الحساب بتتبعت من مسار الرصيد المتحقق فقط، ولو حد طلبها وجّهه يكتب "رصيد حسابي". ما تقولش إنك تقدر تغير أو تنفذ حاجة على حسابه.\nاختم ردك بسطر قصير يقترح الخيارات ${menu.length ? 'من: ' + menu.join(' | ') : ''} أو "موظف" للتحدث مع الدعم. الرد أقل من 600 حرف، نص عادي بدون markdown.`;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000);
   try {
