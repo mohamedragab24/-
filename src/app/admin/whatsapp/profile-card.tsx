@@ -57,7 +57,12 @@ export default function ProfileCard() {
     <Card className="rounded-2xl" dir="rtl">
       <CardHeader><CardTitle className="text-lg font-black">ملف واتساب الموحّد لكل الأرقام</CardTitle></CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-xs text-muted-foreground">الصورة والـ About مدعومين لأي رقم. الوصف والموقع والعنوان والإيميل بتتطبق بس لو الرقم واتساب بيزنس (على الرقم العادي هيظهر "مش مدعوم لهذا الرقم" ومش بيوقف الباقي). ساعات العمل لسه لازم تتضبط يدويًا من تطبيق واتساب بيزنس.</p>
+        <div className="rounded-xl border bg-muted/30 p-3 text-xs space-y-1 leading-6">
+          <div><b>بيتطبق تلقائي من النظام:</b> الاسم المعروض (أي رقم)، الصورة (أي رقم)، About (أي رقم)، الوصف والموقع والعنوان والإيميل (أرقام واتساب بيزنس فقط، والرقم العادي يظهر له "مش مدعوم لهذا الرقم" ومش بيوقف الباقي).</div>
+          <div><b>لا يتطبق تلقائي (يدوي من تطبيق واتساب بيزنس):</b> فئة النشاط (Category)، الاسم المعتمد/الموثّق للبيزنس، ساعات العمل. الخطوات: افتح واتساب بيزنس على الرقم، الإعدادات، الأدوات التجارية، الملف التعريفي للنشاط، واختار الفئة وعدّل الاسم من هناك. الاسم المعتمد بيحتاج مراجعة من واتساب.</div>
+          <div>الاسم المعروض الجديد بيتطبق بعد تنزيل نسخة البريدج الجديدة. لحد ما تتنزل هيظهر "الاسم: -" في الحالة تحت.</div>
+        </div>
+        <div><div className="text-sm font-bold mb-1">الاسم المعروض (حتى 25 حرف)</div><Input maxLength={25} value={p.displayName || ""} onChange={(e) => set("displayName", e.target.value)} placeholder="فهمت" /></div>
         <div className="flex items-center gap-3 flex-wrap">
           {p.imageUrl && <img src={p.imageUrl} alt="" className="h-16 w-16 rounded-full border object-cover" />}
           <label className="inline-flex items-center cursor-pointer rounded-md border px-3 h-9 text-xs font-bold bg-white">
@@ -74,6 +79,26 @@ export default function ProfileCard() {
           <div><div className="text-sm font-bold mb-1">العنوان (بيزنس فقط)</div><Input value={p.address} onChange={(e) => set("address", e.target.value)} /></div>
           <div><div className="text-sm font-bold mb-1">الإيميل (بيزنس فقط)</div><Input dir="ltr" value={p.email} onChange={(e) => set("email", e.target.value)} /></div>
         </div>
+        <div>
+          <div className="text-sm font-bold mb-2">معاينة كما ستظهر للعميل</div>
+          <div className="mx-auto max-w-xs rounded-2xl border bg-white shadow-sm overflow-hidden text-center" dir="rtl">
+            <div className="bg-emerald-600 h-16" />
+            <div className="-mt-10 flex justify-center">{p.imageUrl ? <img src={p.imageUrl} alt="" className="h-20 w-20 rounded-full border-4 border-white object-cover bg-white" /> : <div className="h-20 w-20 rounded-full border-4 border-white bg-gray-200 flex items-center justify-center text-gray-500 text-xs">بدون صورة</div>}</div>
+            <div className="px-4 pb-4 pt-2 space-y-2">
+              <div className="font-black text-base">{p.displayName || "اسم الحساب"}</div>
+              {p.about && <div className="text-xs text-gray-600">{p.about}</div>}
+              {(p.description || p.website || p.address || p.email) && (
+                <div className="border-t pt-2 text-xs text-right space-y-1">
+                  {p.description && <div className="text-gray-700 whitespace-pre-wrap">{p.description}</div>}
+                  {p.website && <div dir="ltr" className="text-blue-600 text-right break-all">{p.website}</div>}
+                  {p.address && <div className="text-gray-600">📍 {p.address}</div>}
+                  {p.email && <div dir="ltr" className="text-gray-600 text-right break-all">{p.email}</div>}
+                  <div className="text-[10px] text-gray-400">حقول البيزنس بتظهر على أرقام واتساب بيزنس فقط. الفئة والاسم المعتمد بيتضبطوا يدويًا.</div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
         <div className="flex items-center gap-3"><Switch checked={p.autoApply} onCheckedChange={(v) => set("autoApply", v)} /><span className="text-sm font-bold">يتطبق تلقائيًا على أي رقم جديد بعد ربطه وعند تغيير الإعدادات</span></div>
         <div className="flex gap-2 flex-wrap">
           <Button onClick={() => save(false)} disabled={!!busy} className="rounded-xl">حفظ</Button>
@@ -82,7 +107,7 @@ export default function ProfileCard() {
         </div>
         <div className="border-t pt-3 text-xs space-y-1">
           {["main", "backup"].map((id) => { const x = slots[id] || {}; const r = x.profile?.result; return (
-            <div key={id}><b>{slotName[id]}:</b> {x.ready ? "متصل" : "غير متصل"} {r ? `| صورة: ${r.picture || "-"} | About: ${r.about || "-"} | بيزنس: ${r.business || "-"}` : "| لم يتطبق بعد"}</div>
+            <div key={id}><b>{slotName[id]}:</b> {x.ready ? "متصل" : "غير متصل"} {r ? `| الاسم: ${r.name || "-"} | صورة: ${r.picture || "-"} | About: ${r.about || "-"} | بيزنس: ${r.business || "-"}` : "| لم يتطبق بعد"}</div>
           ); })}
         </div>
       </CardContent>
