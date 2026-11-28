@@ -253,8 +253,16 @@ module.exports.testWhatsappCampaign = onCall(async (request) => {
     kind: 'campaign-test', campaignId: ref.id, status: 'pending', channel: 'web',
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
-  await ref.set({ testSentAt: admin.firestore.FieldValue.serverTimestamp(), testPhone: phone }, { merge: true });
-  return { ok: true, outboxId: out.id };
+  let status = 'pending', error = '';
+  for (let i = 0; i < 18; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const o = (await out.get()).data() || {};
+    status = o.status || 'pending'; error = o.error || '';
+    if (status === 'sent' || status === 'failed') break;
+  }
+  if (status === 'sent') await ref.set({ testSentAt: admin.firestore.FieldValue.serverTimestamp(), testPhone: phone }, { merge: true });
+  else await ref.set({ testPhone: phone, testSentAt: admin.firestore.FieldValue.delete() }, { merge: true });
+  return { ok: status === 'sent', status, error, outboxId: out.id };
 });
 
 module.exports.setWhatsappCampaignStatus = onCall(async (request) => {
