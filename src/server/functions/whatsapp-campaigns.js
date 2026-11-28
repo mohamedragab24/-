@@ -454,3 +454,29 @@ module.exports.setWhatsappSmart = onCall(async (request) => {
   smart.resetCache();
   return { ok: true };
 });
+
+// ------------------------------------------------------------------ ملف واتساب الموحّد لكل الأرقام (أدمن). التطبيق الفعلي يتم في الجسر.
+module.exports.getWhatsappProfile = onCall(async (request) => {
+  await requireAdmin(request);
+  const d = (await db().collection('settings').doc('whatsappProfile').get()).data() || {};
+  const slots = {};
+  for (const id of ['main', 'backup']) {
+    const x = (await db().collection('bridgeStatus').doc(id).get()).data() || {};
+    slots[id] = { ready: x.ready === true, profile: x.profile || null };
+  }
+  return { profile: { imageUrl: d.imageUrl || '', about: d.about || '', description: d.description || '', website: d.website || '', address: d.address || '', email: d.email || '', autoApply: d.autoApply !== false, applyAllAt: d.applyAllAt || 0 }, slots };
+});
+
+module.exports.setWhatsappProfile = onCall(async (request) => {
+  await requireAdmin(request);
+  const p = request.data?.profile || {};
+  const str = (v, n) => String(v || '').trim().slice(0, n);
+  const imageUrl = str(p.imageUrl, 500);
+  if (imageUrl && !/^https:\/\//.test(imageUrl)) throw new HttpsError('invalid-argument', 'رابط الصورة لازم يبدأ بـ https');
+  const website = str(p.website, 256);
+  if (website && !/^https?:\/\//.test(website)) throw new HttpsError('invalid-argument', 'رابط الموقع لازم يبدأ بـ http أو https');
+  const out = { imageUrl, about: str(p.about, 139), description: str(p.description, 512), website, address: str(p.address, 256), email: str(p.email, 128), autoApply: p.autoApply !== false, updatedAt: Date.now() };
+  if (request.data?.applyAll === true) out.applyAllAt = Date.now();
+  await db().collection('settings').doc('whatsappProfile').set(out, { merge: true });
+  return { ok: true, applyAll: out.applyAllAt || 0 };
+});
