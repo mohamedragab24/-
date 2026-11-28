@@ -56,6 +56,8 @@ export default function SmartBot() {
           <div className="flex items-center gap-3"><Switch checked={a.enabled} onCheckedChange={(v) => setA({ enabled: v })} /><b>رد الذكاء الاصطناعي على أسئلة المنصة</b></div>
           {!keyOk && <p className="text-xs text-red-600 font-bold">مفتاح Gemini مش موجود في إعدادات Vercel (GEMINI_API_KEY)، فالذكاء الاصطناعي مش هيشتغل لحد ما يتضاف.</p>}
           <p className="text-xs text-muted-foreground">بيشتغل لما رسالة الطالب ما تطابقش أي عنصر في البوت. مش بيشوف أي بيانات حساب أو رصيد. معلوماته من عناصر البوت.</p>
+          <div className="flex items-center gap-3"><Switch checked={a.general !== false} onCheckedChange={(v) => setA({ general: v })} /><b>الرد على الأسئلة العامة (خارج المنصة)</b></div>
+          <p className="text-xs text-muted-foreground">لو مفعّل بيرد على أي سؤال ويطابق أسئلة المنصة بحلول، ولو مش متأكد يحوّل لموظف. لو متوقف بيرد بجملة الاعتذار تحت. كلمات المرور وأكواد OTP وبيانات حسابات الناس ممنوعة دايماً.</p>
           <div><div className="text-sm font-bold mb-1">تعليمات الذكاء الاصطناعي</div><Textarea rows={6} value={a.instructions} onChange={(e) => setA({ instructions: e.target.value })} /></div>
           <div><div className="text-sm font-bold mb-1">رد الاعتذار للأسئلة خارج النطاق</div><Textarea rows={2} value={a.refuseText} onChange={(e) => setA({ refuseText: e.target.value })} /></div>
           <div className="flex items-center gap-2"><div className="text-sm font-bold">أقصى عدد ردود ذكاء اصطناعي لكل رقم في اليوم</div><Input type="number" className="w-24" value={a.dailyLimit} onChange={(e) => setA({ dailyLimit: Number(e.target.value) })} /></div>
