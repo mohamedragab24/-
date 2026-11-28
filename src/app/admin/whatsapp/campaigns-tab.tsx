@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { uploadWaImage } from "./wa-upload";
+import { useAsk, Stat, Notice } from "./ask-modal";
 import { fileToText } from "./extract-numbers";
 import { Loader2, Send, Pause, Play, Square, ImagePlus, FlaskConical, Users } from "lucide-react";
 
@@ -93,6 +94,7 @@ function CampaignDetails({ id }: { id: string }) {
 export default function CampaignsTab() {
   const { firestore } = useFirebase();
   const { toast } = useToast();
+  const { ask, node: askNode } = useAsk();
   const fn = (name: string) => httpsCallable(getFunctions(), name);
 
   const [name, setName] = useState("");
@@ -175,21 +177,49 @@ export default function CampaignsTab() {
     if (!pv.count) { toast({ variant: "destructive", title: "مفيش مستلمين صالحين", description: "اضغط «احسب عدد المستلمين» وشوف السبب." }); return; }
     const optList: string[] = pv.optedOutList || [];
     const rejList: any[] = pv.rejected || [];
-    const lines = [
-      "إرسال الحملة دلوقتي؟", "",
-      `الشريحة: ${AUD_LABEL[audience] || audience}`,
-      isCustom ? `الكلي: ${pv.found ?? pv.total} | الصالح اللي هيتبعتله: ${pv.count}` : `الصالح اللي هيتبعتله: ${pv.count}`,
-      `المستبعد بسبب «إيقاف»: ${pv.optedOut}`,
-      ...(isCustom ? [`المكرر: ${pv.duplicates || 0}`, `المرفوض: ${pv.invalid}`] : []),
-      `الحد اليومي: ${dailyCap}`,
-    ];
-    if (optList.length) lines.push("", "⚠ الأرقام دي في قائمة الإيقاف (كتبوا «إيقاف» قبل كده) ومش هتتبعتلهم:", ...optList.slice(0, 10).map((w) => "+" + w), "لو عايز تبعتلهم شيلهم من القائمة من زر «إزالة من قائمة الإيقاف» تحت خانة الأرقام.");
-    if (rejList.length) lines.push("", "مرفوض:", ...rejList.slice(0, 10).map((r) => `${r.raw} (${r.reason})`));
-    lines.push("", "النص:", text + (link ? "\n" + link : "") + (imageUrl ? "\n(مع صورة)" : ""), "", "هتتبعت واحدة واحدة بتأخير عشوائي، ولازم تأكد تجربة على رقمك الأول.");
-    const okGo = window.confirm(lines.join("\n"));
-    if (!okGo) return;
+    const go = await ask({
+      title: "تأكيد إرسال الحملة",
+      tone: "success",
+      confirmText: "تأكيد الإرسال",
+      cancelText: "إلغاء",
+      content: (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <Stat label="الشريحة" value={AUD_LABEL[audience] || audience} />
+            <Stat label="الحد اليومي" value={dailyCap} />
+            {isCustom && <Stat label="الكلي" value={pv.found ?? pv.total} />}
+            <Stat label="الصالح (هيتبعتلهم)" value={pv.count} tone="good" />
+            <Stat label="مستبعد (إيقاف)" value={pv.optedOut} tone={pv.optedOut ? "warn" : undefined} />
+            {isCustom && <Stat label="مكرر" value={pv.duplicates || 0} />}
+            {isCustom && <Stat label="مرفوض" value={pv.invalid} tone={pv.invalid ? "bad" : undefined} />}
+          </div>
+          {optList.length > 0 && (
+            <Notice tone="warn" title="أرقام في قائمة الإيقاف (كتبوا «إيقاف» قبل كده) ومش هتتبعتلهم">
+              <div className="font-mono" dir="ltr">{optList.slice(0, 10).map((w) => "+" + w).join("  ")}</div>
+              <div>لو عايز تبعتلهم، شيلهم من «إزالة من قائمة الإيقاف» تحت خانة الأرقام.</div>
+            </Notice>
+          )}
+          {rejList.length > 0 && (
+            <Notice tone="bad" title="أرقام مرفوضة">
+              {rejList.slice(0, 8).map((r, i) => <div key={i}><span className="font-mono" dir="ltr">{r.raw}</span> ({r.reason})</div>)}
+            </Notice>
+          )}
+          <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
+            <div className="text-[11px] font-black text-muted-foreground">معاينة الرسالة</div>
+            {imageUrl && <img src={imageUrl} alt="" className="max-h-40 rounded-lg border mx-auto" />}
+            <div className="whitespace-pre-wrap leading-6 text-sm">{text}</div>
+            {link && <div className="text-sky-700 font-bold break-all text-xs" dir="ltr">{link}</div>}
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-5">هتتبعت واحدة واحدة بتأخير عشوائي، وهنبعتلك تجربة على رقمك الأول وتأكد وصولها قبل البدء.</p>
+        </div>
+      ),
+    });
+    if (!go.ok) return;
     let phone = testPhone;
-    if (!phone) phone = (window.prompt("اكتب رقمك لإرسال تجربة الأول (مثال 201208015262):") || "").trim();
+    if (!phone) {
+      const pr = await ask({ title: "رقمك للتجربة", confirmText: "ابعت التجربة", input: { label: "رقم واتساب بتاعك (مثال 201208015262)", placeholder: "201208015262" } });
+      phone = (pr.ok ? pr.value || "" : "").trim();
+    }
     if (!phone) { toast({ variant: "destructive", title: "لازم رقم للتجربة", description: "اتلغى الإرسال، ولسه ماتحفظش حاجة." }); return; }
     const r: any = await fn("createWhatsappCampaign")({ name, audience, verifiedOnly, text, link, imageUrl, dailyCap, numbersText, defaultCc });
     const id = r.data.id;
@@ -198,7 +228,18 @@ export default function CampaignsTab() {
       toast({ variant: "destructive", title: "اتحفظت مسودة بس التجربة فشلت", description: e?.message || "ابعت التجربة من قايمة الحملات وبعدين ابدأ." });
       return;
     }
-    const arrived = window.confirm("اتبعتت تجربة لرقمك. افتح واتساب وتأكد إنها وصلت وشكلها تمام.\n\nموافق = ابدأ الإرسال للكل الآن\nإلغاء = تفضل مسودة وتبدأها بعدين");
+    const arrived = (await ask({
+      title: "وصلتك التجربة؟",
+      tone: "success",
+      confirmText: "وصلت، ابدأ الإرسال",
+      cancelText: "لسه، سيبها مسودة",
+      content: (
+        <div className="space-y-2">
+          <Notice tone="good" title="اتبعتت تجربة لرقمك">افتح واتساب وتأكد إنها وصلت وشكلها تمام.</Notice>
+          <p className="text-xs text-muted-foreground leading-6">«وصلت، ابدأ الإرسال» هيبدأ الإرسال للكل فورًا. «لسه» بتسيب الحملة مسودة وتبدأها بعدين من قايمة الحملات.</p>
+        </div>
+      ),
+    })).ok;
     if (!arrived) { toast({ title: "اتحفظت كمسودة", description: "ابدأها من قايمة الحملات لما تحب." }); return; }
     await fn("setWhatsappCampaignStatus")({ id, action: "start" });
     toast({ title: "بدأ الإرسال", description: `${pv.count} مستلم، واحد واحد بتأخير عشوائي.` });
@@ -218,8 +259,10 @@ export default function CampaignsTab() {
     setEditId("");
   });
   const del = (c: any) => {
-    if (!window.confirm(`حذف الحملة «${c.name}» نهائيًا؟`)) return;
-    run("del" + c.id, async () => { await fn("deleteWhatsappCampaign")({ id: c.id }); toast({ title: "اتحذفت الحملة" }); });
+    run("del" + c.id, async () => {
+      const d = await ask({ title: "حذف الحملة", tone: "danger", confirmText: "احذف نهائيًا", content: <Notice tone="bad" title={`حذف «${c.name}»؟`}>هتتمسح الحملة وقايمة مستلميها ومينفعش ترجع.</Notice> });
+      if (!d.ok) return;
+ await fn("deleteWhatsappCampaign")({ id: c.id }); toast({ title: "اتحذفت الحملة" }); });
   };
 
   const act = (id: string, action: string) => run(action + id, async () => {
@@ -228,6 +271,7 @@ export default function CampaignsTab() {
 
   return (
     <div className="space-y-4">
+      {askNode}
       <Card className="rounded-2xl border-amber-300 bg-amber-50/60">
         <CardContent className="p-4 text-sm font-bold leading-7 text-amber-900">
           تنبيه: الإرسال الجماعي على واتساب غير الرسمي هو أكبر سبب لحظر الرقم. الحملة بتتبعت واحدة واحدة بتأخير عشوائي (٢٥ إلى ٧٠ ثانية)، وراحة ٥ إلى ١٠ دقايق كل ١٠ رسايل، وحد يومي، ومفيش رسالة بتتبعت لأي رقم كتب «إيقاف». ابدأ بحملات صغيرة.
