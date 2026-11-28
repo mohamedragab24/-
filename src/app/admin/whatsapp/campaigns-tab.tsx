@@ -161,6 +161,27 @@ export default function CampaignsTab() {
     setName(""); setText(""); setLink(""); setImageUrl(""); setPreview(null); setNumbersText("");
   });
 
+  const sendNow = () => run("sendnow", async () => {
+    const pv: any = (await fn("previewCampaignAudience")({ audience, verifiedOnly, numbersText, defaultCc })).data;
+    if (!pv.count) { toast({ variant: "destructive", title: "مفيش مستلمين صالحين", description: "اضغط «احسب عدد المستلمين» وشوف السبب." }); return; }
+    const okGo = window.confirm(`إرسال الحملة دلوقتي؟\n\nالشريحة: ${AUD_LABEL[audience] || audience}\nعدد المستلمين: ${pv.count}\nالحد اليومي: ${dailyCap}\n\nالنص:\n${text}${link ? "\n" + link : ""}${imageUrl ? "\n(مع صورة)" : ""}\n\nهتتبعت واحدة واحدة بتأخير عشوائي، ولازم تأكد تجربة على رقمك الأول.`);
+    if (!okGo) return;
+    let phone = testPhone;
+    if (!phone) phone = (window.prompt("اكتب رقمك لإرسال تجربة الأول (مثال 201208015262):") || "").trim();
+    if (!phone) { toast({ variant: "destructive", title: "لازم رقم للتجربة", description: "اتلغى الإرسال، ولسه ماتحفظش حاجة." }); return; }
+    const r: any = await fn("createWhatsappCampaign")({ name, audience, verifiedOnly, text, link, imageUrl, dailyCap, numbersText, defaultCc });
+    const id = r.data.id;
+    setName(""); setText(""); setLink(""); setImageUrl(""); setPreview(null); setNumbersText("");
+    try { await fn("testWhatsappCampaign")({ id, phone }); } catch (e: any) {
+      toast({ variant: "destructive", title: "اتحفظت مسودة بس التجربة فشلت", description: e?.message || "ابعت التجربة من قايمة الحملات وبعدين ابدأ." });
+      return;
+    }
+    const arrived = window.confirm("اتبعتت تجربة لرقمك. افتح واتساب وتأكد إنها وصلت وشكلها تمام.\n\nموافق = ابدأ الإرسال للكل الآن\nإلغاء = تفضل مسودة وتبدأها بعدين");
+    if (!arrived) { toast({ title: "اتحفظت كمسودة", description: "ابدأها من قايمة الحملات لما تحب." }); return; }
+    await fn("setWhatsappCampaignStatus")({ id, action: "start" });
+    toast({ title: "بدأ الإرسال", description: `${pv.count} مستلم، واحد واحد بتأخير عشوائي.` });
+  });
+
   const test = (id: string) => run("test" + id, async () => {
     await fn("testWhatsappCampaign")({ id, phone: testPhone });
     toast({ title: "اتبعتت التجربة", description: "افتح واتساب على الرقم وتأكد إنها وصلت وشكلها تمام." });
@@ -281,6 +302,9 @@ export default function CampaignsTab() {
           </div>
           <Button onClick={create} disabled={busy === "create" || !name.trim() || !text.trim() || (isCustom && !numbersText.trim())} className="gap-2 font-black">
             {busy === "create" ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />} حفظ كمسودة (مش هتتبعت لسه)
+          </Button>
+          <Button onClick={sendNow} disabled={!!busy || !name.trim() || !text.trim() || (isCustom && !numbersText.trim())} className="gap-2 font-black bg-emerald-600 hover:bg-emerald-700 mr-2">
+            {busy === "sendnow" ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />} حفظ وإرسال الآن
           </Button>
         </CardContent>
       </Card>
