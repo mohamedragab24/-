@@ -22,7 +22,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import CampaignsTab from "./campaigns-tab";
-import { ImageField, MenuEditor, SequenceEditor, DEFAULT_MENU, legacyToSteps, MAX_STEPS, type MenuItem, type Step } from "./bot-extras";
+import { ImageField, MAX_STEPS } from "./bot-extras";
+import { BotItemsEditor, loadItems, defaultItems, defaultHandoffKeywords, DEF_HANDOFF, type BotItem, type Handoff } from "./bot-items";
 import {
   MessageCircle, Send, Search, Bot, UserRound, Loader2, Copy, CheckCircle2,
   Phone, Clock, Settings2, BookOpen, RefreshCw, ExternalLink, Plus, Trash2, ShieldAlert,
@@ -55,11 +56,6 @@ const DEFAULT_TEXTS: Record<string, string> = {
 
 const TEXT_LABELS: Record<string, string> = {
   welcome: "رسالة الترحيب",
-  courses: "رد الكورسات والأسعار",
-  booking: "رد حجز المحاضرات",
-  payment: "رد الدفع والمحفظة",
-  session: "رد مشاكل المحاضرات",
-  account: "رد الحساب",
   fallback: "رد لما البوت ميفهمش",
   handoff: "رد التحويل لموظف",
 };
@@ -146,10 +142,10 @@ export default function AdminWhatsApp() {
   const { data: settings } = useDoc(settingsRef);
 
   const [texts, setTexts] = useState<Record<string, string>>(DEFAULT_TEXTS);
-  const [faqs, setFaqs] = useState<{ id: string; question: string; messages: Step[] }[]>([]);
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(DEFAULT_MENU.map((x) => ({ ...x })));
+  const [botItems, setBotItems] = useState<BotItem[]>(() => defaultItems());
+  const [handoff, setHandoff] = useState<Handoff>({ ...DEF_HANDOFF });
+  const [handoffKw, setHandoffKw] = useState<string[]>(() => defaultHandoffKeywords());
   const [replyImage, setReplyImage] = useState("");
-  const [keywords, setKeywords] = useState("");
   const [botOn, setBotOn] = useState(true);
   const [requireOtpOnSignup, setRequireOtpOnSignup] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -157,28 +153,8 @@ export default function AdminWhatsApp() {
   useEffect(() => {
     if (!settings) return;
     setTexts({ ...DEFAULT_TEXTS, ...((settings as any).texts || {}) });
-    const rawFaqs = Array.isArray((settings as any).faqs) ? (settings as any).faqs : [];
-    setFaqs(
-      rawFaqs.map((f: any, idx: number) => ({
-        id: String(f?.id || `faq_${idx}_${Date.now()}`),
-        question: String(f?.question || ""),
-        messages: Array.isArray(f?.messages) && f.messages.length
-          ? f.messages.map((x: any) => ({ text: String(x?.text || ""), imageUrl: String(x?.imageUrl || "") }))
-          : (Array.isArray(f?.answers) && f.answers.length ? f.answers : f?.answer ? [f.answer] : [""])
-              .map((a: any, k: number) => ({ text: String(a), imageUrl: k === 0 ? String(f?.imageUrl || "") : "" })),
-      }))
-    );
-    const rawMenu = Array.isArray((settings as any).menuItems) ? (settings as any).menuItems : [];
-    if (rawMenu.length) {
-      setMenuItems(rawMenu.map((m: any, idx: number) => ({
-        id: String(m?.id || `custom_${idx}`), title: String(m?.title || ""), description: String(m?.description || ""),
-        messages: Array.isArray(m?.messages) && m.messages.length
-          ? m.messages.map((x: any) => ({ text: String(x?.text || ""), imageUrl: String(x?.imageUrl || "") }))
-          : legacyToSteps(m?.answer, m?.imageUrl),
-        enabled: m?.enabled !== false,
-      })));
-    }
-    setKeywords(Array.isArray((settings as any).handoffKeywords) ? (settings as any).handoffKeywords.join(", ") : "");
+    const li = loadItems(settings);
+    setBotItems(li.items); setHandoff(li.handoff); setHandoffKw(li.handoffKw);
     setBotOn((settings as any).enabled !== false);
     setRequireOtpOnSignup((settings as any).requireOtpOnSignup === true);
   }, [settings]);
@@ -251,6 +227,10 @@ export default function AdminWhatsApp() {
 
   const saveSettings = async () => {
     if (!firestore) return;
+    const badMenu = botItems.find((m) => m.showInMenu && !m.title.trim());
+    if (badMenu) { toast({ variant: "destructive", title: "عنصر في القائمة من غير عنوان", description: "اكتب عنوان لكل عنصر ظاهر في القائمة أو اقفل «يظهر في القائمة»." }); return; }
+    const menuCount = botItems.filter((m) => m.showInMenu).length + (handoff.enabled && handoff.showInMenu ? 1 : 0);
+    if (menuCount > 10) { toast({ variant: "destructive", title: "القائمة فيها أكتر من ١٠ خيارات", description: "واتساب بيسمح بـ ١٠ بس. اقفل «يظهر في القائمة» لبعضها." }); return; }
     setSavingSettings(true);
     try {
       await setDoc(
@@ -259,20 +239,19 @@ export default function AdminWhatsApp() {
           enabled: botOn,
           requireOtpOnSignup,
           texts,
-          faqs: faqs
-            .filter((f) => f.question.trim())
-            .map((f) => ({
-              id: f.id,
-              question: f.question.trim(),
-              messages: (f.messages || []).map((x) => ({ text: x.text.trim(), imageUrl: x.imageUrl || "" })).filter((x) => x.text || x.imageUrl).slice(0, MAX_STEPS),
-              answers: [],
-              imageUrl: "",
+          botItems: botItems
+            .filter((m) => m.title.trim() || m.keywords.length)
+            .map((m) => ({
+              id: m.id,
+              title: m.title.trim().slice(0, 60),
+              description: m.description.trim().slice(0, 72),
+              showInMenu: m.showInMenu,
+              enabled: true,
+              keywords: m.keywords.map((k) => k.trim()).filter(Boolean).slice(0, 60),
+              messages: (m.messages || []).map((x) => ({ text: x.text.trim(), imageUrl: x.imageUrl || "" })).filter((x) => x.text || x.imageUrl).slice(0, MAX_STEPS),
             })),
-          menuItems: menuItems
-            .filter((m) => m.title.trim())
-            .slice(0, 10)
-            .map((m) => ({ id: m.id, title: m.title.trim(), description: m.description.trim(), messages: (m.messages || []).map((x) => ({ text: x.text.trim(), imageUrl: x.imageUrl || "" })).filter((x) => x.text || x.imageUrl).slice(0, MAX_STEPS), answer: "", imageUrl: "", enabled: m.enabled })),
-          handoffKeywords: keywords.split(",").map((s) => s.trim()).filter(Boolean),
+          handoff: { enabled: handoff.enabled, showInMenu: handoff.showInMenu, title: handoff.title.trim() || DEF_HANDOFF.title, description: handoff.description.trim() },
+          handoffKeywords: handoffKw.map((k) => k.trim()).filter(Boolean).slice(0, 60),
           updatedAt: new Date().toISOString(),
           updatedBy: user?.uid || null,
         },
@@ -508,65 +487,15 @@ export default function AdminWhatsApp() {
 
           <Card className="rounded-2xl">
             <CardHeader>
-              <CardTitle className="text-lg font-black">خيارات القائمة الرئيسية</CardTitle>
+              <CardTitle className="text-lg font-black">عناصر البوت: القائمة الرئيسية والأسئلة والأجوبة</CardTitle>
             </CardHeader>
             <CardContent>
-              <MenuEditor items={menuItems} setItems={setMenuItems} />
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-2xl">
-            <CardHeader>
-              <CardTitle className="text-lg font-black">أسئلة وأجوبة البوت</CardTitle>
-              <p className="text-xs text-muted-foreground">كل سؤال ممكن له أكتر من رسالة (نص و/أو صورة)، وبتتبعت للعميل ورا بعض بالترتيب وبفاصل قصير (حد أقصى ٨ رسايل). تقدر تضيف وتحذف وترتب.</p>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {faqs.map((f, i) => (
-                <div key={f.id} className="border-2 rounded-2xl p-3 space-y-2 bg-white">
-                  <div className="flex gap-2 items-center">
-                    <Input
-                      value={f.question}
-                      onChange={(e) => setFaqs((list) => list.map((x, idx) => (idx === i ? { ...x, question: e.target.value } : x)))}
-                      placeholder="السؤال أو كلمات البحث (مثال: بكام الكورس)"
-                      className="rounded-lg font-bold"
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="حذف السؤال"
-                      onClick={() => setFaqs((list) => list.filter((_, idx) => idx !== i))}
-                    >
-                      <Trash2 size={16} className="text-red-500" />
-                    </Button>
-                  </div>
-
-                  <SequenceEditor
-                    steps={f.messages}
-                    onChange={(messages) => setFaqs((list) => list.map((x, idx) => (idx === i ? { ...x, messages } : x)))}
-                    placeholder="نص الرسالة"
-                  />
-                </div>
-              ))}
-
-              <Button
-                variant="outline"
-                className="rounded-xl gap-2"
-                onClick={() => setFaqs((l) => [...l, { id: `faq_${Date.now()}`, question: "", messages: [{ text: "", imageUrl: "" }] }])}
-              >
-                <Plus size={16} /> إضافة سؤال جديد
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                المطابقة بالكلمات المفتاحية: لو رسالة العميل فيها كلمة من السؤال (٣ حروف أو أكتر) البوت يبعت رسايل السؤال بالترتيب.
-                لو مفيش تطابق بيرد بالردود الجاهزة (الكورسات، الحجز، الدفع...).
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-2xl">
-            <CardHeader><CardTitle className="text-lg font-black">كلمات التحويل لموظف</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <Input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="مثال: موظف, شكوى, مسؤول" className="rounded-xl" />
-              <p className="text-xs text-muted-foreground">مفصولة بفاصلة. أي رسالة فيها واحدة منها = تحويل فوري لموظف مع إشعار في لوحة الأدمن.</p>
+              <BotItemsEditor
+                items={botItems} setItems={setBotItems}
+                handoff={handoff} setHandoff={setHandoff}
+                handoffKw={handoffKw} setHandoffKw={setHandoffKw}
+                onReset={() => { setBotItems(defaultItems()); setHandoff({ ...DEF_HANDOFF }); setHandoffKw(defaultHandoffKeywords()); }}
+              />
             </CardContent>
           </Card>
 
