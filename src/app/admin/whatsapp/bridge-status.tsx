@@ -56,7 +56,7 @@ export default function BridgeStatusCard() {
       if (typeof document === "undefined" || document.visibilityState === "visible") await tick();
       if (!alive) return;
       const cur: any = stRef.current;
-      const waiting = !cur || (cur.slots ? ((!cur.slots.main.up) || (cur.slots.backup.configuredPhone && !cur.slots.backup.up)) : !cur.up);
+      const waiting = !cur || (cur.slots ? Object.values(cur.slots).some((x: any) => (x.id === 'main' || x.configuredPhone) && !x.up) : !cur.up);
       timer = setTimeout(loop, waiting ? 5000 : 30000);
     };
     loop();
@@ -74,7 +74,9 @@ export default function BridgeStatusCard() {
 
   if (!st) return err ? <div className="rounded-xl border p-3 text-sm text-red-600" dir="rtl">{err}</div> : null;
   const main = st.slots?.main || { up: st.up, pairingCode: st.pairingCode, pairingAgeSec: st.pairingAgeSec, seenAgoSec: st.seenAgoSec, phone: st.phone };
-  const bk = st.slots?.backup;
+  const extras: any[] = (st.order || []).filter((i: string) => i !== "main").map((i: string) => st.slots[i]).filter((x: any) => x && x.configuredPhone);
+  const anyBackupSend = extras.some((x: any) => x.up && x.sendEnabledCfg && !x.paused);
+  const label = (x: any, i: number) => `الرقم ${i + 2} (${x.configuredPhone})`;
 
   const fmtT = (ms: number) => new Date(ms).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
   const restrictLine = (sl: any, slot: string, label: string) => sl?.restrictedUntil ? (
@@ -103,66 +105,78 @@ export default function BridgeStatusCard() {
   const restrictedBox = (
     <div className="space-y-2">
       {restrictLine(main, "main", "الرقم الأساسي")}
-      {bk?.configuredPhone ? restrictLine(bk, "backup", "الرقم الاحتياطي") : null}
+      {extras.map((x: any, i: number) => <div key={x.id}>{restrictLine(x, x.id, label(x, i))}</div>)}
     </div>
   );
 
   const mainBox = main.up ? (
-    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800" dir="rtl">● الرقم الأساسي متصل وشغال{st.primary === "backup" ? " (الاحتياطي هو الأساسي حاليًا)" : ""}.</div>
+    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800" dir="rtl">● الرقم الأساسي متصل وشغال{st.primary !== "main" ? " (رقم تاني هو الأساسي حاليًا)" : ""}{main.paused ? " (واقف: مفيش إرسال منه)" : ""}.</div>
   ) : (
     <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3" dir="rtl">
-      <div className="font-bold text-amber-900">⚠ {mainWhy}.{bk?.up && bk?.sendEnabled ? " الإرسال (OTP) بيتحوّل للرقم الاحتياطي." : " مفيش رسايل بتتبعت (ولا OTP ولا حملات)."}</div>
+      <div className="font-bold text-amber-900">⚠ {mainWhy}.{anyBackupSend ? " الإرسال (OTP) بيتحوّل لرقم تاني شغال." : " مفيش رسايل بتتبعت (ولا OTP ولا حملات)."}</div>
       {main.pairingCode ? <CodeBox s={main} label="الرقم الأساسي" /> : (
         <div className="text-sm">بيجهّز كود ربط جديد... استنى لحد 30 ثانية وهيظهر هنا. {main.seenAgoSec != null ? `(آخر إشارة من البوت من ${main.seenAgoSec} ثانية)` : "(البوت مبعتش أي إشارة)"}</div>
       )}
     </div>
   );
 
-  let backupBox;
-  if (!bk?.configuredPhone) {
-    backupBox = (
-      <div className={"rounded-xl p-3 space-y-2 " + (mainProblem ? "border-2 border-blue-500 bg-blue-50" : "border")} dir="rtl">
-        <div className="text-sm font-semibold">{mainProblem ? "اربط رقم بديل دلوقتي (اكتب الرقم وهيتولد كود ربط)" : "رقم واتساب احتياطي"}</div>
-        <div className="text-xs text-muted-foreground">اكتب الرقم بالصيغة الدولية من غير + (مثال 2012XXXXXXXX). هيتولد له كود ربط، ومش هيبعت أي رسالة غير لما تفعّل الإرسال بنفسك.</div>
-        <div className="flex gap-2">
-          <input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2012XXXXXXXX" className="flex-1 border rounded-lg px-3 py-2 text-sm bg-background" inputMode="numeric" />
-          <button disabled={!phone.trim() || busy === "add"} onClick={() => call("setBridgeSlot", { action: "add", phone }, "add").then(() => setPhone(""))} className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm disabled:opacity-50">{busy === "add" ? "..." : "إضافة وتوليد كود"}</button>
+  const canAdd = (st.order || []).length < (st.maxSlots || 3);
+  const addBox = canAdd ? (
+    <div className={"rounded-xl p-3 space-y-2 " + (mainProblem ? "border-2 border-blue-500 bg-blue-50" : "border")} dir="rtl">
+      <div className="text-sm font-semibold">{mainProblem ? "اربط رقم بديل دلوقتي (اكتب الرقم وهيتولد كود ربط)" : "إضافة رقم واتساب"}</div>
+      <div className="text-xs text-muted-foreground">اكتب الرقم بالصيغة الدولية من غير + (مثال 2012XXXXXXXX). هيتولد له كود ربط، ومش هيبعت أي رسالة غير لما تفعّل الإرسال بنفسك. أقصى عدد أرقام متصلة معًا: {st.maxSlots || 3} (حدود ذاكرة الاستضافة المجانية).</div>
+      <div className="flex gap-2">
+        <input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2012XXXXXXXX" className="flex-1 border rounded-lg px-3 py-2 text-sm bg-background" inputMode="numeric" />
+        <button disabled={!phone.trim() || busy === "add"} onClick={() => call("setBridgeSlot", { action: "add", phone }, "add").then(() => setPhone(""))} className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm disabled:opacity-50">{busy === "add" ? "..." : "إضافة وتوليد كود"}</button>
+      </div>
+    </div>
+  ) : <div className="text-xs text-muted-foreground" dir="rtl">وصلت للحد الأقصى ({st.maxSlots || 3} أرقام متصلة معًا). احذف رقم عشان تضيف غيره.</div>;
+
+  const slotBox = (bk: any, i: number) => {
+    const id = bk.id;
+    return (
+      <div key={id} className="space-y-1">
+        <div className={"rounded-xl border-2 p-4 space-y-3 " + (bk.up ? "border-emerald-300 bg-emerald-50" : bk.state === "limit" ? "border-red-300 bg-red-50" : "border-amber-400 bg-amber-50")} dir="rtl">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-bold text-sm">{bk.up ? "● " : ""}{label(bk, i)} {bk.up ? "متصل" : "مش متصل"}{bk.paused ? " | واقف" : ""}</div>
+            <button className="text-xs underline text-red-700" disabled={busy === "rm" + id} onClick={() => { if (window.confirm("تأكيد حذف الرقم وفصل جلسته؟")) call("setBridgeSlot", { action: "remove", slot: id }, "rm" + id); }}>إزالة الرقم</button>
+          </div>
+          {bk.state === "limit" ? <div className="text-sm text-red-700">{bk.error || "وصلت للحد الأقصى للأرقام المتصلة"}</div> : null}
+          {!bk.up && bk.pairingCode ? <CodeBox s={{ ...bk, phone: bk.configuredPhone }} label={"الرقم " + (i + 2)} /> : null}
+          {!bk.up && !bk.pairingCode && bk.state !== "limit" ? <div className="text-sm">{bk.state === "idle" ? "الكود انتهى ومحدش ربط. اضغط «كود جديد»." : "بيجهّز كود الربط... استنى لحد 30 ثانية."}</div> : null}
+          {!bk.up && bk.state !== "limit" ? <button className="rounded-lg border px-3 py-1.5 text-sm bg-white" disabled={busy === "code" + id} onClick={() => call("setBridgeSlot", { action: "code", slot: id }, "code" + id)}>{busy === "code" + id ? "..." : "كود جديد"}</button> : null}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!bk.paused} onChange={(e) => call("setBridgeSlot", { action: "pause", slot: id, value: !e.target.checked }, "pause" + id)} />
+            شغال (إلغاؤه = واقف: الرقم يفضل متصل لكن مفيش أي إرسال أو رد منه)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!bk.sendEnabledCfg} onChange={(e) => call("setBridgeSlot", { action: "send", slot: id, value: e.target.checked }, "send" + id)} />
+            فعّل الإرسال من الرقم ده (OTP والحملات والردود). مقفول = ربط بس ومفيش أي رسالة بتتبعت.
+          </label>
+          {bk.up ? (
+            <button className="text-xs underline" onClick={() => call("setBridgeSlot", { action: "primary", value: st.primary === id ? "main" : id }, "prim" + id)}>
+              {st.primary === id ? "رجّع الأساسي الأصلي كرقم أساسي" : "اجعله الرقم الأساسي"}
+            </button>
+          ) : null}
         </div>
+        <div className="space-y-1">{capLine(bk, id)}{bk.restrictedUntil ? null : restrictBtn(id, "الرقم " + (i + 2))}</div>
       </div>
     );
-  } else {
-    backupBox = (
-      <div className={"rounded-xl border-2 p-4 space-y-3 " + (bk.up ? "border-emerald-300 bg-emerald-50" : "border-amber-400 bg-amber-50")} dir="rtl">
-        <div className="flex items-center justify-between gap-2">
-          <div className="font-bold text-sm">{bk.up ? "● الرقم الاحتياطي متصل" : "الرقم الاحتياطي مش متصل"} <span dir="ltr">({bk.configuredPhone})</span></div>
-          <button className="text-xs underline text-red-700" disabled={busy === "rm"} onClick={() => call("setBridgeSlot", { action: "remove" }, "rm")}>إزالة الرقم</button>
-        </div>
-        {!bk.up && bk.pairingCode ? <CodeBox s={{ ...bk, phone: bk.configuredPhone }} label="الرقم الاحتياطي" /> : null}
-        {!bk.up && !bk.pairingCode ? (
-          <div className="text-sm">{bk.state === "idle" ? "الكود انتهى ومحدش ربط. اضغط «كود جديد»." : "بيجهّز كود الربط... استنى لحد 30 ثانية."}</div>
-        ) : null}
-        {!bk.up ? <button className="rounded-lg border px-3 py-1.5 text-sm bg-white" disabled={busy === "code"} onClick={() => call("setBridgeSlot", { action: "code" }, "code")}>{busy === "code" ? "..." : "كود جديد"}</button> : null}
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!bk.sendEnabledCfg} onChange={(e) => call("setBridgeSlot", { action: "send", value: e.target.checked }, "send")} />
-          فعّل الإرسال من الرقم ده (تحويل تلقائي لـ OTP والحملات والردود لما الأساسي يفصل). مقفول = ربط بس ومفيش أي رسالة بتتبعت.
-        </label>
-        {bk.up ? (
-          <button className="text-xs underline" onClick={() => call("setBridgeSlot", { action: "primary", value: st.primary === "backup" ? "main" : "backup" }, "prim")}>
-            {st.primary === "backup" ? "رجّع الأساسي الأصلي كرقم أساسي" : "اجعل الاحتياطي هو الأساسي"}
-          </button>
-        ) : null}
-      </div>
-    );
-  }
+  };
 
   return (
     <div className="space-y-2">
       {err ? <div className="text-xs text-red-600" dir="rtl">{err}</div> : null}
       {restrictedBox}
       {mainBox}
-      <div className="space-y-1">{capLine(main, "main")}{main.restrictedUntil ? null : restrictBtn("main", "الرقم الأساسي")}</div>
-      {backupBox}
-      {bk?.configuredPhone ? <div className="space-y-1">{capLine(bk, "backup")}{bk.restrictedUntil ? null : restrictBtn("backup", "الرقم الاحتياطي")}</div> : null}
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-sm" dir="rtl">
+          <input type="checkbox" checked={!main.paused} onChange={(e) => call("setBridgeSlot", { action: "pause", slot: "main", value: !e.target.checked }, "pausemain")} /> الرقم الأساسي شغال
+        </label>
+        {capLine(main, "main")}{main.restrictedUntil ? null : restrictBtn("main", "الرقم الأساسي")}
+      </div>
+      {extras.map((x: any, i: number) => slotBox(x, i))}
+      {addBox}
     </div>
   );
 }
