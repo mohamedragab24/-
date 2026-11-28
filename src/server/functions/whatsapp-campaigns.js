@@ -251,7 +251,7 @@ module.exports.testWhatsappCampaign = onCall(async (request) => {
   if (ru) return { ok: false, status: 'restricted', error: 'restricted', restrictedUntil: ru };
   const out = db().collection('whatsappOutbox').doc();
   await out.set({
-    waId: phone, text: `${c.message}\n\n(تجربة)`, imageUrl: c.imageUrl || '',
+    waId: phone, text: `${c.message}${String(c.message || '').includes('إلغاء') ? '' : '\n\nلإيقاف الرسائل ارسل "إلغاء"'}\n\n(تجربة)`, imageUrl: c.imageUrl || '',
     kind: 'campaign-test', campaignId: ref.id, status: 'pending', channel: 'web',
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
@@ -339,7 +339,7 @@ module.exports.getBridgeStatus = onCall(async (request) => {
       seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null,
       pairingCode: d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '',
       pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null,
-      phone: d.pairPhone || '', state: d.state || '', sendEnabled: d.sendEnabled === true,
+      phone: d.pairPhone || '', state: d.state || '', sendEnabled: d.sendEnabled === true, lastCloseCode: d.lastCloseCode || 0, lastCloseAgoSec: t(d.lastCloseAt) ? Math.round((Date.now() - t(d.lastCloseAt)) / 1000) : null,
     };
   };
   const [main, backup] = await Promise.all([read('main'), read('backup')]);
@@ -348,6 +348,15 @@ module.exports.getBridgeStatus = onCall(async (request) => {
   backup.configuredPhone = cfg.phone || '';
   backup.sendEnabledCfg = cfg.sendEnabled === true;
   backup.started = !!cfg.phone && backup.started;
+  const rs = await slotRestrictions();
+  const mainCfg = ((await db().doc('bridgeSlots/main').get()).data()) || {};
+  const day = new Date().toISOString().slice(0, 10);
+  const stat = ((await db().doc('whatsappCampaignStats/' + day).get()).data()) || {};
+  main.restrictedUntil = rs.main; main.restrictedAuto = !!rs.mainAuto; main.restrictedReason = rs.mainReason || '';
+  backup.restrictedUntil = rs.backup; backup.restrictedAuto = !!rs.backupAuto; backup.restrictedReason = rs.backupReason || '';
+  main.dailyCap = mainCfg.dailyCap !== undefined ? Number(mainCfg.dailyCap) : 100;
+  backup.dailyCap = cfg.dailyCap !== undefined ? Number(cfg.dailyCap) : 20;
+  main.sentToday = Number(stat.sent_main || 0); backup.sentToday = Number(stat.sent_backup || 0);
   const restrictedUntil = await restrictedUntilMs();
   return { restrictedUntil, up: main.up, pairingCode: main.pairingCode, pairingAgeSec: main.pairingAgeSec, seenAgoSec: main.seenAgoSec, phone: main.phone, slots: { main, backup }, primary: pc.primary === 'backup' ? 'backup' : 'main' };
 });
@@ -370,6 +379,9 @@ module.exports.setBridgeSlot = onCall(async (request) => {
     await ref.set({ requestAt: Date.now() }, { merge: true });
   } else if (act === 'send') {
     await ref.set({ sendEnabled: d.value === true }, { merge: true });
+  } else if (act === 'cap') {
+    const v = Math.max(0, Math.min(1000, Math.round(Number(d.value) || 0)));
+    await db().doc(d.slot === 'backup' ? 'bridgeSlots/backup' : 'bridgeSlots/main').set({ dailyCap: v }, { merge: true });
   } else if (act === 'primary') {
     await db().doc('bridgeSlots/config').set({ primary: d.value === 'backup' ? 'backup' : 'main' }, { merge: true });
   } else {
@@ -378,17 +390,40 @@ module.exports.setBridgeSlot = onCall(async (request) => {
   return { ok: true };
 });
 
-async function restrictedUntilMs() {
+async function slotRestrictions() {
   try {
     const d = (await db().doc('bridgeStatus/restriction').get()).data() || {};
-    const u = Number(d.untilMs || 0);
-    return u > Date.now() ? u : 0;
-  } catch (_) { return 0; }
+    const now = Date.now();
+    const m = Number(d.untilMs || 0), b = Number(d.untilMs_backup || 0);
+    return {
+      main: m > now ? m : 0, backup: b > now ? b : 0,
+      mainAuto: d.untilMsAuto === true, backupAuto: d.untilMs_backupAuto === true,
+      mainReason: d.untilMsReason || '', backupReason: d.untilMs_backupReason || '',
+    };
+  } catch (_) { return { main: 0, backup: 0 }; }
+}
+
+/** 0 لو فيه رقم مفعّل مش مقيّد. غير كده وقت انتهاء أقرب قيد (كل الأرقام المفعّلة مقيّدة). */
+async function restrictedUntilMs() {
+  const r = await slotRestrictions();
+  const cfg = ((await db().doc('bridgeSlots/backup').get()).data()) || {};
+  const times = [r.main];
+  if (cfg.phone && cfg.sendEnabled === true) times.push(r.backup);
+  if (times.some((t) => !t)) return 0;
+  return Math.min(...times);
 }
 
 module.exports.setBridgeRestriction = onCall(async (request) => {
   await requireAdmin(request);
-  const hours = Math.max(0, Math.min(72, Number((request.data || {}).hours || 0)));
-  await db().doc('bridgeStatus/restriction').set({ untilMs: hours ? Date.now() + hours * 3600 * 1000 : 0, setAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  const d = request.data || {};
+  const hours = Math.max(0, Math.min(72, Number(d.hours || 0)));
+  const f = d.slot === 'backup' ? 'untilMs_backup' : 'untilMs';
+  await db().doc('bridgeStatus/restriction').set({ [f]: hours ? Date.now() + hours * 3600 * 1000 : 0, [f + 'Auto']: false, [f + 'Reason']: '', setAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
   return { ok: true, hours };
+});
+
+module.exports.listWhatsappOptOut = onCall(async (request) => {
+  await requireAdmin(request);
+  const snap = await db().collection('whatsappOptOut').orderBy('at', 'desc').limit(300).get();
+  return { items: snap.docs.map((d) => ({ id: d.id, atMs: d.data().at && d.data().at.toMillis ? d.data().at.toMillis() : 0 })) };
 });
