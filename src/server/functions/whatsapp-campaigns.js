@@ -323,3 +323,15 @@ module.exports.deleteWhatsappCampaign = onCall(async (request) => {
   await ref.delete();
   return { ok: true };
 });
+
+module.exports.getBridgeStatus = onCall(async (request) => {
+  await requireAdmin(request);
+  const snap = await db().doc('bridgeStatus/main').get();
+  const d = snap.exists ? snap.data() || {} : {};
+  const t = (v) => (v && v.toMillis ? v.toMillis() : 0);
+  const at = t(d.at);
+  const up = d.ready === true && Date.now() - at < 90000;
+  const pa = t(d.pairingAt);
+  const code = d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '';
+  return { up, ready: d.ready === true, seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null, pairingCode: code, pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null, phone: d.pairPhone || '' };
+});
