@@ -49,6 +49,15 @@ const PORT = Number(process.env.PORT || 8080);
 const ALLOW_GROUPS = String(process.env.BRIDGE_ALLOW_GROUPS || '0') === '1';
 const PREFIX = String(process.env.BRIDGE_PREFIX || '').trim();
 let lastPairAt = 0;
+let restrictedUntilMs = 0;
+let pairStamps = [];
+function pairAllowed() {
+  const now = Date.now();
+  pairStamps = pairStamps.filter((t) => now - t < 3600000);
+  const gap = restrictedUntilMs > now ? 300000 : 150000;
+  if (pairStamps.length >= 4 || now - lastPairAt < gap) return false;
+  lastPairAt = now; pairStamps.push(now); return true;
+}
 const PAIR_PHONE = String(process.env.PAIR_PHONE || '').replace(/[^\d]/g, '');
 const AUTH_BACKUP = String(process.env.AUTH_BACKUP || 'on') !== 'off';
 
@@ -203,8 +212,7 @@ async function start() {
       const thisSock = sock;
       const askCode = async () => {
         if (thisSock !== sock || ready || state.creds.registered) return;
-        if (Date.now() - lastPairAt < 45000) return;
-        lastPairAt = Date.now();
+        if (!pairAllowed()) return;
         try {
           const code = await thisSock.requestPairingCode(PAIR_PHONE);
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
@@ -223,8 +231,7 @@ async function start() {
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr && PAIR_PHONE && !state.creds.registered && Date.now() - lastPairAt > 45000) {
-        lastPairAt = Date.now();
+      if (qr && PAIR_PHONE && !state.creds.registered && pairAllowed()) {
         try {
           const code = await sock.requestPairingCode(PAIR_PHONE);
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
@@ -398,6 +405,12 @@ async function processOutbox(ref, data) {
       return;
     }
 
+    if (String(data.kind || '').startsWith('campaign') && restrictedUntilMs > Date.now()) {
+      await ref.set({ status: 'failed', error: 'restricted', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      log('outbox blocked (account restricted) ->', String(waId).slice(0, 4) + '***');
+      return;
+    }
+
     const gotIt = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists || snap.data().status !== 'pending') return false;
@@ -518,6 +531,7 @@ async function waitWhileRunning(cref, ms) {
 
 async function campaignTick() {
   if (campaignBusy || !ready || !sock || !db) return;
+  if (restrictedUntilMs > Date.now()) return;
   campaignBusy = true;
   try {
     const q = await db.collection('whatsappCampaigns').where('status', '==', 'running').limit(1).get();
@@ -529,6 +543,7 @@ async function campaignTick() {
     while (ready) {
       const c = (await cref.get()).data() || {};
       if (c.status !== 'running') break;
+      if (restrictedUntilMs > Date.now()) { await cref.set({ status: 'paused', pausedReason: 'restricted' }, { merge: true }); log('campaign: وقفت (الرقم مقيّد)'); break; }
 
       const day = new Date().toISOString().slice(0, 10);
       const statRef = db.collection('whatsappCampaignStats').doc(day);
@@ -614,6 +629,10 @@ setInterval(campaignTick, 20000);
 // نبض الجسر: المنصة بتقرأه عشان تعرف الجسر شغال قبل ما تبعت كود تحقق
 async function heartbeat() {
   if (!db) return;
+  try {
+    const rs = await db.collection('bridgeStatus').doc('restriction').get();
+    restrictedUntilMs = Number((rs.data() || {}).untilMs || 0);
+  } catch (_) {}
   try {
     await db.collection('bridgeStatus').doc('main').set({ ready, at: admin.firestore.FieldValue.serverTimestamp(), ...(ready ? { pairingCode: admin.firestore.FieldValue.delete() } : {}) }, { merge: true });
   } catch (e) { log('heartbeat failed:', e.message); }
