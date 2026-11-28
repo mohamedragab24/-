@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { collection, query, orderBy, limit } from "firebase/firestore";
 import { useFirebase, useCollection, useMemoFirebase } from "@/firebase";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -133,6 +133,15 @@ export default function CampaignsTab() {
     }
   };
 
+  // حساب تلقائي بعد اللصق (بعد ما يوقف كتابة ثانية تقريبًا)
+  useEffect(() => {
+    if (!isCustom || !numbersText.trim()) return;
+    const h = setTimeout(async () => {
+      try { const r: any = await httpsCallable(getFunctions(), "previewCampaignAudience")({ audience: "custom", verifiedOnly: false, numbersText, defaultCc }); setPreview(r.data); } catch (_) { /* الزر اليدوي موجود */ }
+    }, 900);
+    return () => clearTimeout(h);
+  }, [numbersText, defaultCc, isCustom]);
+
   const q = useMemoFirebase(() => (firestore ? query(collection(firestore, "whatsappCampaigns"), orderBy("createdAt", "desc"), limit(20)) : null), [firestore]);
   const { data: campaigns } = useCollection(q);
 
@@ -229,7 +238,9 @@ export default function CampaignsTab() {
             <Button type="button" variant="outline" onClick={doPreview} disabled={busy === "prev"} className="gap-2">
               {busy === "prev" ? <Loader2 className="animate-spin" size={16} /> : <Users size={16} />} احسب عدد المستلمين
             </Button>
-            {preview && <Badge className="h-8 px-3">{preview.count} مستلم صالح (استبعاد: {preview.optedOut} إيقاف{isCustom ? `، ${preview.duplicates || 0} مكرر، ${preview.invalid} مرفوض` : `، ${preview.withoutPhone} بدون رقم، ${preview.invalid} رقم غير صالح`})</Badge>}
+            {preview && (isCustom
+              ? <Badge className="h-8 px-3">الكلي {preview.found ?? 0} · صالح {preview.count} · مكرر {preview.duplicates || 0} · مرفوض {preview.invalid} · إيقاف {preview.optedOut}</Badge>
+              : <Badge className="h-8 px-3">{preview.count} مستلم صالح (استبعاد: {preview.optedOut} إيقاف، {preview.withoutPhone} بدون رقم، {preview.invalid} رقم غير صالح)</Badge>)}
           </div>
           {isCustom && (
             <div className="rounded-xl border-2 border-dashed p-3 space-y-2">
@@ -276,8 +287,8 @@ export default function CampaignsTab() {
                 </div>
               )}
               {preview?.rejected?.length > 0 && (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-bold">المرفوض ({preview.invalid})</summary>
+                <details className="text-xs" open>
+                  <summary className="cursor-pointer font-bold text-red-700">المرفوض ({preview.invalid})</summary>
                   <ul className="mt-1 space-y-1 max-h-40 overflow-auto" dir="ltr">
                     {preview.rejected.map((r: any, i: number) => <li key={i} className="font-mono">{r.raw} <span className="font-sans text-red-600" dir="rtl">— {r.reason}</span></li>)}
                   </ul>
