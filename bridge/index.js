@@ -48,19 +48,65 @@ const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, 'auth');
 const PORT = Number(process.env.PORT || 8080);
 const ALLOW_GROUPS = String(process.env.BRIDGE_ALLOW_GROUPS || '0') === '1';
 const PREFIX = String(process.env.BRIDGE_PREFIX || '').trim();
-let lastPairAt = 0;
 let restrictedUntilMs = 0;
-let pairStamps = [];
-function pairAllowed() {
-  const now = Date.now();
-  pairStamps = pairStamps.filter((t) => now - t < 3600000);
-  const gap = restrictedUntilMs > now ? 300000 : 150000;
-  if (pairStamps.length >= 4 || now - lastPairAt < gap) return false;
-  lastPairAt = now; pairStamps.push(now); return true;
-}
-const PAIR_PHONE = String(process.env.PAIR_PHONE || '').replace(/[^\d]/g, '');
+const slotReady = {};
+const slotCfg = { primary: 'main', backup: { phone: '', enabled: false, sendEnabled: false, requestAt: 0 } };
+const ENV_PAIR_PHONE = String(process.env.PAIR_PHONE || '').replace(/[^\d]/g, '');
 const AUTH_BACKUP = String(process.env.AUTH_BACKUP || 'on') !== 'off';
 
+const OUTBOX_MAX_AGE_MS = 15 * 60 * 1000;
+const OTP_MAX_AGE_MS = 60 * 1000; // الكود القديم ما يتبعتش
+
+const log = (...args) => console.log(new Date().toISOString(), ...args);
+const digitsOf = (v) => String(v || '').replace(/[^\d]/g, '').replace(/^00/, '');
+const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
+
+// ===== Firebase =====
+let db = null;
+try {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (raw) {
+    const sa = JSON.parse(raw);
+    if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id });
+    db = admin.firestore();
+    log('firebase: ok');
+  } else {
+    log('firebase: FIREBASE_SERVICE_ACCOUNT غير موجود — ردود الأدمن من اللوحة مش هتشتغل');
+  }
+} catch (e) {
+  log('firebase init failed:', e.message);
+}
+
+function createSlot(CFG) {
+  const log = (...a) => console.log(new Date().toISOString(), `[${CFG.id}]`, ...a);
+  let pairPhone = digitsOf(CFG.pairPhone);
+  let started = false;
+  let sendEnabled = CFG.id === 'main';
+  let lastPairAt = 0;
+  let pairStamps = [];
+  function pairAllowed() {
+    const now = Date.now();
+    pairStamps = pairStamps.filter((t) => now - t < 3600000);
+    const gap = restrictedUntilMs > now ? 300000 : CFG.manual ? 60000 : 150000;
+    if (pairStamps.length >= 4 || now - lastPairAt < gap) return false;
+    lastPairAt = now; pairStamps.push(now); return true;
+  }
+  const canSendSlot = (id) => id === 'main' || slotCfg.backup.sendEnabled;
+  const canSend = () => canSendSlot(CFG.id);
+  function activeSlot() {
+    const order = slotCfg.primary === 'backup' ? ['backup', 'main'] : ['main', 'backup'];
+    return order.find((id) => slotReady[id] && canSendSlot(id)) || null;
+  }
+  async function shouldHandle(data) {
+    if (!ready || !canSend()) return false;
+    let want = String(data.slot || '');
+    const k = String(data.kind || '');
+    if (!want && k !== 'otp' && !k.startsWith('campaign') && data.waId && db) {
+      try { want = String(((await db.collection('whatsappConversations').doc(String(data.waId)).get()).data() || {}).slot || ''); } catch (_) {}
+    }
+    if (want && slotReady[want] && canSendSlot(want)) return want === CFG.id;
+    return activeSlot() === CFG.id;
+  }
 // ===== حد إرسال عام (حماية الرقم من الحظر) =====
 // كل الرسائل الصادرة بتعدي من هنا: OTP له أولوية، والحملات بتستنى لو فيه OTP مستني.
 const LIMITS = {
@@ -92,35 +138,12 @@ async function acquireSlot(kind) {
   }
 }
 
-const OUTBOX_MAX_AGE_MS = 15 * 60 * 1000;
-const OTP_MAX_AGE_MS = 60 * 1000; // الكود القديم ما يتبعتش
-const AUTH_DOC = 'whatsapp-v7'; // مستند جديد لجلسة Baileys v7 (الجلسة القديمة v6 مش متوافقة)
-
-const log = (...args) => console.log(new Date().toISOString(), ...args);
-const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
-
-// ===== Firebase =====
-let db = null;
-try {
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-  if (raw) {
-    const sa = JSON.parse(raw);
-    if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id });
-    db = admin.firestore();
-    log('firebase: ok');
-  } else {
-    log('firebase: FIREBASE_SERVICE_ACCOUNT غير موجود — ردود الأدمن من اللوحة مش هتشتغل');
-  }
-} catch (e) {
-  log('firebase init failed:', e.message);
-}
-
 // ===== نسخة احتياطية للجلسة (لو القرص اتمسح) =====
-const authBackupRef = () => (db ? db.collection('bridgeAuth').doc(AUTH_DOC) : null);
+const authBackupRef = () => (db ? db.collection('bridgeAuth').doc(CFG.authDoc) : null);
 
 async function restoreAuth() {
   if (!db || !AUTH_BACKUP) return false;
-  const dirHasFiles = fs.existsSync(AUTH_DIR) && fs.readdirSync(AUTH_DIR).some((f) => f.endsWith('.json'));
+  const dirHasFiles = fs.existsSync(CFG.authDir) && fs.readdirSync(CFG.authDir).some((f) => f.endsWith('.json'));
   if (dirHasFiles) return false; // الجلسة على القرص أحدث — منستعدهاش
   try {
     const snap = await authBackupRef().get();
@@ -128,9 +151,9 @@ async function restoreAuth() {
     const files = snap.data()?.files || {};
     const names = Object.keys(files);
     if (!names.length) return false;
-    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    fs.mkdirSync(CFG.authDir, { recursive: true });
     for (const name of names) {
-      fs.writeFileSync(path.join(AUTH_DIR, name), Buffer.from(String(files[name]), 'base64'), { mode: 0o600 });
+      fs.writeFileSync(path.join(CFG.authDir, name), Buffer.from(String(files[name]), 'base64'), { mode: 0o600 });
     }
     log('auth restored from firestore:', names.length, 'ملف');
     return true;
@@ -151,11 +174,11 @@ function scheduleAuthBackup(reason) {
     if (backupBusy) return;
     backupBusy = true;
     try {
-      const files = fs.existsSync(AUTH_DIR) ? fs.readdirSync(AUTH_DIR).filter((f) => f.endsWith('.json')) : [];
+      const files = fs.existsSync(CFG.authDir) ? fs.readdirSync(CFG.authDir).filter((f) => f.endsWith('.json')) : [];
       const out = {};
       let total = 0;
       for (const name of files) {
-        const buf = fs.readFileSync(path.join(AUTH_DIR, name));
+        const buf = fs.readFileSync(path.join(CFG.authDir, name));
         total += buf.length;
         if (total > 700 * 1024) break; // حد مستند Firestore 1 ميجا
         out[name] = buf.toString('base64');
@@ -180,10 +203,10 @@ const lastMenu = new Map();
 const lidJids = new Map(); // waId (رقم LID) -> jid الأصلي، عشان الرد من اللوحة يروح للمعرّف الصح
 
 async function start() {
-  if (connecting) return;
+  if (connecting || !started) return;
   connecting = true;
   try {
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const { state, saveCreds } = await useMultiFileAuthState(CFG.authDir);
 
     let version;
     try {
@@ -208,15 +231,15 @@ async function start() {
     });
 
     // الربط بكود بدل QR (أسهل بكتير على سيرفر)
-    if (PAIR_PHONE && !state.creds.registered) {
+    if (pairPhone && !state.creds.registered) {
       const thisSock = sock;
       const askCode = async () => {
         if (thisSock !== sock || ready || state.creds.registered) return;
         if (!pairAllowed()) return;
         try {
-          const code = await thisSock.requestPairingCode(PAIR_PHONE);
+          const code = await thisSock.requestPairingCode(pairPhone);
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
-          if (db) { try { await db.collection('bridgeStatus').doc('main').set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: PAIR_PHONE, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
+          if (db) { try { await db.collection('bridgeStatus').doc(CFG.id).set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: pairPhone, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
         } catch (e) {
           log('pairing code failed:', e.message);
         }
@@ -231,20 +254,20 @@ async function start() {
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr && PAIR_PHONE && !state.creds.registered && pairAllowed()) {
+      if (qr && pairPhone && !state.creds.registered && pairAllowed()) {
         try {
-          const code = await sock.requestPairingCode(PAIR_PHONE);
+          const code = await sock.requestPairingCode(pairPhone);
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
-          if (db) { try { await db.collection('bridgeStatus').doc('main').set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: PAIR_PHONE, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
+          if (db) { try { await db.collection('bridgeStatus').doc(CFG.id).set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: pairPhone, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
         } catch (e) { log('pairing code (qr) failed:', e.message); }
       }
-      if (qr && !PAIR_PHONE) {
+      if (qr && !pairPhone) {
         log('=== امسح الكود من واتساب: الأجهزة المرتبطة → ربط جهاز ===');
         qrcode.generate(qr, { small: true });
       }
 
       if (connection === 'open') {
-        ready = true;
+        ready = true; slotReady[CFG.id] = true;
         connecting = false;
         try { fs.unlinkSync(path.join(__dirname, 'pair-code.txt')); } catch (_) {}
         log('ready — البوت متصل. الرقم:', sock?.user?.id || '؟');
@@ -253,15 +276,22 @@ async function start() {
       }
 
       if (connection === 'close') {
-        ready = false;
+        ready = false; slotReady[CFG.id] = false;
         connecting = false;
+        if (!started) return;
         const code = lastDisconnect?.error?.output?.statusCode;
         const loggedOut = code === DisconnectReason.loggedOut;
         log('connection closed:', code || '؟', loggedOut ? '(اتعمل logout — محتاج ربط جديد)' : '— إعادة اتصال بعد 10 ثواني');
+        if (CFG.manual && !state.creds.registered) {
+          try { for (const f of fs.existsSync(CFG.authDir) ? fs.readdirSync(CFG.authDir) : []) fs.rmSync(path.join(CFG.authDir, f), { recursive: true, force: true }); } catch (_) {}
+          log('الرقم لسه مش مربوط. مستني طلب كود جديد من اللوحة (مفيش إعادة محاولة تلقائية).');
+          if (db) db.collection('bridgeStatus').doc(CFG.id).set({ state: 'idle', pairingCode: admin.firestore.FieldValue.delete(), at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+          return;
+        }
         if (loggedOut) {
           log('الجلسة اتلغت. بمسح الجلسة القديمة (القرص + النسخة الاحتياطية) وبدء ربط جديد.');
           try {
-            for (const f of fs.existsSync(AUTH_DIR) ? fs.readdirSync(AUTH_DIR) : []) fs.rmSync(path.join(AUTH_DIR, f), { recursive: true, force: true });
+            for (const f of fs.existsSync(CFG.authDir) ? fs.readdirSync(CFG.authDir) : []) fs.rmSync(path.join(CFG.authDir, f), { recursive: true, force: true });
           } catch (e) { log('wipe failed:', e.message); }
           if (backupTimer) { clearTimeout(backupTimer); backupTimer = null; }
           if (db && AUTH_BACKUP) { try { await authBackupRef().delete(); } catch (e) { log('backup delete failed:', e.message); } }
@@ -305,6 +335,7 @@ async function start() {
 }
 
 async function handleIncoming(m) {
+  if (!canSend()) return;
   if (!m?.key) return;
   if (m.key.fromMe) return;
   const jid = String(m.key.remoteJid || '');
@@ -356,6 +387,7 @@ async function handleIncoming(m) {
     return;
   }
 
+  if (db) db.collection('whatsappConversations').doc(waId).set({ slot: CFG.id }, { merge: true }).catch(() => {});
   const data = await res.json();
   const messages = map.repliesToMessages(data?.replies).slice(0, 10);
   let firstItem = true;
@@ -389,6 +421,8 @@ async function resolveJid(waId) {
 
 async function processOutbox(ref, data) {
   const id = ref.id;
+  if (claimed.has(id)) return;
+  if (!(await shouldHandle(data))) return;
   if (claimed.has(id)) return;
   claimed.add(id);
   const waId = String(data.waId || '');
@@ -478,8 +512,10 @@ async function sweepOutbox() {
   }
 }
 
+let watching = false;
 function watchOutbox() {
-  if (!db) return;
+  if (!db || watching) return;
+  watching = true;
   db.collection('whatsappOutbox')
     .where('status', '==', 'pending')
     .onSnapshot(
@@ -531,6 +567,7 @@ async function waitWhileRunning(cref, ms) {
 
 async function campaignTick() {
   if (campaignBusy || !ready || !sock || !db) return;
+  if (!canSend() || activeSlot() !== CFG.id) return;
   if (restrictedUntilMs > Date.now()) return;
   campaignBusy = true;
   try {
@@ -626,39 +663,113 @@ async function campaignTick() {
 }
 setInterval(campaignTick, 20000);
 
-// نبض الجسر: المنصة بتقرأه عشان تعرف الجسر شغال قبل ما تبعت كود تحقق
-async function heartbeat() {
-  if (!db) return;
-  try {
-    const rs = await db.collection('bridgeStatus').doc('restriction').get();
-    restrictedUntilMs = Number((rs.data() || {}).untilMs || 0);
-  } catch (_) {}
-  try {
-    await db.collection('bridgeStatus').doc('main').set({ ready, at: admin.firestore.FieldValue.serverTimestamp(), ...(ready ? { pairingCode: admin.firestore.FieldValue.delete() } : {}) }, { merge: true });
-  } catch (e) { log('heartbeat failed:', e.message); }
-}
-setInterval(heartbeat, 30000);
 
-// ===== فحص صحة =====
+  async function heartbeat() {
+    if (!db || (CFG.manual && !started)) return;
+    try {
+      await db.collection('bridgeStatus').doc(CFG.id).set({ ready, at: admin.firestore.FieldValue.serverTimestamp(), started, sendEnabled: canSend(), ...(pairPhone ? { pairPhone } : {}), ...(ready ? { pairingCode: admin.firestore.FieldValue.delete(), state: 'connected' } : {}) }, { merge: true });
+    } catch (e) { log('heartbeat failed:', e.message); }
+  }
+  setInterval(heartbeat, 30000);
+
+  async function wipeLocal() {
+    try { for (const f of fs.existsSync(CFG.authDir) ? fs.readdirSync(CFG.authDir) : []) fs.rmSync(path.join(CFG.authDir, f), { recursive: true, force: true }); } catch (_) {}
+    if (backupTimer) { clearTimeout(backupTimer); backupTimer = null; }
+    if (db) { try { await authBackupRef().delete(); } catch (_) {} }
+  }
+  async function boot() {
+    if (started) return;
+    started = true;
+    await restoreAuth();
+    watchOutbox();
+    await start();
+  }
+  async function configure(phone) {
+    phone = digitsOf(phone);
+    if (!phone) return;
+    if (started && phone === pairPhone) return;
+    if (started) await remove(true);
+    if (phone === digitsOf(ENV_PAIR_PHONE)) { log('نفس رقم البوت الأساسي. تجاهل.'); return; }
+    pairPhone = phone;
+    await wipeLocal();
+    await boot();
+  }
+  async function remove(keepStatus) {
+    started = false; ready = false; slotReady[CFG.id] = false; connecting = false;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    const s0 = sock; sock = null;
+    try { await s0?.logout(); } catch (_) { try { s0?.end(undefined); } catch (__) {} }
+    await wipeLocal();
+    pairPhone = '';
+    if (db && !keepStatus) { try { await db.collection('bridgeStatus').doc(CFG.id).delete(); } catch (_) {} }
+    log('slot removed');
+  }
+  async function requestCode() {
+    if (!started || ready || !pairPhone) return;
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    try { sock?.end(undefined); } catch (_) {}
+    sock = null; connecting = false;
+    await start();
+  }
+  return { boot, configure, remove, requestCode, heartbeat, setSend: (v) => { sendEnabled = !!v; }, isReady: () => ready, shutdown: () => { try { sock?.end(undefined); } catch (_) {} } };
+}
+
+const slots = {
+  main: createSlot({ id: 'main', authDir: AUTH_DIR, authDoc: 'whatsapp-v7', pairPhone: ENV_PAIR_PHONE, manual: false }),
+  backup: createSlot({ id: 'backup', authDir: AUTH_DIR + '-backup', authDoc: 'whatsapp-v7-backup', pairPhone: '', manual: true }),
+};
+
+async function readRestriction() {
+  if (!db) return;
+  try { restrictedUntilMs = Number(((await db.collection('bridgeStatus').doc('restriction').get()).data() || {}).untilMs || 0); } catch (_) {}
+}
+setInterval(readRestriction, 30000);
+
+function watchSlotConfig() {
+  if (!db) return;
+  db.collection('bridgeSlots').onSnapshot(
+    (snap) => {
+      snap.docChanges().forEach(async (ch) => {
+        const d = ch.doc.data() || {};
+        try {
+          if (ch.doc.id === 'config') { slotCfg.primary = d.primary === 'backup' ? 'backup' : 'main'; return; }
+          if (ch.doc.id !== 'backup') return;
+          const prevReq = slotCfg.backup.requestAt;
+          if (ch.type === 'removed' || !d.phone || d.enabled === false) {
+            slotCfg.backup = { phone: '', enabled: false, sendEnabled: false, requestAt: 0 };
+            await slots.backup.remove(false);
+            return;
+          }
+          slotCfg.backup = { phone: digitsOf(d.phone), enabled: true, sendEnabled: d.sendEnabled === true, requestAt: Number(d.requestAt || 0) };
+          await slots.backup.configure(d.phone);
+          if (slotCfg.backup.requestAt && slotCfg.backup.requestAt !== prevReq) await slots.backup.requestCode();
+        } catch (e) { log('slot config failed:', e.message); }
+      });
+    },
+    (err) => log('slot config watcher error:', err.message)
+  );
+  log('slot config watcher: ok');
+}
+
 http
   .createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(ready ? 'ok: connected' : 'ok: starting');
+    res.end(slots.main.isReady() || slots.backup.isReady() ? 'ok: connected' : 'ok: starting');
   })
   .listen(PORT, () => log(`health on :${PORT}`));
 
 (async () => {
   if (!BRIDGE_SECRET) log('تحذير: BRIDGE_SECRET غير موجود — المنصة هترفض كل الطلبات');
   if (!db) log('تحذير: ردود الأدمن من اللوحة مش هتوصل (Firebase مش متظبط)');
-  if (!PAIR_PHONE) log('ملاحظة: PAIR_PHONE مش متظبط — الربط هيبقى بـ QR في اللوج');
+  if (!ENV_PAIR_PHONE) log('ملاحظة: PAIR_PHONE مش متظبط — الربط هيبقى بـ QR في اللوج');
   await loadBaileys();
-  await restoreAuth();
-  watchOutbox();
-  await start();
+  await readRestriction();
+  await slots.main.boot();
+  watchSlotConfig();
 })();
 
 process.on('SIGTERM', async () => {
   log('SIGTERM — إغلاق');
-  try { sock?.end(undefined); } catch (_) {}
+  slots.main.shutdown(); slots.backup.shutdown();
   process.exit(0);
 });
