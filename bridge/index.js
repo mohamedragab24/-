@@ -48,6 +48,7 @@ const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, 'auth');
 const PORT = Number(process.env.PORT || 8080);
 const ALLOW_GROUPS = String(process.env.BRIDGE_ALLOW_GROUPS || '0') === '1';
 const PREFIX = String(process.env.BRIDGE_PREFIX || '').trim();
+let lastPairAt = 0;
 const PAIR_PHONE = String(process.env.PAIR_PHONE || '').replace(/[^\d]/g, '');
 const AUTH_BACKUP = String(process.env.AUTH_BACKUP || 'on') !== 'off';
 
@@ -202,9 +203,12 @@ async function start() {
       const thisSock = sock;
       const askCode = async () => {
         if (thisSock !== sock || ready || state.creds.registered) return;
+        if (Date.now() - lastPairAt < 45000) return;
+        lastPairAt = Date.now();
         try {
           const code = await thisSock.requestPairingCode(PAIR_PHONE);
           log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
+          if (db) { try { await db.collection('bridgeStatus').doc('main').set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: PAIR_PHONE, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
         } catch (e) {
           log('pairing code failed:', e.message);
         }
@@ -219,6 +223,14 @@ async function start() {
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
 
+      if (qr && PAIR_PHONE && !state.creds.registered && Date.now() - lastPairAt > 45000) {
+        lastPairAt = Date.now();
+        try {
+          const code = await sock.requestPairingCode(PAIR_PHONE);
+          log('=== كود الربط:', code, '=== من موبايل رقم البوت: الإعدادات → الأجهزة المرتبطة → الربط برقم الهاتف');
+          if (db) { try { await db.collection('bridgeStatus').doc('main').set({ pairingCode: code, pairingAt: admin.firestore.FieldValue.serverTimestamp(), pairPhone: PAIR_PHONE, ready: false, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { log('pairing publish failed:', e.message); } }
+        } catch (e) { log('pairing code (qr) failed:', e.message); }
+      }
       if (qr && !PAIR_PHONE) {
         log('=== امسح الكود من واتساب: الأجهزة المرتبطة → ربط جهاز ===');
         qrcode.generate(qr, { small: true });
@@ -603,7 +615,7 @@ setInterval(campaignTick, 20000);
 async function heartbeat() {
   if (!db) return;
   try {
-    await db.collection('bridgeStatus').doc('main').set({ ready, at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    await db.collection('bridgeStatus').doc('main').set({ ready, at: admin.firestore.FieldValue.serverTimestamp(), ...(ready ? { pairingCode: admin.firestore.FieldValue.delete() } : {}) }, { merge: true });
   } catch (e) { log('heartbeat failed:', e.message); }
 }
 setInterval(heartbeat, 30000);
