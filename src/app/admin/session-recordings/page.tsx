@@ -17,6 +17,7 @@ export default function AdminSessionRecordings() {
   const { toast } = useToast();
   const q = useMemoFirebase(() => (firestore ? collection(firestore, "sessionRecordings") : null), [firestore]);
   const { data } = useCollection(q);
+  const [diagText, setDiagText] = useState("");
   const [playUrl, setPlayUrl] = useState<string | null>(null);
 
   const fns = () => getFunctions(initializeFirebase().firebaseApp, "us-central1");
@@ -43,6 +44,13 @@ export default function AdminSessionRecordings() {
       toast({ variant: bad ? "destructive" : "default", title: bad ? "فيه مشكلة في إعدادات التسجيل" : "إعدادات التسجيل سليمة" });
     } catch (e: any) { toast({ variant: "destructive", title: "تعذر الفحص", description: e?.message }); }
   };
+  const diagBot = async () => {
+    try {
+      const r: any = await httpsCallable(fns(), "adminBotRecordingDiag")({});
+      const out = (r.data?.rows || []).map((x: any) => `${x.id} | ${x.at ? new Date(x.at).toLocaleString("ar-EG") : "?"} | mode=${x.mode} | status=${x.status}${x.webError ? " | webError=" + x.webError : ""}${x.error ? " | error=" + x.error : ""}\n${(x.pageDiag || []).join("\n") || "(مفيش pageDiag)"}`).join("\n\n");
+      setDiagText(out || "مفيش تسجيلات بوت");
+    } catch (e: any) { toast({ variant: "destructive", title: "تعذر التشخيص", description: e?.message }); }
+  };
   const retry = async (id: string) => {
     try {
       const r: any = await httpsCallable(fns(), "adminRetrySessionRecording")({ requestId: id });
@@ -66,6 +74,8 @@ export default function AdminSessionRecordings() {
         <p className="text-muted-foreground">يُسجَّل من جهاز المُفهم ويُرفع إلى R2. يُحفظ للإدارة فقط ويُحذف تلقائيًا بعد يومين، أو 14 يومًا كحد أقصى لو قُدّمت شكوى ولم ننهِ الرد عليها.</p>
       </div>
       <Button variant="outline" onClick={checkAgora} className="font-black">فحص إعدادات التسجيل (Agora + صفحة التسجيل)</Button>
+      <Button variant="outline" onClick={diagBot} className="font-black mr-2">تشخيص آخر تسجيلات البوت</Button>
+      {diagText && <pre dir="ltr" className="text-xs bg-muted rounded-xl p-3 whitespace-pre-wrap break-all max-h-96 overflow-auto select-all">{diagText}</pre>}
       <Card className="rounded-3xl overflow-hidden">
         <Table>
           <TableHeader><TableRow><TableHead className="text-right">الجلسة</TableHead><TableHead className="text-right">الحالة</TableHead><TableHead className="text-right">يُحذف بعد</TableHead><TableHead className="text-right">حفظ عند المستفهم</TableHead><TableHead className="text-right">إجراء</TableHead></TableRow></TableHeader>
