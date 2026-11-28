@@ -6,6 +6,7 @@ import {
   query,
   orderBy,
   limit,
+  onSnapshot,
   doc,
   updateDoc,
   setDoc,
@@ -124,11 +125,46 @@ export default function AdminWhatsApp() {
   const [otpResult, setOtpResult] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const convQuery = useMemoFirebase(
-    () => (firestore && tab === "chats" ? query(collection(firestore, "whatsappConversations"), orderBy("lastMessageAt", "desc"), limit(60)) : null),
-    [firestore, tab === "chats"]
-  );
-  const { data: conversations, isLoading } = useCollection(convQuery);
+  // مستمع المحادثات: بيستنى تسجيل دخول الأدمن، وبيعرض الخطأ بوضوح، وبيجرب استعلام بديل لو الأساسي فشل أو رجع فاضي
+  const [conversations, setConversations] = useState<any[] | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [convError, setConvError] = useState<string | null>(null);
+  const [convRetry, setConvRetry] = useState(0);
+  useEffect(() => {
+    if (!firestore || tab !== "chats") return;
+    if (!user) { setIsLoading(true); return; }
+    setIsLoading(true); setConvError(null);
+    let alive = true;
+    let unsub: (() => void) | null = null;
+    let fell = false;
+    const col = collection(firestore, "whatsappConversations");
+    const toList = (snap: any) => { const out: any[] = []; snap.forEach((d: any) => out.push({ ...d.data(), id: d.id })); return out; };
+    const sortList = (l: any[]) => l.sort((a, b) => millis(b.lastMessageAt || b.updatedAt || b.lastInboundAt) - millis(a.lastMessageAt || a.updatedAt || a.lastInboundAt));
+    const errMsg = (e: any) => (e?.code === "permission-denied" ? "مفيش صلاحية لقراءة المحادثات (permission-denied). تأكد إنك داخل بحساب الأدمن." : `تعذر تحميل المحادثات (${e?.code || "خطأ"}): ${String(e?.message || "").slice(0, 160)}`);
+    const startFallback = () => {
+      if (fell || !alive) return;
+      fell = true;
+      if (unsub) unsub();
+      unsub = onSnapshot(query(col, limit(200)), (snap) => {
+        if (!alive) return;
+        setConversations(sortList(toList(snap)).slice(0, 100)); setConvError(null); setIsLoading(false);
+      }, (e) => { if (!alive) return; setConvError(errMsg(e)); setConversations([]); setIsLoading(false); });
+    };
+    const guard = setTimeout(() => { if (alive && !fell) startFallback(); }, 8000);
+    unsub = onSnapshot(query(col, orderBy("lastMessageAt", "desc"), limit(60)), (snap) => {
+      if (!alive || fell) return;
+      clearTimeout(guard);
+      const l = toList(snap);
+      if (!l.length) { startFallback(); return; }
+      setConversations(l); setConvError(null); setIsLoading(false);
+    }, (e) => {
+      if (!alive || fell) return;
+      clearTimeout(guard);
+      if (e?.code === "permission-denied") { setConvError(errMsg(e)); setConversations([]); setIsLoading(false); return; }
+      startFallback();
+    });
+    return () => { alive = false; clearTimeout(guard); if (unsub) unsub(); };
+  }, [firestore, tab === "chats", user?.uid, convRetry]);
 
   const msgsQuery = useMemoFirebase(
     () =>
@@ -341,8 +377,19 @@ export default function AdminWhatsApp() {
                 </div>
               </div>
               <ScrollArea className="h-[560px]">
-                {isLoading && <div className="p-6 text-center text-muted-foreground"><Loader2 className="animate-spin mx-auto" /></div>}
-                {!isLoading && !rows.length && (
+                {isLoading && (
+                  <div className="p-3 space-y-3">
+                    <div className="text-center text-xs text-muted-foreground">بيحمّل المحادثات...</div>
+                    {[0, 1, 2, 3, 4].map((i) => (<div key={i} className="flex gap-3 items-center animate-pulse"><div className="h-10 w-10 rounded-full bg-muted" /><div className="flex-1 space-y-2"><div className="h-3 w-1/2 rounded bg-muted" /><div className="h-3 w-3/4 rounded bg-muted" /></div></div>))}
+                  </div>
+                )}
+                {!isLoading && convError && (
+                  <div className="p-6 text-center text-sm space-y-3">
+                    <div className="font-bold text-red-600">{convError}</div>
+                    <Button size="sm" variant="outline" onClick={() => setConvRetry((n) => n + 1)}>إعادة المحاولة</Button>
+                  </div>
+                )}
+                {!isLoading && !convError && !rows.length && (
                   <div className="p-8 text-center text-sm text-muted-foreground">
                     مفيش محادثات لسه. أول ما حد يبعت رسالة على رقم واتساب المنصة هتظهر هنا.
                   </div>
