@@ -76,21 +76,42 @@ export default function BridgeStatusCard() {
   const main = st.slots?.main || { up: st.up, pairingCode: st.pairingCode, pairingAgeSec: st.pairingAgeSec, seenAgoSec: st.seenAgoSec, phone: st.phone };
   const bk = st.slots?.backup;
 
-  const restrictedBox = st.restrictedUntil ? (
-    <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-sm text-red-800 space-y-2" dir="rtl">
-      <div className="font-bold">⛔ رقم البوت مقيّد من واتساب (مسجّل لحد {new Date(st.restrictedUntil).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })}).</div>
-      <div>الحملات والتجربة متوقفة (ممنوع محادثات جديدة). ردود البوت على المحادثات الموجودة شغالة. كود OTP لرقم جديد ممكن ميوصلش لحد ما القيد ينتهي.</div>
-      <button className="underline" onClick={() => call("setBridgeRestriction", { hours: 0 }, "r0")}>القيد خلص، رجّع الإرسال</button>
+  const fmtT = (ms: number) => new Date(ms).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+  const restrictLine = (sl: any, slot: string, label: string) => sl?.restrictedUntil ? (
+    <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-sm text-red-800 space-y-1" dir="rtl">
+      <div className="font-bold">⛔ {label} مقيّد من واتساب لحد {fmtT(sl.restrictedUntil)}{sl.restrictedAuto ? " (اتكشف تلقائيًا من فشل الإرسال)" : " (مسجّل يدويًا)"}.</div>
+      <div>الحملات منه متوقفة (ممنوع محادثات جديدة)، وباقي الأرقام المفعّلة بتكمل. الردود على المحادثات الموجودة شغالة. OTP لرقم جديد ممكن ميوصلش منه.</div>
+      <button className="underline" onClick={() => call("setBridgeRestriction", { hours: 0, slot }, "r0" + slot)}>القيد خلص، رجّع الإرسال</button>
     </div>
-  ) : (
-    <button className="text-xs underline text-muted-foreground" dir="rtl" onClick={() => call("setBridgeRestriction", { hours: 5 }, "r5")}>واتساب قيّد الرقم؟ سجّل قيد 5 ساعات (بيوقف الحملات)</button>
+  ) : null;
+  const restrictBtn = (slot: string, label: string) => (
+    <button className="text-xs underline text-muted-foreground" dir="rtl" onClick={() => call("setBridgeRestriction", { hours: 5, slot }, "r5" + slot)}>واتساب قيّد {label}؟ سجّل قيد 5 ساعات</button>
+  );
+  const capLine = (sl: any, slot: string) => (
+    <div className="flex items-center gap-2 text-xs" dir="rtl">
+      <span>حد الحملات اليومي لهذا الرقم:</span>
+      <input type="number" min={0} max={1000} defaultValue={sl.dailyCap} key={slot + sl.dailyCap} className="w-20 border rounded px-2 py-1 bg-background" onBlur={(e) => { const v = Number(e.target.value); if (v !== sl.dailyCap) call("setBridgeSlot", { action: "cap", slot, value: v }, "cap" + slot); }} />
+      <span className="text-muted-foreground">اتبعت النهارده: {sl.sentToday ?? 0}</span>
+    </div>
+  );
+  const mainProblem = !main.up || !!main.restrictedUntil;
+  const mainWhy = main.restrictedUntil
+    ? "الرقم الأساسي مقيّد من واتساب"
+    : main.lastCloseCode === 403 ? "واتساب منع الرقم الأساسي (حظر محتمل، كود 403)"
+    : main.lastCloseCode === 401 ? "الرقم الأساسي اتعمله logout من واتساب (فصل أجهزة أو حظر)"
+    : "الرقم الأساسي مفصول";
+  const restrictedBox = (
+    <div className="space-y-2">
+      {restrictLine(main, "main", "الرقم الأساسي")}
+      {bk?.configuredPhone ? restrictLine(bk, "backup", "الرقم الاحتياطي") : null}
+    </div>
   );
 
   const mainBox = main.up ? (
     <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800" dir="rtl">● الرقم الأساسي متصل وشغال{st.primary === "backup" ? " (الاحتياطي هو الأساسي حاليًا)" : ""}.</div>
   ) : (
     <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3" dir="rtl">
-      <div className="font-bold text-amber-900">الرقم الأساسي مش متصل دلوقتي.{bk?.up && bk?.sendEnabled ? " الإرسال (OTP) بيتحوّل للرقم الاحتياطي." : " مفيش رسايل بتتبعت (ولا OTP ولا حملات)."}</div>
+      <div className="font-bold text-amber-900">⚠ {mainWhy}.{bk?.up && bk?.sendEnabled ? " الإرسال (OTP) بيتحوّل للرقم الاحتياطي." : " مفيش رسايل بتتبعت (ولا OTP ولا حملات)."}</div>
       {main.pairingCode ? <CodeBox s={main} label="الرقم الأساسي" /> : (
         <div className="text-sm">بيجهّز كود ربط جديد... استنى لحد 30 ثانية وهيظهر هنا. {main.seenAgoSec != null ? `(آخر إشارة من البوت من ${main.seenAgoSec} ثانية)` : "(البوت مبعتش أي إشارة)"}</div>
       )}
@@ -100,8 +121,8 @@ export default function BridgeStatusCard() {
   let backupBox;
   if (!bk?.configuredPhone) {
     backupBox = (
-      <div className="rounded-xl border p-3 space-y-2" dir="rtl">
-        <div className="text-sm font-semibold">رقم واتساب احتياطي</div>
+      <div className={"rounded-xl p-3 space-y-2 " + (mainProblem ? "border-2 border-blue-500 bg-blue-50" : "border")} dir="rtl">
+        <div className="text-sm font-semibold">{mainProblem ? "اربط رقم بديل دلوقتي (اكتب الرقم وهيتولد كود ربط)" : "رقم واتساب احتياطي"}</div>
         <div className="text-xs text-muted-foreground">اكتب الرقم بالصيغة الدولية من غير + (مثال 2012XXXXXXXX). هيتولد له كود ربط، ومش هيبعت أي رسالة غير لما تفعّل الإرسال بنفسك.</div>
         <div className="flex gap-2">
           <input dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2012XXXXXXXX" className="flex-1 border rounded-lg px-3 py-2 text-sm bg-background" inputMode="numeric" />
@@ -139,7 +160,9 @@ export default function BridgeStatusCard() {
       {err ? <div className="text-xs text-red-600" dir="rtl">{err}</div> : null}
       {restrictedBox}
       {mainBox}
+      <div className="space-y-1">{capLine(main, "main")}{main.restrictedUntil ? null : restrictBtn("main", "الرقم الأساسي")}</div>
       {backupBox}
+      {bk?.configuredPhone ? <div className="space-y-1">{capLine(bk, "backup")}{bk.restrictedUntil ? null : restrictBtn("backup", "الرقم الاحتياطي")}</div> : null}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { uploadWaImage } from "./wa-upload";
 import { useAsk, Stat, Notice } from "./ask-modal";
+import OptOutList from "./optout-list";
 import { fileToText } from "./extract-numbers";
 import { Loader2, Send, Pause, Play, Square, ImagePlus, FlaskConical, Users } from "lucide-react";
 
@@ -455,6 +456,7 @@ export default function CampaignsTab() {
           ))}
         </CardContent>
       </Card>
+      <OptOutList />
     </div>
   );
 }
