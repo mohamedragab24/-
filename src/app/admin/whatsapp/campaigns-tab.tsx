@@ -91,6 +91,15 @@ function CampaignDetails({ id }: { id: string }) {
   );
 }
 
+function testFailText(r: any): string {
+  const e = String(r?.error || "");
+  if (r?.status === "pending" || !r?.status) return "البوت مش متصل بواتساب دلوقتي فالرسالة لسه مستنية. أعد ربط رقم البوت من الأجهزة المرتبطة وجرب تاني.";
+  if (e.includes("not_on_whatsapp")) return "الرقم ده مش عليه واتساب (أو مش بيتعرف عليه). راجع الرقم.";
+  if (e.includes("image")) return "الصورة كبيرة (أكتر من 1.5MB) أو الرابط مش شغال. صغّرها أو شيلها.";
+  if (e.includes("expired")) return "الرسالة استنت كتير والبوت كان offline. جرب تاني.";
+  return "فشل الإرسال" + (e ? ": " + e : "") + ".";
+}
+
 export default function CampaignsTab() {
   const { firestore } = useFirebase();
   const { toast } = useToast();
@@ -224,8 +233,14 @@ export default function CampaignsTab() {
     const r: any = await fn("createWhatsappCampaign")({ name, audience, verifiedOnly, text, link, imageUrl, dailyCap, numbersText, defaultCc });
     const id = r.data.id;
     setName(""); setText(""); setLink(""); setImageUrl(""); setPreview(null); setNumbersText("");
-    try { await fn("testWhatsappCampaign")({ id, phone }); } catch (e: any) {
+    let tr: any;
+    try { tr = (await fn("testWhatsappCampaign")({ id, phone })).data; } catch (e: any) {
       toast({ variant: "destructive", title: "اتحفظت مسودة بس التجربة فشلت", description: e?.message || "ابعت التجربة من قايمة الحملات وبعدين ابدأ." });
+      return;
+    }
+    if (!tr?.ok) {
+      await ask({ title: "التجربة ماتبعتتش", tone: "danger", confirmText: "تمام، فهمت", cancelText: "إغلاق",
+        content: <Notice tone="bad" title="الحملة اتحفظت مسودة ومابدأتش">{testFailText(tr)}</Notice> });
       return;
     }
     const arrived = (await ask({
@@ -246,7 +261,8 @@ export default function CampaignsTab() {
   });
 
   const test = (id: string) => run("test" + id, async () => {
-    await fn("testWhatsappCampaign")({ id, phone: testPhone });
+    const tr: any = (await fn("testWhatsappCampaign")({ id, phone: testPhone })).data;
+    if (!tr?.ok) { toast({ variant: "destructive", title: "التجربة ماتبعتتش", description: testFailText(tr) }); return; }
     toast({ title: "اتبعتت التجربة", description: "افتح واتساب على الرقم وتأكد إنها وصلت وشكلها تمام." });
   });
 
