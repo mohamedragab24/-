@@ -173,7 +173,20 @@ export default function CampaignsTab() {
   const sendNow = () => run("sendnow", async () => {
     const pv: any = (await fn("previewCampaignAudience")({ audience, verifiedOnly, numbersText, defaultCc })).data;
     if (!pv.count) { toast({ variant: "destructive", title: "مفيش مستلمين صالحين", description: "اضغط «احسب عدد المستلمين» وشوف السبب." }); return; }
-    const okGo = window.confirm(`إرسال الحملة دلوقتي؟\n\nالشريحة: ${AUD_LABEL[audience] || audience}\nعدد المستلمين: ${pv.count}\nالحد اليومي: ${dailyCap}\n\nالنص:\n${text}${link ? "\n" + link : ""}${imageUrl ? "\n(مع صورة)" : ""}\n\nهتتبعت واحدة واحدة بتأخير عشوائي، ولازم تأكد تجربة على رقمك الأول.`);
+    const optList: string[] = pv.optedOutList || [];
+    const rejList: any[] = pv.rejected || [];
+    const lines = [
+      "إرسال الحملة دلوقتي؟", "",
+      `الشريحة: ${AUD_LABEL[audience] || audience}`,
+      isCustom ? `الكلي: ${pv.found ?? pv.total} | الصالح اللي هيتبعتله: ${pv.count}` : `الصالح اللي هيتبعتله: ${pv.count}`,
+      `المستبعد بسبب «إيقاف»: ${pv.optedOut}`,
+      ...(isCustom ? [`المكرر: ${pv.duplicates || 0}`, `المرفوض: ${pv.invalid}`] : []),
+      `الحد اليومي: ${dailyCap}`,
+    ];
+    if (optList.length) lines.push("", "⚠ الأرقام دي في قائمة الإيقاف (كتبوا «إيقاف» قبل كده) ومش هتتبعتلهم:", ...optList.slice(0, 10).map((w) => "+" + w), "لو عايز تبعتلهم شيلهم من القائمة من زر «إزالة من قائمة الإيقاف» تحت خانة الأرقام.");
+    if (rejList.length) lines.push("", "مرفوض:", ...rejList.slice(0, 10).map((r) => `${r.raw} (${r.reason})`));
+    lines.push("", "النص:", text + (link ? "\n" + link : "") + (imageUrl ? "\n(مع صورة)" : ""), "", "هتتبعت واحدة واحدة بتأخير عشوائي، ولازم تأكد تجربة على رقمك الأول.");
+    const okGo = window.confirm(lines.join("\n"));
     if (!okGo) return;
     let phone = testPhone;
     if (!phone) phone = (window.prompt("اكتب رقمك لإرسال تجربة الأول (مثال 201208015262):") || "").trim();
