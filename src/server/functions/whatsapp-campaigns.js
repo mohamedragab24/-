@@ -14,20 +14,7 @@ const db = () => admin.firestore();
 const MAX_RECIPIENTS = 2000;
 const MAX_RAW_CHARS = 400000;
 
-/** يطلّع الأرقام المحتملة من نص حر (لصق أو ملف): سطر سطر، وبفواصل , ; | tab */
 const toAsciiDigits = (v) => String(v || '').replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
-
-function extractCandidates(text) {
-  const out = [];
-  const lines = toAsciiDigits(text).slice(0, MAX_RAW_CHARS).split(/\r?\n/);
-  for (const line of lines) {
-    for (const piece of line.split(/[,;|\t]+/)) {
-      const m = piece.match(/\+?\(?\d[\d\s().\-]{3,}\d/g);
-      if (m) for (const x of m) out.push(x.trim());
-    }
-  }
-  return out;
-}
 
 /**
  * يضبط رقم واحد على صيغة دولية بدون +.
@@ -52,18 +39,46 @@ function normalizeNumber(raw, defaultCc) {
   return { wa: d };
 }
 
-/** يحلل نص الأرقام: صالح (فريد) + مرفوض + مكرر */
+/**
+ * يحلل نص الأرقام الملصوق. الفواصل: سطر جديد , ، ; ؛ | tab /
+ * جوه الجزء الواحد الأرقام ممكن تكون متفرقة بمسافات (رقم واحد) أو أكتر من رقم في سطر.
+ * التجميع: نلزق الأجزاء لحد ما يطلع رقم صالح، و + أو 00 بتبدأ رقم جديد. اللي مش واضح بيروح للمرفوض مع السبب (مفيش حاجة بتضيع).
+ */
 function parseNumbers(text, defaultCc) {
   const valid = new Map();
   const rejected = [];
   let duplicates = 0;
-  for (const raw of extractCandidates(text)) {
-    const r = normalizeNumber(raw, defaultCc);
-    if (r.error) { rejected.push({ raw: raw.slice(0, 40), reason: r.error }); continue; }
-    if (valid.has(r.wa)) { duplicates++; continue; }
+  let found = 0;
+  const flushOk = (raw, r) => {
+    found++;
+    if (valid.has(r.wa)) { duplicates++; return; }
     valid.set(r.wa, { waId: r.wa, name: '', uid: null });
+  };
+  const flushBad = (raw, reason) => { found++; rejected.push({ raw: String(raw).slice(0, 40), reason }); };
+  const src = toAsciiDigits(String(text || '').slice(0, MAX_RAW_CHARS)).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u00a0\ufeff]/g, ' ');
+  for (const piece of src.split(/[\r\n,\u060c;\u061b|\t\/]+/)) {
+    const toks = piece.split(/\s+/).map((t) => t.replace(/[^\d+()\-.]/g, '')).filter((t) => /\d/.test(t));
+    const emitOne = (raw) => { const r = normalizeNumber(raw, defaultCc); if (r.error) flushBad(raw, r.error); else flushOk(raw, r); };
+    let cur = []; // توكنات الرقم الحالي
+    const flushCur = () => { if (cur.length) { emitOne(cur.join(' ')); cur = []; } };
+    for (let i = 0; i < toks.length; i++) {
+      const tok = toks[i];
+      const startsNew = tok.startsWith('+') || tok.replace(/\D/g, '').startsWith('00');
+      if (startsNew || (cur.length && !/^[+0]/.test(cur[0]))) flushCur();
+      cur.push(tok);
+      const joined = cur.join(' ');
+      const r = normalizeNumber(joined, defaultCc);
+      if (!r.error) { flushOk(joined, r); cur = []; continue; }
+      if (r.error === 'طويل أوي' && cur.length > 1) {
+        // لزقنا أكتر من اللازم: أول توكن لوحده، ونرجع نعالج الباقي
+        const first = cur[0];
+        i -= cur.length - 1; cur = [];
+        emitOne(first);
+      }
+    }
+    flushCur();
   }
-  return { list: [...valid.values()], rejected, duplicates };
+  return { list: [...valid.values()], rejected, duplicates, found };
 }
 
 const AUDIENCES = { mufhem: ['mufhem'], mustafhem: ['mustafhem'], all: ['mufhem', 'mustafhem'] };
@@ -131,14 +146,14 @@ module.exports.previewCampaignAudience = onCall(async (request) => {
   await requireAdmin(request);
   const d = request.data || {};
   if (String(d.audience) === 'custom') {
-    const { list, rejected, duplicates } = parseNumbers(d.numbersText, d.defaultCc);
+    const { list, rejected, duplicates, found: found0 } = parseNumbers(d.numbersText, d.defaultCc);
     const optSnap = await db().collection('whatsappOptOut').get();
     const opt = new Set(optSnap.docs.map((x) => x.id));
     const ok = list.filter((r) => !opt.has(r.waId));
     return {
       count: ok.length, total: list.length, optedOut: list.length - ok.length,
       withoutPhone: 0, invalid: rejected.length, duplicates,
-      rejected: rejected.slice(0, 40), sample: ok.slice(0, 5).map((r) => r.waId.replace(/\d{4}$/, '****')),
+      found: found0, rejected: rejected.slice(0, 200), sample: ok.slice(0, 5).map((r) => r.waId.replace(/\d{4}$/, '****')),
       optedOutList: list.filter((r) => opt.has(r.waId)).slice(0, 40).map((r) => r.waId),
     };
   }
