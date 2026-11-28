@@ -148,9 +148,13 @@ function transport() {
 
 async function bridgeIsUp() {
   try {
-    const snap = await db().doc(BRIDGE_HEARTBEAT_DOC).get();
-    const d = snap.exists ? snap.data() || {} : {};
-    return d.ready === true && Date.now() - ms(d.at) < BRIDGE_STALE_MS;
+    for (const id of ['main', 'backup']) {
+      const snap = await db().doc('bridgeStatus/' + id).get();
+      const d = snap.exists ? snap.data() || {} : {};
+      if (id === 'backup' && d.sendEnabled !== true) continue;
+      if (d.ready === true && Date.now() - ms(d.at) < BRIDGE_STALE_MS) return true;
+    }
+    return false;
   } catch (_) {
     return false;
   }

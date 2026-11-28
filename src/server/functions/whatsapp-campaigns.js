@@ -329,15 +329,53 @@ module.exports.deleteWhatsappCampaign = onCall(async (request) => {
 
 module.exports.getBridgeStatus = onCall(async (request) => {
   await requireAdmin(request);
-  const snap = await db().doc('bridgeStatus/main').get();
-  const d = snap.exists ? snap.data() || {} : {};
   const t = (v) => (v && v.toMillis ? v.toMillis() : 0);
-  const at = t(d.at);
-  const up = d.ready === true && Date.now() - at < 90000;
-  const pa = t(d.pairingAt);
-  const code = d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '';
+  const read = async (id) => {
+    const d = ((await db().doc('bridgeStatus/' + id).get()).data()) || {};
+    const at = t(d.at);
+    const pa = t(d.pairingAt);
+    return {
+      id, started: id === 'main' ? true : d.started === true, up: d.ready === true && Date.now() - at < 90000, ready: d.ready === true,
+      seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null,
+      pairingCode: d.pairingCode && !d.ready && Date.now() - pa < 150000 ? String(d.pairingCode) : '',
+      pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null,
+      phone: d.pairPhone || '', state: d.state || '', sendEnabled: d.sendEnabled === true,
+    };
+  };
+  const [main, backup] = await Promise.all([read('main'), read('backup')]);
+  const cfg = ((await db().doc('bridgeSlots/backup').get()).data()) || {};
+  const pc = ((await db().doc('bridgeSlots/config').get()).data()) || {};
+  backup.configuredPhone = cfg.phone || '';
+  backup.sendEnabledCfg = cfg.sendEnabled === true;
+  backup.started = !!cfg.phone && backup.started;
   const restrictedUntil = await restrictedUntilMs();
-  return { restrictedUntil, up, ready: d.ready === true, seenAgoSec: at ? Math.round((Date.now() - at) / 1000) : null, pairingCode: code, pairingAgeSec: pa ? Math.round((Date.now() - pa) / 1000) : null, phone: d.pairPhone || '' };
+  return { restrictedUntil, up: main.up, pairingCode: main.pairingCode, pairingAgeSec: main.pairingAgeSec, seenAgoSec: main.seenAgoSec, phone: main.phone, slots: { main, backup }, primary: pc.primary === 'backup' ? 'backup' : 'main' };
+});
+
+module.exports.setBridgeSlot = onCall(async (request) => {
+  await requireAdmin(request);
+  const d = request.data || {};
+  const act = String(d.action || '');
+  const ref = db().doc('bridgeSlots/backup');
+  if (act === 'add') {
+    let n = toAsciiDigits(d.phone).replace(/[^\d]/g, '').replace(/^00/, '');
+    if (n.length < 10 || n.length > 15) throw new HttpsError('invalid-argument', 'اكتب الرقم بالصيغة الدولية بدون + (مثال 2012XXXXXXXX)');
+    const mainPhone = String(((await db().doc('bridgeStatus/main').get()).data() || {}).pairPhone || '');
+    if (mainPhone && mainPhone === n) throw new HttpsError('invalid-argument', 'ده رقم البوت الأساسي نفسه');
+    await ref.set({ phone: n, enabled: true, sendEnabled: false, requestAt: Date.now(), addedAt: admin.firestore.FieldValue.serverTimestamp() });
+  } else if (act === 'remove') {
+    await ref.delete();
+    await db().doc('bridgeSlots/config').set({ primary: 'main' }, { merge: true });
+  } else if (act === 'code') {
+    await ref.set({ requestAt: Date.now() }, { merge: true });
+  } else if (act === 'send') {
+    await ref.set({ sendEnabled: d.value === true }, { merge: true });
+  } else if (act === 'primary') {
+    await db().doc('bridgeSlots/config').set({ primary: d.value === 'backup' ? 'backup' : 'main' }, { merge: true });
+  } else {
+    throw new HttpsError('invalid-argument', 'إجراء غير معروف');
+  }
+  return { ok: true };
 });
 
 async function restrictedUntilMs() {
