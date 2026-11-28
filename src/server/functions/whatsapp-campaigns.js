@@ -427,3 +427,30 @@ module.exports.listWhatsappOptOut = onCall(async (request) => {
   const snap = await db().collection('whatsappOptOut').orderBy('at', 'desc').limit(300).get();
   return { items: snap.docs.map((d) => ({ id: d.id, atMs: d.data().at && d.data().at.toMillis ? d.data().at.toMillis() : 0 })) };
 });
+
+// ------------------------------------------------------------------ إعدادات "رصيد حسابي" والذكاء الاصطناعي (أدمن)
+module.exports.getWhatsappSmart = onCall(async (request) => {
+  await requireAdmin(request);
+  const smart = require('./whatsapp-smart');
+  smart.resetCache();
+  const cur = await smart.loadSmart(true);
+  const logSnap = await db().collection('whatsappBalanceLog').orderBy('atMs', 'desc').limit(40).get();
+  return { settings: cur, aiKeyPresent: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENAI_API_KEY), log: logSnap.docs.map((d) => { const x = d.data() || {}; return { phone: x.phone || '', result: x.result || '', atMs: x.atMs || 0 }; }) };
+});
+
+module.exports.setWhatsappSmart = onCall(async (request) => {
+  await requireAdmin(request);
+  const smart = require('./whatsapp-smart');
+  const s = request.data?.settings || {};
+  const w = s.wallet || {}; const a = s.ai || {};
+  const str = (v, n) => String(v || '').trim().slice(0, n);
+  const out = {
+    wallet: { enabled: w.enabled !== false, keywords: smart.cleanList(w.keywords), replyText: str(w.replyText, 400), notLinkedText: str(w.notLinkedText, 400) },
+    ai: { enabled: a.enabled === true, instructions: str(a.instructions, 2000), refuseText: str(a.refuseText, 400), dailyLimit: Math.max(1, Math.min(100, Number(a.dailyLimit) || 10)), model: str(a.model, 60) || 'gemini-2.5-flash' },
+    updatedAt: Date.now(),
+  };
+  if (out.wallet.replyText && !out.wallet.replyText.includes('{balance}')) throw new HttpsError('invalid-argument', 'نص رد الرصيد لازم يحتوي {balance}');
+  await db().collection('settings').doc('whatsappSmart').set(out, { merge: false });
+  smart.resetCache();
+  return { ok: true };
+});

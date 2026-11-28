@@ -1,0 +1,195 @@
+'use strict';
+
+/**
+ * ذكاء بوت واتساب: (1) "رصيد حسابي" (2) رد الذكاء الاصطناعي على أسئلة نطاق المنصة.
+ * الخصوصية:
+ *  - الرصيد يُرسل فقط لرقم مطابق لحساب واحد بالظبط ومتحقق منه (phoneVerified=true).
+ *  - لو الرقم مكرر في أكثر من حساب، أو غير متحقق، أو غير مربوط: نفس الرد الثابت بدون أي تفصيل.
+ *  - الذكاء الاصطناعي لا يستلم أي بيانات حساب ولا رصيد، فقط نص السؤال وتعليمات الأدمن.
+ *  - كل طلب رصيد يُسجَّل للأدمن (رقم مُقنَّع + النتيجة + الوقت)، بدون تسجيل قيمة الرصيد.
+ */
+
+const admin = require('firebase-admin');
+const db = () => admin.firestore();
+const FV = admin.firestore.FieldValue;
+
+const SMART_DOC = ['settings', 'whatsappSmart'];
+
+const DEFAULTS = {
+  wallet: {
+    enabled: true,
+    keywords: ['رصيد حسابي', 'رصيدي', 'كام رصيدي', 'رصيد المحفظة', 'رصيد محفظتي', 'فلوسي', 'عايز اعرف رصيدي', 'عاوز اعرف رصيدي', 'رصيد حسابى'],
+    replyText: 'أهلاً {name} 👋\nرصيد حسابك على المنصة: {balance} جنيه.',
+    notLinkedText: 'الرقم ده مش مربوط بحساب متحقق منه على المنصة. ادخل حسابك من الموقع وأكّد رقم الواتساب، وبعدها اسأل تاني عن رصيدك.',
+  },
+  ai: {
+    enabled: false,
+    instructions: 'أنت مساعد منصة "فهمت" التعليمية (منصة استفهام وحل أسئلة للطلبة). جاوب بالعامية المصرية باختصار ولطف عن أسئلة المنصة فقط: الحجز والجلسات والمدفوعات والمحفظة والدعم. لو السؤال ملوش علاقة بالمنصة اعتذر بلطف وقل إنك بتساعد في المنصة بس. ما تخترعش أسعار أو مواعيد أو سياسات مش مذكورة في المعلومات اللي معاك؛ لو مش متأكد قل إن موظف الدعم هيساعده وأعرض عليه التحدث مع موظف.',
+    refuseText: 'أنا بساعد في أسئلة منصة فهمت بس 🙏 تقدر تكتب "قائمة" عشان تشوف الخيارات، أو "موظف" للتحدث مع الدعم.',
+    dailyLimit: 10,
+    model: 'gemini-2.5-flash',
+  },
+};
+
+const digits = (v) => String(v || '')
+  .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660))
+  .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6f0))
+  .replace(/\D/g, '');
+
+/** يوحّد رقم واتساب/الحساب لصيغة دولية مصرية بدون + (0 أو 00 أو +20 كلها تتحول لـ 20xxxxxxxxxx) */
+function canonPhone(raw) {
+  let d = digits(raw);
+  if (!d) return '';
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0') && d.length === 11) d = '20' + d.slice(1);
+  else if (d.length === 10 && d.startsWith('1')) d = '20' + d;
+  return d;
+}
+
+const normAr = (s) => String(s || '').toLowerCase()
+  .replace(/[\u064B-\u0652\u0640]/g, '')
+  .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+const cleanList = (v) => {
+  const arr = Array.isArray(v) ? v : String(v || '').split(/[\n,،;؛|]+/);
+  return [...new Set(arr.map((k) => String(k || '').trim()).filter(Boolean))].slice(0, 40);
+};
+
+let cache = { at: 0, v: null };
+async function loadSmart(force) {
+  if (!force && cache.v && Date.now() - cache.at < 30000) return cache.v;
+  let d = {};
+  try { d = (await db().collection(SMART_DOC[0]).doc(SMART_DOC[1]).get()).data() || {}; } catch (_) {}
+  const w = d.wallet || {}; const a = d.ai || {};
+  const v = {
+    wallet: {
+      enabled: w.enabled !== false,
+      keywords: cleanList(w.keywords).length ? cleanList(w.keywords) : DEFAULTS.wallet.keywords,
+      replyText: String(w.replyText || '').trim() || DEFAULTS.wallet.replyText,
+      notLinkedText: String(w.notLinkedText || '').trim() || DEFAULTS.wallet.notLinkedText,
+    },
+    ai: {
+      enabled: a.enabled === true,
+      instructions: String(a.instructions || '').trim() || DEFAULTS.ai.instructions,
+      refuseText: String(a.refuseText || '').trim() || DEFAULTS.ai.refuseText,
+      dailyLimit: Math.max(1, Math.min(100, Number(a.dailyLimit) || DEFAULTS.ai.dailyLimit)),
+      model: String(a.model || '').trim() || DEFAULTS.ai.model,
+    },
+  };
+  cache = { at: Date.now(), v };
+  return v;
+}
+const resetCache = () => { cache = { at: 0, v: null }; };
+
+/** هل الرسالة سؤال عن الرصيد؟ مطابقة صارمة: الرسالة قصيرة وتحتوي عبارة من القائمة */
+function isBalanceAsk(text, smart) {
+  if (!smart.wallet.enabled) return false;
+  const t = normAr(text);
+  if (!t || t.length > 50) return false;
+  return smart.wallet.keywords.some((k) => { const n = normAr(k); return n && t.includes(n); });
+}
+
+const maskPhone = (p) => (p.length > 6 ? p.slice(0, 4) + '****' + p.slice(-2) : '***');
+
+/** يرجّع { uid, name, balance } لو الرقم يخص حسابًا واحدًا بالظبط ومتحقق منه، وإلا null (بدون أي تفصيل) */
+async function resolveVerifiedAccount(waId) {
+  const wa = canonPhone(waId);
+  if (!/^\d{10,15}$/.test(wa)) return { why: 'bad_number' };
+  const local = wa.startsWith('20') ? '0' + wa.slice(2) : '';
+  const variants = [...new Set([wa, '+' + wa, local, '00' + wa, wa.startsWith('20') ? wa.slice(2) : ''].filter(Boolean))];
+  const found = new Map();
+  for (const v of variants) {
+    for (const f of ['phoneNumber', 'phone']) {
+      try {
+        const snap = await db().collection('users').where(f, '==', v).limit(5).get();
+        snap.forEach((d) => {
+          const u = d.data() || {};
+          if (canonPhone(u.phoneNumber || u.phone) === wa || canonPhone(v) === wa) found.set(d.id, u);
+        });
+      } catch (_) { /* حقل غير مفهرس */ }
+    }
+  }
+  if (found.size === 0) return { why: 'none' };
+  if (found.size > 1) return { why: 'duplicate' };
+  const [uid, u] = [...found.entries()][0];
+  if (u.phoneVerified !== true) return { why: 'unverified' };
+  if (u.phoneNumber && canonPhone(u.phoneNumber) !== wa) return { why: 'mismatch' };
+  return { uid, name: u.fullName || u.name || u.displayName || '' };
+}
+
+async function balanceOf(uid) {
+  const w = await db().collection('wallets').doc(uid).get();
+  const b = Number(w.exists ? w.data()?.balance : NaN);
+  if (Number.isFinite(b)) return Math.round(b * 100) / 100;
+  // نفس منطق الاحتياطي: بدون محفظة نعتبر الرصيد غير معروف ولا نخمّن
+  return null;
+}
+
+async function logBalanceAsk(waId, result) {
+  try {
+    await db().collection('whatsappBalanceLog').add({ phone: maskPhone(canonPhone(waId)), result, at: FV.serverTimestamp(), atMs: Date.now() });
+  } catch (_) {}
+}
+
+/** يرد على سؤال الرصيد. يرجّع نص الرد (دايمًا نص آمن). */
+async function balanceReply(waId, smart) {
+  const r = await resolveVerifiedAccount(waId);
+  if (!r.uid) { await logBalanceAsk(waId, 'refused:' + r.why); return smart.wallet.notLinkedText; }
+  const bal = await balanceOf(r.uid);
+  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return smart.wallet.notLinkedText; }
+  await logBalanceAsk(waId, 'sent');
+  return smart.wallet.replyText.replace(/\{name\}/g, String(r.name || '').split(' ')[0] || '').replace(/\{balance\}/g, String(bal)).replace(/ +\n/g, '\n').trim();
+}
+
+// ------------------------------------------------------------------ الذكاء الاصطناعي
+async function aiAllowed(waId, limit) {
+  const day = new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 10);
+  const ref = db().collection('whatsappAiUsage').doc(`${day}_${canonPhone(waId)}`);
+  return db().runTransaction(async (t) => {
+    const s = await t.get(ref);
+    const n = Number(s.exists ? s.data().n : 0);
+    if (n >= limit) return false;
+    t.set(ref, { n: n + 1, day, at: FV.serverTimestamp() }, { merge: true });
+    return true;
+  });
+}
+
+/** معلومات النطاق: عناوين وكلمات عناصر البوت فقط (بدون أي بيانات مستخدم) */
+function knowledgeOf(settings) {
+  const items = Array.isArray(settings.botItems) ? settings.botItems : [];
+  return items.slice(0, 30).map((i) => {
+    const steps = Array.isArray(i.messages) ? i.messages.map((m) => (typeof m === 'string' ? m : String(m?.text || ''))).filter(Boolean).join('\n') : '';
+    return `- ${i.title}: ${steps}`.slice(0, 700);
+  }).join('\n');
+}
+
+async function aiReply({ text, settings, smart, waId }) {
+  const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENAI_API_KEY || '';
+  if (!smart.ai.enabled || !key) return null;
+  const q = String(text || '').trim().slice(0, 500);
+  if (!q) return null;
+  if (!(await aiAllowed(waId, smart.ai.dailyLimit))) return null;
+  const menu = (Array.isArray(settings.botItems) ? settings.botItems : []).filter((i) => i.showInMenu).map((i) => i.title).slice(0, 10);
+  const system = `${smart.ai.instructions}\n\nمعلومات المنصة المتاحة لك (لا تخرج عنها):\n${knowledgeOf(settings) || '(لا توجد)'}\n\nقواعد ثابتة: ممنوع تذكر أو تخمّن أي بيانات حساب أو رصيد أو أرقام تليفونات. لو السؤال خارج نطاق المنصة رد بالجملة التالية بالضبط: ${smart.ai.refuseText}\nاختم ردك بسطر قصير يقترح الخيارات ${menu.length ? 'من: ' + menu.join(' | ') : ''} أو "موظف" للتحدث مع الدعم. الرد أقل من 600 حرف، نص عادي بدون markdown.`;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(smart.ai.model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: q }] }],
+        generationConfig: { temperature: 0.3, maxOutputTokens: 400, thinkingConfig: { thinkingBudget: 0 } },
+      }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const out = (j?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+    return out ? out.slice(0, 900) : null;
+  } catch (_) { return null; } finally { clearTimeout(timer); }
+}
+
+module.exports = { loadSmart, resetCache, isBalanceAsk, balanceReply, aiReply, DEFAULTS, cleanList, canonPhone, resolveVerifiedAccount };

@@ -16,6 +16,7 @@
  */
 
 const crypto = require('crypto');
+const smartMod = require('./whatsapp-smart');
 const admin = require('firebase-admin');
 
 const CONV = 'whatsappConversations';
@@ -485,12 +486,18 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO, 
       await sendSteps(io, waId, hit.steps, { intent: 'faq', faqId: hit.item.id });
       return { intent: 'faq', faqId: hit.item.id, handoff: false };
     }
-    await io.text(waId, texts.fallback);
-    await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: texts.fallback, lastMessageAt: now(), lastIntent: 'fallback', unread: 0 });
+    let fbText = texts.fallback; let fbIntent = 'fallback';
+    try {
+      const smart = await smartMod.loadSmart();
+      const ai = await smartMod.aiReply({ text, settings, smart, waId });
+      if (ai) { fbText = ai; fbIntent = 'ai'; }
+    } catch (e) { console.warn('ai reply failed', e?.message); }
+    await io.text(waId, fbText);
+    await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: fbText, lastMessageAt: now(), lastIntent: fbIntent, unread: 0 });
     await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
-      direction: 'out', type: 'text', text: texts.fallback, by: 'bot', status: 'sent', intent: 'fallback',
+      direction: 'out', type: 'text', text: fbText, by: 'bot', status: 'sent', intent: fbIntent,
     });
-    return { intent: 'fallback', handoff: false };
+    return { intent: fbIntent, handoff: false };
   }
 
   // أسئلة الأدمن لها الأولوية على الردود الجاهزة
@@ -648,6 +655,20 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
     await io.text(waId, settings.texts.nonText);
     await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: settings.texts.nonText, lastMessageAt: now() });
     return { stored: true, intent: 'nonText' };
+  }
+
+  // "رصيد حسابي": رد ثابت من السيرفر بعد مطابقة الرقم المتحقق (انظر whatsapp-smart.js)، بدون ذكاء اصطناعي
+  if (inbound.kind === 'text') {
+    let smart = null;
+    try { smart = await smartMod.loadSmart(); } catch (_) {}
+    if (smart && smartMod.isBalanceAsk(inbound.text, smart)) {
+      let body = smart.wallet.notLinkedText;
+      try { body = await smartMod.balanceReply(waId, smart); } catch (e) { console.warn('balance reply failed', e?.message); }
+      await io.text(waId, body);
+      await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: 'رد الرصيد', lastMessageAt: now(), lastIntent: 'balance', unread: 0 });
+      await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, { direction: 'out', type: 'text', text: 'رد الرصيد (مخفي)', by: 'bot', status: 'sent', intent: 'balance' });
+      return { stored: true, intent: 'balance' };
+    }
   }
 
   // أول رسالة في المحادثة: نعرض القائمة
