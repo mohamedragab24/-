@@ -48,6 +48,7 @@ export default function RootLayout({
     <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
         {/* منع متصفحات أندرويد/WebView من قلب الألوان تلقائياً (إصلاح الشاشة السوداء داخل التطبيق) */}
+        <meta name="facebook-domain-verification" content="0agwmzf6r6zbnjsn4juw95228z87on" />
         <meta name="color-scheme" content="only light" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
