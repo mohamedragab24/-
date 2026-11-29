@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   const op = url.searchParams.get("op") || "";
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require("../../../server/functions/shim.js"); // يهيّئ firebase-admin (بدونه كل نداءات /api/rec كانت تفشل: The default Firebase app does not exist)
     const bot = require("../../../server/functions/bot-recording.js");
     const p = bot.verifyPageToken(t);
     if (op === "config") return NextResponse.json(bot.rtcConfig(p), { headers: { "Cache-Control": "no-store" } });
