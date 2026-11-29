@@ -103,6 +103,7 @@ export default function ProfileCard() {
         <div className="flex gap-2 flex-wrap">
           <Button onClick={() => save(false)} disabled={!!busy} className="rounded-xl">حفظ</Button>
           <Button onClick={() => save(true)} disabled={!!busy} variant="outline" className="rounded-xl font-black">حفظ وطبّق على كل الأرقام</Button>
+          <Button onClick={async () => { if (!confirm("تضبط رابط الموقع https://www.fahemt.online في ملف واتساب بيزنس لكل الأرقام (الرابط فقط) وتطبقه؟")) return; try { const r: any = await httpsCallable(getFunctions(), "adminSetWhatsappWebsite")({}); toast({ title: r?.data?.auto ? "اتضبط الرابط، والجسر هيطبقه خلال دقائق" : "اتضبط الرابط واتطلب تطبيقه" }); await load(); } catch (e: any) { toast({ variant: "destructive", title: e?.message || "فشل" }); } }} disabled={!!busy} variant="outline" className="rounded-xl font-black">ضبط رابط الموقع وتطبيقه</Button>
           <Button onClick={load} variant="ghost" className="rounded-xl">تحديث الحالة</Button>
         </div>
         <div className="border-t pt-3 text-xs space-y-1">
