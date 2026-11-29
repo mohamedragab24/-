@@ -74,6 +74,10 @@ async function dispatchRecording({ kind, groupId, sessionId, requestId, title })
   const token = RtcTokenBuilder.buildTokenWithUid(appId, cert, channel, BOT_UID, RtcRole.SUBSCRIBER, expire);
   const base = String(process.env.PLATFORM_URL || 'https://www.fahemt.online').replace(/\/+$/, '');
   const qs = new URLSearchParams({ appId, channel, token, uid: String(BOT_UID), title: title || 'جلسة' });
+  try { // توكن تشخيص: يسمح لصفحة التسجيل بإرسال سجلّها لـ botRecordings/<id>.pageDiag (لا يمنح أي صلاحية أخرى)
+    const t = require('./bot-recording').signPageToken(kind === 'istifham' ? { k: 'i', rid: requestId } : { k: 'g', gid: groupId, sid: sessionId });
+    qs.set('t', t);
+  } catch (e) { console.error('page diag token failed', e?.message || e); }
   const jobId = jobIdFor(kind, ids);
   const state = await require('./agora-recording').startWebRecording({
     cname: `web_${jobId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60),

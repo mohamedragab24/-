@@ -281,4 +281,4 @@ async function pageDiag(p, text) {
   });
 }
 
-module.exports = { pageDiag, verifyPageToken, readEvents, rtcConfig, startGroup, startIstifham, finishGroup, finishIstifham, confirmPending, sweep, iid, gid };
+module.exports = { signPageToken, pageDiag, verifyPageToken, readEvents, rtcConfig, startGroup, startIstifham, finishGroup, finishIstifham, confirmPending, sweep, iid, gid };
