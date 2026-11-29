@@ -17,6 +17,7 @@
 
 const crypto = require('crypto');
 const smartMod = require('./whatsapp-smart');
+const flowMod = require('./whatsapp-complaint-flow');
 const admin = require('firebase-admin');
 
 const CONV = 'whatsappConversations';
@@ -750,6 +751,32 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
     await io.text(waId, settings.texts.nonText);
     await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: settings.texts.nonText, lastMessageAt: now() });
     return { stored: true, intent: 'nonText' };
+  }
+
+  // شكوى موجّهة للحسابات الموثّقة (أسئلة حسب النوع + ربط بجلسة). مفيش أي إجراء تلقائي: الأدمن البشري هو اللي يعتمد أو يرجّع.
+  if (inbound.kind === 'text') {
+    const fl = conversation?.complaintFlow;
+    const flowActive = Boolean(fl && fl.at && Date.now() - Number(fl.at) < COMPLAINT_WAIT_MS);
+    const tlc = String(inbound.text || '').toLowerCase();
+    const wantsC2 = COMPLAINT_WORDS.some((w) => tlc.includes(w));
+    if (flowActive || wantsC2) {
+      try {
+        let linkedAcc = null;
+        const accs = await smartMod.verifiedAccountsFor(waId);
+        if (accs.length === 1) linkedAcc = accs[0];
+        if (linkedAcc) {
+          const r = await flowMod.turn({ waId, name: platformUser?.name || contactName || '', text: inbound.text, flow: flowActive ? fl : null, linked: linkedAcc, start: wantsC2 });
+          if (r) {
+            if (r.handoff) {
+              await upsertConversation(waId, { complaintFlow: null });
+              return { stored: true, ...(await runBot({ waId, text: 'خدمة العملاء', name: platformUser?.name || contactName, settings, conversation, io, force: true })) };
+            }
+            await sendPlain(io, waId, r.reply, 'complaint_flow', { complaintFlow: r.flow });
+            return { stored: true, intent: 'complaint_flow' };
+          }
+        }
+      } catch (e) { console.warn('complaint flow v2 failed', e?.message); }
+    }
   }
 
   // شكاوى واتساب: كلمة شكوى -> نطلب التفاصيل -> الرسالة اللي بعدها تتسجل

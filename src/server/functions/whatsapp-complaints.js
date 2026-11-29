@@ -69,7 +69,7 @@ exports.adminListWaComplaints = onCall(async (request) => {
   const snap = await db.collection('whatsappComplaints').orderBy('createdAtMs', 'desc').limit(300).get();
   const items = snap.docs.map((d) => {
     const x = d.data() || {};
-    return { ref: d.id, phone: x.phone || '', contactName: x.contactName || '', text: x.text || '', type: TYPES.includes(x.type) ? x.type : 'general', userUid: x.userUid || null, userName: x.userName || '', verified: x.verified === true, multipleAccounts: x.multipleAccounts === true, status: x.status || 'new', createdAtMs: x.createdAtMs || 0, lecturerUid: x.lecturerUid || null, lecturerName: x.lecturerName || '', resolution: x.resolution || '', warnedAtMs: x.warnedAtMs || 0 };
+    return { ref: d.id, phone: x.phone || '', contactName: x.contactName || '', text: x.text || '', type: TYPES.includes(x.type) ? x.type : 'general', userUid: x.userUid || null, userName: x.userName || '', verified: x.verified === true, multipleAccounts: x.multipleAccounts === true, status: x.status || 'new', createdAtMs: x.createdAtMs || 0, lecturerUid: x.lecturerUid || null, answers: x.answers || null, sessionId: x.sessionId || null, sessionTitle: x.sessionTitle || '', hasRecording: x.hasRecording === true, mufhemId: x.mufhemId || null, mufhemName: x.mufhemName || '', lecturerName: x.lecturerName || '', resolution: x.resolution || '', warnedAtMs: x.warnedAtMs || 0 };
   });
   return { items };
 });
@@ -97,7 +97,7 @@ exports.adminMarkWaComplaint = onCall(async (request) => {
   await requireAdmin(request);
   const ref = clean(request.data?.ref, 40);
   const status = clean(request.data?.status, 20);
-  if (!['dismissed', 'banned', 'reviewed'].includes(status)) throw new HttpsError('invalid-argument', 'حالة غير صحيحة');
+  if (!['dismissed', 'banned', 'reviewed', 'approved', 'returned'].includes(status)) throw new HttpsError('invalid-argument', 'حالة غير صحيحة');
   const cref = db.collection('whatsappComplaints').doc(ref);
   const s = await cref.get();
   if (!s.exists) throw new HttpsError('not-found', 'الشكوى غير موجودة');
@@ -117,6 +117,7 @@ exports.adminWarnFromComplaint = onCall(async (request) => {
   const cref = db.collection('whatsappComplaints').doc(ref);
   const cs = await cref.get();
   if (!cs.exists) throw new HttpsError('not-found', 'الشكوى غير موجودة');
+  if ((cs.data() || {}).status !== 'approved') throw new HttpsError('failed-precondition', 'اعتمد الشكوى الأول، وبعدها ابعت التحذير');
   const uref = db.collection('users').doc(lecturerUid);
   const us = await uref.get();
   if (!us.exists) throw new HttpsError('not-found', 'المُفهّم غير موجود');
