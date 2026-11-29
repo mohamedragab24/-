@@ -135,7 +135,7 @@ async function fileExists(key, tries = 5, delayMs = 3000) {
     try {
       const signed = presignedUrl({ method: 'HEAD', key, expiresSeconds: 120 });
       const res = await fetch(signed.url, { method: 'HEAD' });
-      if (res.ok && Number(res.headers.get('content-length') || 0) > 1024) return true;
+      if (res.ok && Number(res.headers.get('content-length') || 0) > 30 * 1024) return true;
     } catch (_) {}
     await new Promise((r) => setTimeout(r, delayMs));
   }

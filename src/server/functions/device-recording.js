@@ -12,6 +12,7 @@ const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2GB
+const MIN_READY_BYTES = 30 * 1024; // أقل من ده = ملف فاضي (بدون صوت/فيديو) ولا يُعتبر «جاهز»
 
 const reqUid = (request) => {
   const uid = request.auth?.uid;
@@ -117,8 +118,8 @@ async function completeCore(t, data, source, keyOverride) {
   const durationSec = Math.max(0, Math.floor(Number(request.data?.durationSec || 0)));
   // لا نعتبر التسجيل جاهزًا إلا بعد التأكد أن الملف وصل التخزين بالفعل
   let head = await r2Head(key);
-  for (let i = 0; i < 3 && (!head.ok || head.size < 1024); i++) { await new Promise((r) => setTimeout(r, 1500)); head = await r2Head(key); }
-  if (!head.ok || head.size < 1024) throw new HttpsError('failed-precondition', 'الملف لم يصل إلى التخزين بعد، أعد المحاولة');
+  for (let i = 0; i < 3 && (!head.ok || head.size < MIN_READY_BYTES); i++) { await new Promise((r) => setTimeout(r, 1500)); head = await r2Head(key); }
+  if (!head.ok || head.size < MIN_READY_BYTES) throw new HttpsError('failed-precondition', 'الملف لم يصل إلى التخزين بعد، أعد المحاولة');
   const now = Date.now();
   if (t.kind === 'istifham') {
     // نقفل الموافقات الآن لتُحسب مدة حفظ نسخة المستفهم من وقت الحفظ
@@ -176,8 +177,13 @@ module.exports.attachRecordingFile = async (data, key) => {
   const expectedPrefix = t.kind === 'istifham' ? `sessions/${t.requestId}/` : `groups/${t.gid}/`;
   if (!key || !key.startsWith(expectedPrefix) || key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
   let head = await r2Head(key);
-  for (let i = 0; i < 4 && (!head.ok || head.size < 1024); i++) { await new Promise((r) => setTimeout(r, 4000)); head = await r2Head(key); }
-  if (head.ok && head.size >= 1024) return completeCore(t, { durationSec: Number(data?.durationSec || 0) }, 'agora-web', key);
+  for (let i = 0; i < 4 && (!head.ok || head.size < MIN_READY_BYTES); i++) { await new Promise((r) => setTimeout(r, 4000)); head = await r2Head(key); }
+  if (head.ok && head.size >= MIN_READY_BYTES) return completeCore(t, { durationSec: Number(data?.durationSec || 0) }, 'agora-web', key);
+  if (head.ok && head.size > 0) { // الملف وصل لكنه فاضي تقريبًا: نعلّمه فاشل بصدق مع الحجم الفعلي
+    const err = `الملف وصل من Agora لكنه فاضي تقريبًا (${head.size} بايت): الصفحة لم تلتقط صوتًا أو فيديو`;
+    await failCore(t, { error: err });
+    return { ok: false, empty: true, size: head.size };
+  }
   // لم يظهر بعد: نحفظ المسار وننتظر (يُفحص عند فتح التسجيلات أو بالـ cron)
   if (t.kind === 'istifham') {
     await db.collection('sessionRecordings').doc(t.requestId).set({ r2Key: key, status: 'uploading', error: 'بانتظار وصول الملف إلى التخزين' }, { merge: true });
@@ -198,7 +204,7 @@ async function refreshUploadingGroupRecordings(groupId) {
     const m = d.data();
     if (!m.r2Key) continue;
     const head = await r2Head(String(m.r2Key));
-    if (!head.ok || head.size < 1024) continue;
+    if (!head.ok || head.size < MIN_READY_BYTES) continue;
     const gid = String(m.groupId || ''); const sid = String(m.sessionId || d.id);
     await d.ref.set({ status: 'ready', error: '', size: head.size, readyAt: FV.serverTimestamp() }, { merge: true });
     if (gid) {
