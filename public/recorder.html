@@ -55,6 +55,24 @@
   document.getElementById('title').textContent = q.get('title') || 'جلسة';
   var S = window.__botState = { joined: false, remoteCount: 0, everHadUsers: false, lastUserAt: 0, error: '', startedAt: Date.now(), msgs: 0 };
 
+  // ===== تشخيص يُرسل للسيرفر (botRecordings/<id>.pageDiag) لتعرف سبب أي تسجيل فاضي =====
+  var TKN = q.get('t') || '';
+  var dq = [], dsending = false;
+  function diag(x) {
+    if (!TKN) return;
+    dq.push('+' + Math.round((Date.now() - T0) / 1000) + 's ' + String(x).slice(0, 330));
+    if (!dsending) flushDiag();
+  }
+  function flushDiag() {
+    if (!dq.length) { dsending = false; return; }
+    dsending = true;
+    var line = dq.shift();
+    try { fetch('/api/rec?op=diag&t=' + encodeURIComponent(TKN) + '&d=' + encodeURIComponent(line), { cache: 'no-store' }).catch(function () {}).then(function () { setTimeout(flushDiag, 150); }); } catch (_) { setTimeout(flushDiag, 150); }
+  }
+  var T0 = Date.now();
+  window.addEventListener('error', function (e) { diag('js-error: ' + (e && e.message)); });
+  window.addEventListener('unhandledrejection', function (e) { diag('unhandled: ' + (e && e.reason && (e.reason.message || e.reason))); });
+
   // ===== حالة الاجتماع (نفس بروتوكول تطبيق فهمت) =====
   var COLORS = ['#000000', '#EF4444', '#29B6F6', '#22C55E', '#FF7043'];
   var users = {};              // uid -> {name, tile, vidEl, videoTrack}
@@ -214,17 +232,24 @@
   // ===== Agora =====
   async function start() {
     try {
+      diag('build=recorder-v2 ua=' + navigator.userAgent.slice(-70) + ' sdk=' + (typeof AgoraRTC !== 'undefined' ? (AgoraRTC.VERSION || 'ok') : 'MISSING') + ' ch=' + CHANNEL + ' uid=' + UID + ' tokenLen=' + String(TOKEN || '').length);
+      if (typeof AgoraRTC === 'undefined') { S.error = 'sdk missing'; document.getElementById('status').textContent = 'تعذر تحميل Agora SDK'; diag('FATAL: Agora SDK لم يُحمَّل (download.agora.io محجوب؟)'); return; }
+      try { AgoraRTC.onAudioAutoplayFailed = function () { diag('audio-autoplay-failed'); }; } catch (_) {}
       var client = AgoraRTC.createClient({ mode: 'live', codec: 'h264' });
+      client.on('connection-state-change', function (cur, prev, reason) { diag('conn ' + prev + '->' + cur + ' ' + (reason || '')); });
+      client.on('exception', function (e) { diag('agora-exception ' + (e && e.code) + ' ' + (e && e.msg)); });
       await client.setClientRole('audience');
-      client.on('user-joined', function (u) { ensureUser(u.uid); });
+      client.on('user-joined', function (u) { diag('user-joined ' + u.uid); ensureUser(u.uid); });
       client.on('user-left', function (u) { var x = users[u.uid]; if (x) { x.tile.remove(); delete users[u.uid]; delete hands[u.uid]; layout(); showHands(); } });
       client.on('user-published', async function (u, type) {
         try {
+          diag('published uid=' + u.uid + ' ' + type);
           await client.subscribe(u, type);
+          diag('subscribed uid=' + u.uid + ' ' + type);
           var usr = ensureUser(u.uid);
           if (type === 'video') { usr.track = u.videoTrack; u.videoTrack.play(usr.vid); refreshUser(u.uid); layout(); }
           if (type === 'audio') u.audioTrack.play();
-        } catch (e) { S.error = 'subscribe: ' + e; }
+        } catch (e) { S.error = 'subscribe: ' + e; diag('subscribe-fail ' + type + ' ' + (e && (e.code || e.message))); }
       });
       client.on('user-unpublished', function (u, type) { if (type === 'video' && users[u.uid]) { users[u.uid].track = null; refreshUser(u.uid); } });
       client.on('stream-message', function (uid, data) {
@@ -232,13 +257,18 @@
       });
       await client.join(APP_ID, CHANNEL, TOKEN || null, UID);
       S.joined = true;
+      diag('joined ok');
       setInterval(function () {
         var n = client.remoteUsers.length; S.remoteCount = n;
+        if (((Date.now() - S.startedAt) / 1000 | 0) % 20 === 0) {
+          var info = client.remoteUsers.map(function (ru) { var a = '-', v = '-'; try { if (ru.audioTrack) a = ru.audioTrack.getVolumeLevel().toFixed(2); } catch (_) {} try { if (ru.videoTrack) { var st = ru.videoTrack.getStats(); v = st.receiveResolutionWidth + 'x' + st.receiveResolutionHeight + '@' + st.receiveFrameRate; } } catch (_) {} return ru.uid + '[a=' + a + ' v=' + v + ']'; }).join(' ');
+          diag('hb remote=' + n + ' ' + info + ' msgs=' + S.msgs);
+        }
         if (n > 0) { S.everHadUsers = true; S.lastUserAt = Date.now(); }
         var s = Math.floor((Date.now() - S.startedAt) / 1000);
         document.getElementById('clock').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
       }, 1000);
-    } catch (e) { S.error = 'join: ' + e; document.getElementById('status').textContent = 'خطأ: ' + e; }
+    } catch (e) { S.error = 'join: ' + e; document.getElementById('status').textContent = 'خطأ: ' + e; diag('JOIN-FAIL ' + (e && (e.code || '')) + ' ' + (e && e.message)); }
   }
   layout(); redraw();
   start();
