@@ -9,11 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, MessageSquareWarning, ShieldAlert, Ban, CheckCircle2, XCircle } from "lucide-react";
 
-type C = { ref: string; phone: string; contactName: string; text: string; type: string; userUid: string | null; userName: string; verified: boolean; multipleAccounts: boolean; status: string; createdAtMs: number; lecturerUid: string | null; lecturerName: string; resolution: string };
+type C = { ref: string; phone: string; contactName: string; text: string; type: string; userUid: string | null; userName: string; verified: boolean; multipleAccounts: boolean; status: string; createdAtMs: number; lecturerUid: string | null; lecturerName: string; resolution: string; sessionId?: string | null; sessionTitle?: string; hasRecording?: boolean; mufhemId?: string | null; mufhemName?: string };
 type L = { uid: string; name: string; email: string; publicId: string; isLecturer: boolean; warningCount: number; status: string };
 
 const TYPES: Record<string, string> = { all: "الكل", lectures: "المحاضرات والمُفَهِّمين", groups: "الجروبات", courses: "الكورسات", payments: "المدفوعات", technical: "تقنية", general: "عامة" };
-const STATUS: Record<string, string> = { new: "جديدة", warned: "اتحذر المُفَهِّم", banned: "اتحظر", dismissed: "مرفوضة", reviewed: "اتراجعت" };
+const STATUS: Record<string, string> = { new: "جديدة", approved: "معتمدة (بانتظار إجراء)", returned: "اترجعت", warned: "اتحذر المُفَهِّم", banned: "اتحظر", dismissed: "مرفوضة", reviewed: "اتراجعت" };
 const call = async (name: string, data: any = {}) => {
   const res: any = await httpsCallable(getFunctions(), name)(data);
   return res?.data;
@@ -43,10 +43,12 @@ export default function WaComplaintsPage() {
 
   const counts = useMemo(() => {
     const m: Record<string, number> = { all: 0 };
-    items.filter((i) => !onlyNew || i.status === "new").forEach((i) => { m.all++; m[i.type] = (m[i.type] || 0) + 1; });
+    items.filter((i) => !onlyNew || i.status === "new" || i.status === "approved").forEach((i) => { m.all++; m[i.type] = (m[i.type] || 0) + 1; });
     return m;
   }, [items, onlyNew]);
-  const shown = items.filter((i) => (tab === "all" || i.type === tab) && (!onlyNew || i.status === "new"));
+  const isOpen = (s: string) => s === "new" || s === "approved";
+  const shown = items.filter((i) => (tab === "all" || i.type === tab) && (!onlyNew || isOpen(i.status)));
+  const perLecturer = useMemo(() => { const m: Record<string, number> = {}; items.forEach((i) => { if (i.mufhemId) m[i.mufhemId] = (m[i.mufhemId] || 0) + 1; }); return m; }, [items]);
 
   const openC = (c: C) => { setOpen(open === c.ref ? "" : c.ref); setLec(null); setQ(""); setReason(""); };
   const find = async () => {
@@ -95,14 +97,16 @@ export default function WaComplaintsPage() {
             </p>
             <p className="whitespace-pre-wrap rounded bg-muted p-2 text-sm">{c.text}</p>
             {c.lecturerName && <p className="text-xs">المُفَهِّم المعني: {c.lecturerName} · {c.resolution}</p>}
-            {c.status === "new" && <Button size="sm" variant="outline" onClick={() => openC(c)}>{open === c.ref ? "إغلاق" : "مراجعة"}</Button>}
+            {c.sessionId && <p className="text-xs">الجلسة المرتبطة: {c.sessionTitle || c.sessionId} ({c.sessionId}){c.mufhemName ? ` · المُفَهِّم ${c.mufhemName} (إجمالي شكاواه: ${perLecturer[c.mufhemId || ""] || 1})` : ""}{c.hasRecording ? " · ليها تسجيل" : ""} {c.hasRecording && <a className="text-primary underline" href="/admin/session-recordings">فتح التسجيلات</a>}</p>}
+            {isOpen(c.status) && <Button size="sm" variant="outline" onClick={() => openC(c)}>{open === c.ref ? "إغلاق" : c.status === "approved" ? "إجراء" : "مراجعة"}</Button>}
             {open === c.ref && (
               <div className="space-y-2 rounded border p-2">
                 <div className="flex gap-2">
                   <Input placeholder="المُفَهِّم المعني: إيميل أو الرقم التعريفي أو الموبايل" value={q} onChange={(e) => setQ(e.target.value)} />
                   <Button size="sm" onClick={find} disabled={busy === "find" || !q.trim()}>{busy === "find" ? <Loader2 className="animate-spin" size={14} /> : "بحث"}</Button>
                 </div>
-                {lec && (
+                {lec && c.status !== "approved" && <p className="text-xs text-amber-700">التحذير والحظر بعد اعتماد الشكوى بس. اضغط «اعتماد الشكوى» الأول.</p>}
+                {lec && c.status === "approved" && (
                   <div className="space-y-2">
                     <p className="text-sm">{lec.name} · {lec.email} · تحذيرات سابقة: <b>{lec.warningCount}</b>{!lec.isLecturer && <span className="text-amber-700"> (مش مُفَهِّم)</span>}</p>
                     <Input placeholder="السبب (هيظهر للمُفَهِّم في التحذير)" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -115,6 +119,8 @@ export default function WaComplaintsPage() {
                   </div>
                 )}
                 <div className="flex gap-2">
+                  {c.status === "new" && <Button size="sm" disabled={!!busy} onClick={() => act("adminMarkWaComplaint", { ref: c.ref, status: "approved", note: reason }, "اتعتمدت الشكوى", c)}><CheckCircle2 size={14} /> اعتماد الشكوى</Button>}
+                  {c.status === "new" && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("adminMarkWaComplaint", { ref: c.ref, status: "returned", note: reason }, "اترجعت الشكوى", c)}>إرجاع</Button>}
                   <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("adminMarkWaComplaint", { ref: c.ref, status: "reviewed", note: reason }, "اتعلمت إنها اتراجعت", c)}><CheckCircle2 size={14} /> تمت المراجعة</Button>
                   <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("adminMarkWaComplaint", { ref: c.ref, status: "dismissed", note: reason }, "اترفضت الشكوى", c)}><XCircle size={14} /> رفض الشكوى</Button>
                 </div>
