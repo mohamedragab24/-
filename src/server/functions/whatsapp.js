@@ -162,17 +162,17 @@ const DEFAULT_TEXT = {
   booking:
     'حجز محاضرة فردية:\n1) سجّل دخول واختار «إنشاء استفهام» من الصفحة الرئيسية.\n2) حدّد المادة والوقت والميزانية.\n3) أول مُفَهِّم يقبل الطلب تبدأ المحاضرة من التطبيق أو المتصفح.\nالمحاضرات الفردية بتبقى بينك وبين المُفَهِّم فقط، وبتتسجل تلقائياً.',
   payment:
-    'الدفع على المنصة:\n• محفظة داخلية تشحنها بفودافون كاش أو إنستاباي أو تحويل بنكي.\n• بعد التحويل ارفع صورة الإيصال من «المحفظة» ويتأكد الرصيد.\n• الشراء من الرصيد فوراً بدون انتظار.\nلو حصل خصم مرتين أو الدفع معلّق، اكتب «موظف» وهحوّلك للدعم.',
+    'الدفع على المنصة:\n• محفظة داخلية تشحنها بفودافون كاش أو إنستاباي أو تحويل بنكي.\n• بعد التحويل ارفع صورة الإيصال من «المحفظة» ويتأكد الرصيد.\n• الشراء من الرصيد فوراً بدون انتظار.\nلو حصل خصم مرتين أو الدفع معلّق، اكتب «خدمة العملاء» وهحوّلك للدعم.',
   session:
-    'لو فيه مشكلة في محاضرة:\n• الصوت أو الصورة واقفين: اطلع وادخل تاني، وتأكد من إذن الميكروفون والكاميرا.\n• المحاضرة مش ظاهرة: راجع «طلباتي» ولو الطلب مقبول هتلاقي المحاضرة.\n• تسجيل المحاضرة بيظهر في صفحة «تسجيلات المحاضرات» بعد انتهاء الجلسة بدقايق.\nاكتب «موظف» لو المشكلة لسه موجودة.',
+    'لو فيه مشكلة في محاضرة:\n• الصوت أو الصورة واقفين: اطلع وادخل تاني، وتأكد من إذن الميكروفون والكاميرا.\n• المحاضرة مش ظاهرة: راجع «طلباتي» ولو الطلب مقبول هتلاقي المحاضرة.\n• تسجيل المحاضرة بيظهر في صفحة «تسجيلات المحاضرات» بعد انتهاء الجلسة بدقايق.\nاكتب «خدمة العملاء» لو المشكلة لسه موجودة.',
   account:
-    'بخصوص حسابك:\n• تسجيل الدخول بنفس البريد أو رقم الموبايل اللي سجلت بيه.\n• نسيت كلمة السر: من صفحة الدخول اختار «نسيت كلمة المرور».\n• لتغيير رقم الموبايل أو بياناتك: من «الملف الشخصي» بعد الدخول.\nلو الحساب موقوف أو محتاج توثيق، اكتب «موظف».',
+    'بخصوص حسابك:\n• تسجيل الدخول بنفس البريد أو رقم الموبايل اللي سجلت بيه.\n• نسيت كلمة السر: من صفحة الدخول اختار «نسيت كلمة المرور».\n• لتغيير رقم الموبايل أو بياناتك: من «الملف الشخصي» بعد الدخول.\nلو الحساب موقوف أو محتاج توثيق، اكتب «خدمة العملاء».',
   fallback:
-    'مش متأكد إني فهمت سؤالك 🤔\nتقدر تختار من القائمة أو تكتب «موظف» وحد من الفريق يرد عليك.',
+    'مش متأكد إني فهمت سؤالك 🤔\nتقدر تختار من القائمة أو تكتب «خدمة العملاء» وحد من الفريق يرد عليك.',
   handoff:
     'تمام، حوّلت محادثتك لفريق الدعم ✅\nحد من الفريق هيرد عليك هنا على واتساب في أقرب وقت. لو حابب تضيف تفاصيل اكتبها في رسالة واحدة.',
   afterHours: 'استلمت رسالتك، وفريق الدعم هيرد عليك في مواعيد العمل (٩ صباحاً - ١٠ مساءً).',
-  nonText: 'استلمت الملف ✅ لو محتاج رد سريع اكتب سؤالك في رسالة، أو اكتب «موظف» للتحويل للدعم.',
+  nonText: 'استلمت الملف ✅ لو محتاج رد سريع اكتب سؤالك في رسالة، أو اكتب «خدمة العملاء» للتحويل للدعم.',
 };
 
 const MENU_ROWS = [
@@ -181,11 +181,11 @@ const MENU_ROWS = [
   { id: 'payment', title: 'الدفع والمحفظة', description: 'الشحن، الإيصال، والخصم المعلّق' },
   { id: 'session', title: 'مشكلة في محاضرة', description: 'الصوت، الصورة، أو التسجيل' },
   { id: 'account', title: 'حسابي', description: 'الدخول، كلمة السر، البيانات' },
-  { id: 'human', title: 'التحدث مع موظف', description: 'تحويل المحادثة لفريق الدعم' },
+  { id: 'human', title: 'خدمة العملاء', description: 'تحويل المحادثة لفريق الدعم' },
 ];
 
 const INTENTS = [
-  { id: 'human', words: ['موظف', 'بشري', 'حد يرد', 'دعم', 'مسؤول', 'شكوى', 'اشتكي', 'أشتكي'] },
+  { id: 'human', words: ['خدمة العملاء', 'خدمه العملاء', 'خدمة عملاء', 'موظف', 'بشري', 'حد يرد', 'دعم', 'مسؤول'] },
   { id: 'payment', words: ['دفع', 'فلوس', 'محفظ', 'رصيد', 'فودافون', 'انستاباي', 'إنستاباي', 'تحويل', 'استرداد', 'ريفند', 'خصم', 'إيصال', 'ايصال'] },
   { id: 'courses', words: ['كورس', 'كورسات', 'دورة', 'دورات', 'سعر', 'اسعار', 'أسعار', 'بكام', 'كام', 'اشتري', 'شراء', 'اشترك'] },
   { id: 'booking', words: ['حجز', 'احجز', 'محاضرة', 'محاضرات', 'ميعاد', 'موعد', 'مفهم', 'مُفهم', 'استفهام', 'طلب'] },
@@ -226,7 +226,7 @@ function parseBotItems(data) {
     handoff: {
       enabled: h.enabled !== false,
       showInMenu: h.showInMenu !== false,
-      title: String(h.title || 'التحدث مع موظف').trim(),
+      title: String(!h.title || h.title === 'التحدث مع موظف' ? 'خدمة العملاء' : h.title).trim(),
       description: String(h.description || 'تحويل المحادثة لفريق الدعم').trim(),
     },
   };
@@ -238,14 +238,15 @@ async function loadBotSettings() {
     const data = snap.exists ? snap.data() || {} : {};
     return {
       enabled: data.enabled !== false,
-      texts: { ...DEFAULT_TEXT, ...Object.fromEntries(Object.entries(data.texts || {}).filter(([, v]) => typeof v === 'string' && v.trim())) },
+      texts: Object.fromEntries(Object.entries({ ...DEFAULT_TEXT, ...Object.fromEntries(Object.entries(data.texts || {}).filter(([, v]) => typeof v === 'string' && v.trim())) }).map(([k, v]) => [k, String(v).split('«موظف»').join('«خدمة العملاء»')])),
       extraFaqs: Array.isArray(data.faqs)
         ? data.faqs.filter((f) => f && f.question && (stepsOf(f).length > 0 || faqAnswers(f).length > 0))
         : [],
       menuItems: Array.isArray(data.menuItems)
         ? data.menuItems.filter((m) => m && m.id && m.title && m.enabled !== false).slice(0, 10)
         : [],
-      handoffKeywords: Array.isArray(data.handoffKeywords) && data.handoffKeywords.length ? data.handoffKeywords : [],
+      handoffKeywords: [...new Set([...(Array.isArray(data.handoffKeywords) ? data.handoffKeywords : []), ...BUILTIN_HANDOFF])],
+      knowledge: await loadKnowledge(),
       businessHours: data.businessHours || '٩ صباحاً - ١٠ مساءً',
       ...parseBotItems(data),
     };
@@ -318,6 +319,92 @@ async function notifyAdminsHandoff({ waId, name, lastText, userUid }) {
   }
 }
 
+
+const BUILTIN_HANDOFF = ['خدمة العملاء', 'خدمه العملاء', 'خدمة عملاء', 'موظف'];
+const COMPLAINT_WORDS = ['شكوى', 'شكوي', 'اشتكي', 'أشتكي', 'اشتكى', 'بلاغ', 'ابلغ', 'أبلغ', 'عاوز اشتكي', 'تظلم'];
+const COMPLAINT_WAIT_MS = 30 * 60 * 1000;
+
+const normWords = (t) => String(t || '').toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[^\u0621-\u064Aa-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['ازاي', 'عاوز', 'عايز', 'انا', 'هو', 'هي', 'مين', 'ايه', 'علي', 'عن', 'من', 'في', 'ده', 'دي', 'لو', 'كده', 'ممكن', 'اللي'].includes(w));
+
+let knowCache = { at: 0, v: [] };
+/** قاعدة معرفة البوت: whatsappKnowledge (سؤال/جواب يديرها الأدمن) */
+async function loadKnowledge() {
+  if (Date.now() - knowCache.at < 60000) return knowCache.v;
+  let v = [];
+  try {
+    const snap = await db().collection('whatsappKnowledge').where('enabled', '==', true).limit(200).get();
+    v = snap.docs.map((d) => ({ id: d.id, question: String(d.data().question || '').trim(), answer: String(d.data().answer || '').trim(), keywords: cleanKeywords(d.data().keywords) })).filter((k) => k.question && k.answer);
+  } catch (e) { console.warn('knowledge load failed', e?.message); }
+  knowCache = { at: Date.now(), v };
+  return v;
+}
+
+function matchKnowledge(text, list) {
+  const q = new Set(normWords(text));
+  if (!q.size) return null;
+  let best = null; let bestScore = 0;
+  for (const k of list || []) {
+    const t = String(text || '').toLowerCase();
+    let score = 0;
+    for (const kw of k.keywords || []) if (kw && t.includes(kw)) score += 2;
+    const kw = new Set(normWords(k.question + ' ' + (k.keywords || []).join(' ')));
+    let common = 0; q.forEach((w) => { if (kw.has(w)) common += 1; });
+    score += common;
+    const need = Math.min(2, q.size);
+    if (common >= need && score > bestScore) { bestScore = score; best = k; }
+    else if (score >= 2 && (k.keywords || []).some((x) => x && t.includes(x)) && score > bestScore) { bestScore = score; best = k; }
+  }
+  return best;
+}
+
+/** 5-7 أسئلة مشابهة من داخل المنصة (قاعدة المعرفة + عناصر البوت) */
+function suggestionsFor(text, settings, excludeId) {
+  const pool = [];
+  for (const k of settings.knowledge || []) pool.push({ id: 'k:' + k.id, label: k.question, words: new Set(normWords(k.question + ' ' + k.keywords.join(' '))) });
+  for (const i of settings.botItems || []) if (i.title) pool.push({ id: 'i:' + i.id, label: i.title, words: new Set(normWords(i.title + ' ' + (i.keywords || []).join(' '))) });
+  const q = new Set(normWords(text));
+  const scored = pool.filter((p) => p.id !== excludeId && p.label).map((p) => { let c = 0; q.forEach((w) => { if (p.words.has(w)) c += 1; }); return { p, c }; });
+  scored.sort((a, b) => b.c - a.c);
+  const out = scored.slice(0, 7).map((x) => x.p.label);
+  const uniq = [...new Set(out)];
+  if (uniq.length < 3) return '';
+  return 'ممكن كمان تسأل عن:\n' + uniq.slice(0, Math.max(5, Math.min(7, uniq.length))).map((x) => '• ' + x).join('\n');
+}
+
+async function sendPlain(io, waId, body, intent, extra = {}) {
+  await io.text(waId, body);
+  await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: body, lastMessageAt: now(), lastIntent: intent, unread: 0, ...extra });
+  await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, { direction: 'out', type: 'text', text: body, by: 'bot', status: 'sent', intent });
+}
+
+const complaintType = (t) => {
+  const x = normWords(t).join(' ');
+  if (/جروب|مجموع|جروبات/.test(x)) return 'groups';
+  if (/كورس|دور|اشتراك/.test(x)) return 'courses';
+  if (/محاضر|مفهم|جلسه|استفهام|تسجيل|مدرس/.test(x)) return 'lectures';
+  if (/دفع|فلوس|رصيد|محفظ|استرداد|خصم/.test(x)) return 'payments';
+  if (/تطبيق|موقع|مشكله|عطل/.test(x)) return 'technical';
+  return 'general';
+};
+
+/** شكوى واتساب: تتسجل في whatsappComplaints برقم مرجعي وبتتربط بالحساب لو الرقم موثّق */
+async function saveComplaint({ waId, name, text }) {
+  let accs = [];
+  try { accs = await smartMod.verifiedAccountsFor(waId); } catch (_) {}
+  const linked = accs.length === 1 ? accs[0] : null;
+  const ref = 'C' + String(Date.now()).slice(-7) + crypto.randomBytes(1).toString('hex').toUpperCase();
+  await db().collection('whatsappComplaints').doc(ref).set({
+    ref, phone: waId, contactName: name || '', text: String(text || '').slice(0, 2000), type: complaintType(text),
+    userUid: linked ? linked.uid : null, userName: linked ? linked.name : '', verified: Boolean(linked), multipleAccounts: accs.length > 1,
+    status: 'new', createdAt: now(), createdAtMs: Date.now(),
+  });
+  try {
+    await db().collection('adminLogs').add({ action: 'whatsapp_complaint', targetUserId: linked ? linked.uid : null, targetUserName: name || waId, details: `شكوى جديدة على واتساب (${ref}): ${String(text || '').slice(0, 120)}`, timestamp: now() });
+  } catch (_) {}
+  return ref;
+}
+
 /** صفوف القائمة: اللي ظبطه الأدمن، أو الافتراضي */
 function menuRowsOf(settings) {
   if (settings && Array.isArray(settings.botItems)) {
@@ -325,7 +412,7 @@ function menuRowsOf(settings) {
       .filter((m) => m.showInMenu && m.title)
       .map((m) => ({ id: m.id, title: m.title.slice(0, 24), description: m.description.slice(0, 72) }));
     const h = settings.handoff || {};
-    if (h.enabled !== false && h.showInMenu !== false) rows.push({ id: 'human', title: String(h.title || 'التحدث مع موظف').slice(0, 24), description: String(h.description || '').slice(0, 72) });
+    if (h.enabled !== false && h.showInMenu !== false) rows.push({ id: 'human', title: String(!h.title || h.title === 'التحدث مع موظف' ? 'خدمة العملاء' : h.title).slice(0, 24), description: String(h.description || '').slice(0, 72) });
     return rows.slice(0, 10);
   }
   const items = settings && Array.isArray(settings.menuItems) ? settings.menuItems : [];
@@ -348,7 +435,7 @@ function menuPayload(texts, name, rows) {
   return {
     header: 'فهمت — المساعد الآلي',
     body: `${hello}\n${texts.welcome.replace(/^أهلاً بيك في فهمت 👋\n?/, '')}`.slice(0, 1024),
-    footer: 'اكتب «موظف» في أي وقت للتحويل للدعم',
+    footer: 'اكتب «خدمة العملاء» في أي وقت للتحويل للدعم',
     button: 'اختار',
     rows: rows && rows.length ? rows : MENU_ROWS,
   };
@@ -484,7 +571,14 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO, 
     const hit = matchItem(text, settings.botItems);
     if (hit) {
       await sendSteps(io, waId, hit.steps, { intent: 'faq', faqId: hit.item.id });
+      try { const sg = suggestionsFor(text, settings, 'i:' + hit.item.id); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); }
       return { intent: 'faq', faqId: hit.item.id, handoff: false };
+    }
+    const kn = matchKnowledge(text, settings.knowledge);
+    if (kn) {
+      await sendPlain(io, waId, kn.answer.slice(0, 1500), 'knowledge');
+      try { const sg = suggestionsFor(text, settings, 'k:' + kn.id); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); }
+      return { intent: 'knowledge', handoff: false };
     }
     let fbText = texts.fallback; let fbIntent = 'fallback';
     try {
@@ -497,6 +591,7 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO, 
     await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
       direction: 'out', type: 'text', text: fbText, by: 'bot', status: 'sent', intent: fbIntent,
     });
+    try { const sg = suggestionsFor(text, settings, ''); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); }
     return { intent: fbIntent, handoff: false };
   }
 
@@ -655,6 +750,35 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
     await io.text(waId, settings.texts.nonText);
     await upsertConversation(waId, { lastOutboundAt: now(), lastMessage: settings.texts.nonText, lastMessageAt: now() });
     return { stored: true, intent: 'nonText' };
+  }
+
+  // شكاوى واتساب: كلمة شكوى -> نطلب التفاصيل -> الرسالة اللي بعدها تتسجل
+  if (inbound.kind === 'text') {
+    const tl = String(inbound.text || '').toLowerCase();
+    const waitMs = Number(conversation?.awaitComplaintAt || 0);
+    const awaitingC = waitMs && Date.now() - waitMs < COMPLAINT_WAIT_MS;
+    const cancel = /^(الغاء|إلغاء|الغي|إلغي|cancel)$/i.test(tl.trim());
+    const wantsC = COMPLAINT_WORDS.some((w) => tl.includes(w));
+    try {
+      if (awaitingC && cancel) {
+        await sendPlain(io, waId, 'تمام، لغيت الشكوى. لو احتجت أي حاجة اكتب سؤالك أو «خدمة العملاء».', 'complaint_cancel', { awaitComplaintAt: 0 });
+        return { stored: true, intent: 'complaint_cancel' };
+      }
+      if (awaitingC && !wantsC || awaitingC && tl.trim().length > 25) {
+        const ref = await saveComplaint({ waId, name: platformUser?.name || contactName || '', text: inbound.text });
+        await sendPlain(io, waId, `استلمنا شكوتك ✅\nرقم الشكوى: ${ref}\nفريق الإدارة هيراجعها ويتخذ اللازم، واحتفظ بالرقم للمتابعة.`, 'complaint_saved', { awaitComplaintAt: 0 });
+        return { stored: true, intent: 'complaint_saved' };
+      }
+      if (wantsC && !awaitingC) {
+        if (tl.trim().length > 40) {
+          const ref = await saveComplaint({ waId, name: platformUser?.name || contactName || '', text: inbound.text });
+          await sendPlain(io, waId, `استلمنا شكوتك ✅\nرقم الشكوى: ${ref}\nفريق الإدارة هيراجعها ويتخذ اللازم، واحتفظ بالرقم للمتابعة.`, 'complaint_saved', { awaitComplaintAt: 0 });
+          return { stored: true, intent: 'complaint_saved' };
+        }
+        await sendPlain(io, waId, 'آسفين لأي إزعاج 🙏 اكتب شكوتك في رسالة واحدة بالتفاصيل (اسم المُفَهِّم أو الكورس أو الجروب، وإيه اللي حصل وإمتى). ولو غيرت رأيك اكتب «إلغاء».', 'complaint_ask', { awaitComplaintAt: Date.now() });
+        return { stored: true, intent: 'complaint_ask' };
+      }
+    } catch (e) { console.warn('complaint flow failed', e?.message); }
   }
 
   // "رصيد حسابي": رد ثابت من السيرفر بعد مطابقة الرقم المتحقق (انظر whatsapp-smart.js)، بدون ذكاء اصطناعي
