@@ -15,7 +15,7 @@ export default function DownloadPage() {
         <div className="bg-primary w-20 h-20 rounded-[2rem] flex items-center justify-center mx-auto shadow-2xl text-white mb-6">
           <Smartphone size={40} />
         </div>
-        <h1 className="text-4xl md:text-6xl font-black font-headline tracking-tight">تطبيق "فهمني" على جوالك</h1>
+        <h1 className="text-4xl md:text-6xl font-black font-headline tracking-tight">تطبيق "فهمت" على جوالك</h1>
         <p className="text-muted-foreground text-xl max-w-2xl mx-auto leading-relaxed">
           تعلم في أي وقت ومن أي مكان. احصل على إشعارات فورية وتابع محاضراتك المباشرة بسهولة عبر تطبيقنا الرسمي.
         </p>
