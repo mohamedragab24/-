@@ -1,5 +1,6 @@
 
 "use client";
+import { usePublicProfiles } from "@/lib/public-profiles";
 
 import { useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from "@/firebase";
 import { collection, query, where, doc, setDoc } from "firebase/firestore";
@@ -31,12 +32,7 @@ export default function TeachersPage() {
   }, [firestore]);
   const { data: settings } = useDoc(settingsRef);
 
-  const teachersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "users"), where("role", "==", "mufhem"));
-  }, [firestore]);
-
-  const { data: teachers, isLoading } = useCollection(teachersQuery);
+  const { data: teachers, isLoading } = usePublicProfiles({ role: "mufhem" });
 
   const portfolioQuery = useMemoFirebase(() => {
     if (!firestore || !selectedTeacher?.id) return null;
