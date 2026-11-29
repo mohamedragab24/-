@@ -1,4 +1,5 @@
 "use client";
+import { usePublicProfiles } from "@/lib/public-profiles";
 
 import { useState, useMemo } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
@@ -62,12 +63,7 @@ export default function GlobalPortfolioPage() {
 
   const { data: rawPortfolioItems, isLoading: isPortfolioLoading } = useCollection(portfolioQuery);
 
-  const usersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "users"));
-  }, [firestore]);
-
-  const { data: allUsers } = useCollection(usersQuery);
+  const { data: allUsers } = usePublicProfiles({ ids: (rawPortfolioItems || []).map((i: any) => i.mufhemId) });
 
   const filteredItems = useMemo(() => {
     if (!rawPortfolioItems) return [];
