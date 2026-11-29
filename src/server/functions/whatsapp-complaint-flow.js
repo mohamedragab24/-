@@ -58,7 +58,7 @@ async function turn({ waId, name, text, flow, linked, start }) {
   const active = flow && flow.at && Date.now() - flow.at < TTL ? flow : null;
   if (!active) {
     if (!start) return null;
-    return { reply: 'آسفين لأي إزعاج 🙏 هنساعدك نسجل الشكوى صح.\n' + MENU, flow: { at: Date.now(), step: 'type', answers: {} } };
+    return { reply: 'آسفين 🙏 ' + MENU, flow: { at: Date.now(), step: 'type', answers: {} } };
   }
   if (/^(الغاء|إلغاء|الغي|إلغي|cancel)$/i.test(t)) return { reply: 'تمام، لغيت الشكوى.', flow: null };
   if (/خدمة العملاء|خدمه العملاء/.test(t)) return { handoff: true, flow: null };
@@ -77,8 +77,8 @@ async function turn({ waId, name, text, flow, linked, start }) {
     if (n >= 1 && f.sessions && f.sessions[n - 1]) session = f.sessions[n - 1];
     else if (n !== 0) return { reply: 'اكتب رقم الجلسة من القايمة، أو 0 لو مش في جلسة معينة.', flow: f };
     const ref = await save({ waId, name, linked, type: f.type, answers: f.answers, session });
-    const rec = session && session.hasRecording ? '\nالجلسة دي ليها تسجيل، وهيتضاف لشكوتك للمراجعة.' : '';
-    return { reply: `استلمنا شكوتك ✅\nرقم الشكوى: ${ref}${rec}\nفريق الإدارة هيراجعها، ولا يتم اتخاذ أي إجراء ضد حد قبل مراجعة بشرية. احتفظ بالرقم للمتابعة.`, flow: null };
+    const rec = session && session.hasRecording ? '\nوتسجيل الجلسة هيتضاف للمراجعة.' : '';
+    return { reply: `استلمنا شكوتك ✅ رقم الشكوى: ${ref}${rec}\nالإدارة هتراجعها.`, flow: null };
   }
   if (!t) return { reply: 'اكتب ردك في رسالة نصية من فضلك.', flow: f };
   f.answers = { ...f.answers, [f.step]: t.slice(0, 600) };
@@ -89,12 +89,12 @@ async function turn({ waId, name, text, flow, linked, start }) {
     const sessions = await recentSessions(linked.uid);
     if (sessions.length) {
       f.step = 'session'; f.sessions = sessions;
-      const lines = sessions.map((s, i) => `${i + 1}) ${s.title}${s.mufhemName ? ' مع ' + s.mufhemName : ''}${s.t ? '' : ''}${s.hasRecording ? ' 🎥 ليها تسجيل' : ''}`);
-      return { reply: 'دي آخر جلساتك. اختار رقم الجلسة المقصودة لو الشكوى عنها (وتسجيلها هيتضاف للمراجعة)، أو اكتب 0 لو مش في جلسة معينة:\n' + lines.join('\n'), flow: f };
+      const lines = sessions.map((s, i) => `${i + 1}) ${s.title}${s.mufhemName ? ' مع ' + s.mufhemName : ''}${s.t ? '' : ''}${s.hasRecording ? ' 🎥' : ''}`);
+      return { reply: 'اختار رقم الجلسة المقصودة، أو 0 لو مش في جلسة معينة:\n' + lines.join('\n'), flow: f };
     }
   }
   const ref = await save({ waId, name, linked, type: f.type, answers: f.answers, session: null });
-  return { reply: `استلمنا شكوتك ✅\nرقم الشكوى: ${ref}\nفريق الإدارة هيراجعها، ولا يتم اتخاذ أي إجراء ضد حد قبل مراجعة بشرية. احتفظ بالرقم للمتابعة.`, flow: null };
+  return { reply: `استلمنا شكوتك ✅ رقم الشكوى: ${ref}\nالإدارة هتراجعها.`, flow: null };
 }
 
 module.exports = { turn };
