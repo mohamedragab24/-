@@ -272,7 +272,7 @@ export default function GroupDetailPage() {
           {canSeeMembers && (
             <TabsContent value="add-student" className="space-y-5 mt-4">
               <Card className="rounded-3xl border-2"><CardContent className="p-5 space-y-3 text-right">
-                <Label className="font-black">إضافة طالب بالرقم التعريفي على منصة فهمني</Label>
+                <Label className="font-black">إضافة طالب بالرقم التعريفي على منصة فهمت</Label>
                 <div className="flex gap-2">
                   <Button onClick={sendInvite} disabled={busy === "invite" || inviteId.trim().length !== 8} className="rounded-xl font-black gap-2">{busy === "invite" ? <Loader2 className="animate-spin" /> : <Send size={16} />} إرسال دعوة</Button>
                   <Input dir="ltr" value={inviteId} onChange={(e) => setInviteId(e.target.value.toLowerCase().replace(/[^0-9a-z]/g, "").slice(0, 8))} placeholder="مثال: k3f9a2xz" className="h-12 rounded-xl border-2 font-mono tracking-widest" />
