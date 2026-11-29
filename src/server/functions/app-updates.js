@@ -117,10 +117,97 @@ exports.getAppUpdateDownloadUrl = onCall({ secrets: R2_SECRETS }, async (request
   const apks = data.apks || {};
   const wanted = (Array.isArray(request.data?.abis) ? request.data.abis : []).map(String);
   // أول معمارية يدعمها الجهاز وعندنا لها ملف، ثم الشامل، ثم الملف القديم
-  const hit = wanted.find((a) => apks[a]?.key) || (apks.universal?.key ? 'universal' : '');
+  const hit = wanted.find((a) => apks[a]?.key || apks[a]?.url) || ((apks.universal?.key || apks.universal?.url) ? 'universal' : '');
+  if (hit && !apks[hit].key && /^https:\/\/github\.com\/minostore\/mp42\/releases\/download\//.test(String(apks[hit].url || ''))) {
+    return { url: String(apks[hit].url), expiresAtMs: Date.now() + 3600 * 1000, abi: hit, size: Number(apks[hit].size || 0) };
+  }
   const key = hit ? String(apks[hit].key) : String(data.apkKey || '');
   if (!validKey(key)) throw new HttpsError('failed-precondition', 'ملف التحديث غير متاح لهذا الجهاز');
   const size = hit ? Number(apks[hit].size || 0) : Number(data.apkSize || 0);
   const signed = presignedUrl({ method: 'GET', key, expiresSeconds: 3600 });
   return { url: signed.url, expiresAtMs: signed.expiresAtMs, abi: hit || 'universal', size };
+});
+
+
+// ------------------------------------------------------------------ اكتشاف إصدار جديد من GitHub (مسودة بانتظار موافقة الأدمن)
+const GH_REPO = 'minostore/mp42';
+const MASTER_UID = 'ee87e6bwIbaSb5JoVLl4dcrHAjn2';
+const ASSET_RE = /^app-(arm64-v8a|armeabi-v7a|x86_64|universal)?-?release\.apk$/;
+
+/** يقرأ آخر Release؛ لو في build أحدث من كل المسجّل يعمل مسودة appUpdates (active:false, status:pending) ويبلّغ المالك. لا ينشر شيئًا. */
+async function checkGithubRelease() {
+  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'fahemt-release-check' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const res = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, { headers });
+  if (!res.ok) return { ok: false, error: `github ${res.status}` };
+  const rel = await res.json();
+  const m = /^build-(\d+)$/.exec(String(rel.tag_name || ''));
+  if (!m) return { ok: true, created: false, reason: 'tag_not_build' };
+  const code = Number(m[1]);
+  const docId = `gh_${rel.tag_name}`;
+  if ((await db.collection('appUpdates').doc(docId).get()).exists) return { ok: true, created: false, reason: 'already_seen', code };
+  const top = await db.collection('appUpdates').orderBy('versionCode', 'desc').limit(1).get();
+  const topCode = top.empty ? 0 : Number(top.docs[0].data().versionCode || 0);
+  if (code <= topCode) return { ok: true, created: false, reason: 'not_newer', code, topCode };
+  const apks = {};
+  for (const a of rel.assets || []) {
+    const mm = ASSET_RE.exec(String(a.name || ''));
+    if (!mm) continue; // AAB وغيره: لا
+    const abi = mm[1] || 'universal';
+    apks[abi] = { url: String(a.browser_download_url || ''), name: String(a.name), size: Number(a.size || 0) };
+  }
+  if (!Object.keys(apks).length) return { ok: true, created: false, reason: 'no_apk_assets', code };
+  const vm = /(\d+(?:\.\d+){1,3})/.exec(String(rel.name || ''));
+  const versionName = vm ? vm[1] : String(rel.tag_name);
+  const primary = apks['arm64-v8a'] || apks.universal || Object.values(apks)[0];
+  await db.collection('appUpdates').doc(docId).set({
+    versionName, versionCode: code, title: `تحديث جديد ${versionName}`,
+    description: String(rel.body || '').trim().slice(0, 1500),
+    mandatory: false, active: false, status: 'pending', source: 'github', githubTag: rel.tag_name, githubUrl: String(rel.html_url || ''),
+    apks, apkName: primary.name, apkSize: primary.size, createdBy: 'auto-release-check', createdAt: FV.serverTimestamp(), detectedAtMs: Date.now(),
+  });
+  const msg = `إصدار جديد من التطبيق ${versionName} (build ${code}) جاهز للمراجعة في "تحديثات التطبيق". مش هيتنشر إلا بموافقتك.`;
+  try { await db.collection('adminLogs').add({ action: 'app_release_detected', details: msg, timestamp: FV.serverTimestamp() }); } catch (_) {}
+  try { await db.collection('users').doc(MASTER_UID).collection('notifications').add({ title: 'إصدار جديد بانتظار موافقتك', body: msg, type: 'app_release_pending', read: false, createdAt: FV.serverTimestamp() }); } catch (_) {}
+  return { ok: true, created: true, code, versionName, id: docId };
+}
+exports._checkGithubRelease = checkGithubRelease;
+
+exports.adminCheckAppRelease = onCall(async (request) => {
+  await requireAdmin(request);
+  const r = await checkGithubRelease();
+  if (!r.ok) throw new HttpsError('unavailable', 'تعذر الاتصال بـ GitHub: ' + r.error);
+  return r;
+});
+
+/** قرار الأدمن على مسودة إصدار: approve ينشر (active + إشعار Push اختياري)، reject يرفضها ولا تظهر تاني. */
+exports.adminDecideAppRelease = onCall(async (request) => {
+  const uid = await requireAdmin(request);
+  const id = String(request.data?.id || '').trim();
+  const decision = String(request.data?.decision || '');
+  if (!id.startsWith('gh_') || !['approve', 'reject'].includes(decision)) throw new HttpsError('invalid-argument', 'طلب غير صحيح');
+  const ref = db.collection('appUpdates').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'المسودة غير موجودة');
+  const d = snap.data() || {};
+  if (d.status !== 'pending') throw new HttpsError('failed-precondition', 'القرار اتاخد قبل كده');
+  if (decision === 'reject') {
+    await ref.set({ status: 'rejected', active: false, decidedBy: uid, decidedAt: FV.serverTimestamp() }, { merge: true });
+    await db.collection('adminLogs').add({ action: 'app_release_rejected', details: `رفض إصدار ${d.versionName} (build ${d.versionCode})`, adminId: uid, timestamp: FV.serverTimestamp() }).catch(() => {});
+    return { ok: true };
+  }
+  const mandatory = request.data?.mandatory === true;
+  const title = String(request.data?.title || d.title || '').trim().slice(0, 120);
+  const description = String(request.data?.description ?? d.description ?? '').trim().slice(0, 3000);
+  await ref.set({ status: 'approved', active: true, mandatory, title, description, decidedBy: uid, decidedAt: FV.serverTimestamp() }, { merge: true });
+  await db.collection('adminLogs').add({ action: 'app_release_approved', details: `اعتماد ونشر إصدار ${d.versionName} (build ${d.versionCode})${mandatory ? ' إجباري' : ''}`, adminId: uid, timestamp: FV.serverTimestamp() }).catch(() => {});
+  let push = null;
+  if (request.data?.notify !== false) {
+    const body = description.replace(/\s+/g, ' ').trim().slice(0, 180) || `الإصدار ${d.versionName} متاح الآن، افتح التطبيق للتحديث.`;
+    try {
+      push = await pushToAll({ title, body, imageUrl: '', data: { type: 'app_update', updateId: id, mandatory, versionCode: d.versionCode } });
+      await ref.update({ pushSent: push.sent, pushFailed: push.failed, pushDevices: push.devices, pushAt: FV.serverTimestamp() });
+    } catch (e) { push = { error: String(e?.message || e).slice(0, 200) }; }
+  }
+  return { ok: true, push };
 });
