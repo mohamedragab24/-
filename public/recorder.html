@@ -120,6 +120,7 @@
       var cols = n <= 1 ? 1 : (n <= 4 ? 2 : 3);
       elGrid.style.gridTemplateColumns = 'repeat(' + cols + ',1fr)';
       elGrid.style.gridTemplateRows = 'repeat(' + Math.ceil(n / cols) + ',1fr)';
+      Array.prototype.slice.call(elGrid.children).forEach(function (c) { if (!c.classList || !c.classList.contains('tile')) elGrid.removeChild(c); }); // نشيل رسالة «بانتظار المشاركين» أول ما يظهر مشارك
       list.forEach(function (u) { elGrid.appendChild(u.tile); });
       if (list.length === 0) { elGrid.innerHTML = '<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:center;font-size:26px;color:#6b7280">بانتظار المشاركين…</div>'; }
     } else {
@@ -232,7 +233,7 @@
   // ===== Agora =====
   async function start() {
     try {
-      diag('build=recorder-v2 ua=' + navigator.userAgent.slice(-70) + ' sdk=' + (typeof AgoraRTC !== 'undefined' ? (AgoraRTC.VERSION || 'ok') : 'MISSING') + ' ch=' + CHANNEL + ' uid=' + UID + ' tokenLen=' + String(TOKEN || '').length);
+      diag('build=recorder-v3 ua=' + navigator.userAgent.slice(-70) + ' sdk=' + (typeof AgoraRTC !== 'undefined' ? (AgoraRTC.VERSION || 'ok') : 'MISSING') + ' ch=' + CHANNEL + ' uid=' + UID + ' tokenLen=' + String(TOKEN || '').length);
       if (typeof AgoraRTC === 'undefined') { S.error = 'sdk missing'; document.getElementById('status').textContent = 'تعذر تحميل Agora SDK'; diag('FATAL: Agora SDK لم يُحمَّل (download.agora.io محجوب؟)'); return; }
       try { AgoraRTC.onAudioAutoplayFailed = function () { diag('audio-autoplay-failed'); }; } catch (_) {}
       var client = AgoraRTC.createClient({ mode: 'live', codec: 'h264' });
