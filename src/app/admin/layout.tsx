@@ -1,173 +1,149 @@
-
 "use client";
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  LayoutDashboard, Users, UserCheck, ShieldAlert, BadgeCent, 
-  Settings2, HelpCircle, Briefcase, Activity, Zap, 
-  FileCheck, ShieldCheck, MessageSquare, Image as ImageIcon, 
-  Layers, Filter, Palette, Share2, ClipboardList, Video, 
-  History, Download, Ticket, CloudUpload, Bot, Bug, Lock, 
-  Fingerprint, Scale, Archive, GraduationCap, Bell, BookOpen, WalletCards, Smartphone,
-  MessageCircle
+import {
+  LayoutDashboard, FileCheck, Video, ClipboardList, Users, BadgeCent, Palette,
+  MessageCircle, Activity, Settings2, ChevronDown, ShieldAlert, Loader2
 } from "lucide-react";
+import { doc } from "firebase/firestore";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
+// كتالوج الأقسام مشترك مع السيرفر (src/server/admin-sections.js)
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const catalog = require("@/server/admin-sections.js");
+
+const GROUP_ICONS: Record<string, any> = {
+  home: LayoutDashboard, approvals: FileCheck, complaints: Video, orders: ClipboardList,
+  users: Users, finance: BadgeCent, content: Palette, support: MessageCircle, system: Activity,
+};
+
+const MASTER_EMAILS = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"];
 
 /**
- * تخطيط لوحة التحكم الإدارية - يوفر قائمة جانبية مخصصة للوصول السريع لـ 30+ صفحة.
+ * تخطيط لوحة التحكم: قائمة مجمّعة منطقيًا (قابلة للطي) + فلترة حسب صلاحيات الأدمن المحدود.
+ * ملاحظة: الحجب هنا للعرض فقط؛ الحماية الفعلية على السيرفر (api/fn) وقواعد Firestore.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePathname() || "/admin";
+  const { user, isUserLoading } = useUser();
+  const firestore = useFirestore();
+  const meRef = useMemoFirebase(() => (firestore && user?.uid) ? doc(firestore, "users", user.uid) : null, [firestore, user?.uid]);
+  const { data: me, isLoading: meLoading } = useDoc(meRef) as any;
 
-  const navGroups = [
-    {
-      title: "عام والنظام",
-      items: [
-        { label: "الإحصائيات", href: "/admin", icon: LayoutDashboard },
-        { label: "فحص النظام والأخطاء", href: "/admin/system-check", icon: Activity },
-        { label: "إشعارات الأدمن", href: "/admin/logs", icon: Bell },
-        { label: "المزامنة vNext", href: "/admin/deployment", icon: CloudUpload },
-        { label: "الذكاء الاصطناعي", href: "/admin/ai", icon: Bot },
-      ]
-    },
-    {
-      title: "إدارة المستخدمين",
-      items: [
-        { label: "المفهمين", href: "/admin/mufahems", icon: ShieldCheck },
-        { label: "المستفهمين", href: "/admin/mustafhems", icon: Users },
-        { label: "الحسابات وكلمات المرور", href: "/admin/accounts", icon: Lock },
-        { label: "الرتب والصلاحيات", href: "/admin/roles", icon: ShieldAlert },
-        { label: "توثيق الهوية", href: "/admin/verification", icon: Fingerprint },
-        { label: "الحظر التلقائي", href: "/admin/auto-bans", icon: ShieldAlert },
-        { label: "حظر مستخدم", href: "/admin/user-bans", icon: Lock },
-        { label: "مركز الطعون", href: "/admin/appeals", icon: Scale },
-      ]
-    },
-    {
-      title: "الرقابة والاعتمادات",
-      items: [
-        { label: "مركز الاعتماد الموحد", href: "/admin/approvals", icon: FileCheck },
-        { label: "إدارة الكورسات", href: "/admin/course-management", icon: BookOpen },
-        { label: "الاستفهامات المعلقة", href: "/admin/pending-requests", icon: HelpCircle },
-        { label: "كافة الاستفهامات", href: "/admin/all-requests", icon: ClipboardList },
-        { label: "الطلبات المكتملة", href: "/admin/completed-orders", icon: CheckCircle2 },
-        { label: "مراجعة المحاضرات", href: "/admin/sessions", icon: Video },
-        { label: "تسجيلات الجلسات (شكاوى)", href: "/admin/session-recordings", icon: Video },
-        { label: "تسجيلات المحاضرات والميتنجات", href: "/admin/lecture-recordings", icon: Video },
-        { label: "طلبات تغيير الجهاز", href: "/admin/device-requests", icon: Video },
-        { label: "طلبات الاسترداد", href: "/admin/refunds", icon: Video },
-        { label: "المجموعات والفواتير", href: "/admin/groups", icon: Users },
-        { label: "المحادثات المباشرة", href: "/admin/direct-chats", icon: MessageSquare },
-        { label: "مراجعة معرض الأعمال", href: "/admin/portfolio-approvals", icon: ImageIcon },
-        { label: "إدارة المعرض", href: "/admin/portfolio-management", icon: Layers },
-      ]
-    },
-    {
-      title: "التطبيق والإشعارات",
-      items: [
-        { label: "الإشعارات والحملات", href: "/admin/notifications", icon: Bell },
-        { label: "تحديثات التطبيق", href: "/admin/app-updates", icon: Smartphone },
-      ]
-    },
-    {
-      title: "المالية والترويج",
-      items: [
-        { label: "إدارة المالية", href: "/admin/finance", icon: BadgeCent },
-        { label: "إدارة المحافظ", href: "/admin/payment-methods", icon: WalletCards },
-        { label: "مراجعة عمليات الدفع", href: "/admin/payment-review", icon: FileCheck },
-        { label: "الكوبونات", href: "/admin/coupons", icon: Ticket },
-      ]
-    },
-    {
-      title: "محرر الموقع",
-      items: [
-        { label: "المحرر الفائق و SEO", href: "/admin/manual-editor", icon: Zap },
-        { label: "الأصول البصرية", href: "/admin/assets", icon: Palette },
-        { label: "الأقسام والتخصصات", href: "/admin/categories", icon: Filter },
-        { label: "أقسام المفهمين", href: "/admin/teacher-categories", icon: GraduationCap },
-        { label: "التخصيص الأساسي", href: "/admin/customize", icon: Settings2 },
-        { label: "روابط التواصل", href: "/admin/social-management", icon: Share2 },
-      ]
-    },
-    {
-      title: "الدعم والتوظيف",
-      items: [
-        { label: "تذاكر الدعم", href: "/admin/support", icon: HelpCircle },
-        { label: "بوت واتساب", href: "/admin/whatsapp", icon: MessageCircle },
-        { label: "الشات العائم", href: "/admin/floating-chats", icon: MessageSquare },
-        { label: "اختبار المراسلات", href: "/admin/comm-test", icon: Bug },
-        { label: "إدارة التوظيف", href: "/admin/jobs", icon: Briefcase },
-      ]
-    }
-  ];
+  const isMaster = !!user?.email && MASTER_EMAILS.includes(user.email.toLowerCase());
+  const isStaff = !isMaster && (me as any)?.isStaff === true;
+  const sections: string[] = isStaff ? ((me as any)?.staffSections || []) : [];
+
+  const canSee = (section: string) => {
+    if (section === "owner") return isMaster;
+    if (section === "admin") return !isStaff;
+    return !isStaff || sections.includes(section);
+  };
+
+  const groups = useMemo(() =>
+    (catalog.NAV as any[])
+      .map((g) => ({ ...g, items: g.items.filter((it: any) => canSee(it.section)) }))
+      .filter((g) => g.items.length > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isStaff, isMaster, JSON.stringify(sections)]);
+
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const g = (catalog.NAV as any[]).find((x) => x.items.some((it: any) => it.href === pathname || (it.href !== "/admin" && pathname.startsWith(it.href + "/"))));
+    if (g) setOpen((o) => ({ ...o, [g.id]: true }));
+  }, [pathname]);
+
+  // حارس المسار
+  const needed: string | null = catalog.sectionForPath(pathname);
+  const loading = isUserLoading || (!!user && meLoading);
+  let denied = false;
+  if (!loading && isStaff) {
+    if (pathname !== "/admin") denied = needed === null ? true : !canSee(needed);
+  }
+  if (!loading && !isStaff && needed === "owner" && !isMaster) denied = true;
 
   return (
     <div className="flex h-[calc(100vh-64px)] bg-zinc-50 overflow-hidden" dir="rtl">
-      {/* Admin Side Navigation */}
       <aside className="w-72 bg-white border-l shadow-xl shrink-0 z-20 flex flex-col">
-        <div className="p-6 border-b bg-zinc-900 text-white">
+        <div className="p-5 border-b bg-zinc-900 text-white">
           <h2 className="text-xl font-black flex items-center gap-2">
             <Settings2 className="text-primary" /> لوحة المسؤول
           </h2>
-          <p className="text-[10px] text-zinc-400 font-bold mt-1 uppercase tracking-widest">Full Access Control</p>
+          <p className="text-[11px] text-zinc-400 font-bold mt-1">
+            {isStaff ? `${(me as any)?.jobTitle || "أدمن"} · صلاحيات محدودة` : "صلاحيات كاملة"}
+          </p>
         </div>
         <ScrollArea className="flex-1">
-          <div className="p-4 space-y-8">
-            {navGroups.map((group, idx) => (
-              <div key={idx} className="space-y-2">
-                <h3 className="text-[10px] font-black text-zinc-400 uppercase tracking-widest px-4">{group.title}</h3>
-                <div className="space-y-1">
-                  {group.items.map((item) => (
-                    <Link 
-                      key={item.href} 
-                      href={item.href}
-                      className={cn(
-                        "flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all font-bold text-sm",
-                        pathname === item.href 
-                          ? "bg-primary text-white shadow-lg shadow-primary/20 scale-105" 
-                          : "text-zinc-600 hover:bg-zinc-100"
-                      )}
+          <div className="p-3 space-y-1">
+            {loading && <div className="p-6 flex justify-center"><Loader2 className="animate-spin text-zinc-400" /></div>}
+            {!loading && groups.map((group: any) => {
+              const Icon = GROUP_ICONS[group.id] || Settings2;
+              const single = group.items.length === 1;
+              const isOpen = single || !!open[group.id];
+              const activeInGroup = group.items.some((it: any) => it.href === pathname);
+              return (
+                <div key={group.id}>
+                  {!single && (
+                    <button
+                      type="button"
+                      onClick={() => setOpen((o) => ({ ...o, [group.id]: !o[group.id] }))}
+                      className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-black text-sm transition-all hover:bg-zinc-100",
+                        activeInGroup ? "text-primary" : "text-zinc-800")}
                     >
-                      <item.icon size={18} className={pathname === item.href ? "text-white" : "text-primary"} />
-                      <span>{item.label}</span>
-                    </Link>
-                  ))}
+                      <Icon size={18} className="text-primary" />
+                      <span className="flex-1 text-right">{group.title}</span>
+                      <span className="text-[10px] text-zinc-400 font-bold">{group.items.length}</span>
+                      <ChevronDown size={14} className={cn("transition-transform text-zinc-400", isOpen && "rotate-180")} />
+                    </button>
+                  )}
+                  {isOpen && (
+                    <div className={cn("space-y-0.5", !single && "mr-5 pr-3 border-r border-zinc-200 mb-2")}>
+                      {group.items.map((item: any) => {
+                        const active = pathname === item.href;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            className={cn(
+                              "flex items-center gap-2 px-3 py-2 rounded-lg transition-all font-bold text-[13px]",
+                              active ? "bg-primary text-white shadow-md" : "text-zinc-600 hover:bg-zinc-100"
+                            )}
+                          >
+                            {single && <Icon size={18} className={active ? "text-white" : "text-primary"} />}
+                            <span>{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </ScrollArea>
       </aside>
 
-      {/* Main Content Area */}
       <main className="flex-1 overflow-y-auto bg-zinc-100/50">
         <div className="max-w-7xl mx-auto pb-24">
-          {children}
+          {loading ? (
+            <div className="p-20 flex justify-center"><Loader2 className="animate-spin text-zinc-400" /></div>
+          ) : denied ? (
+            <div className="p-16 text-center space-y-3" dir="rtl">
+              <ShieldAlert className="mx-auto text-red-500" size={48} />
+              <h1 className="text-2xl font-black">ليس لديك صلاحية لهذه الصفحة</h1>
+              <p className="text-zinc-500 font-bold">حسابك يملك أقسامًا محددة فقط. اختر من القائمة، أو اطلب من المالك إضافة هذا القسم.</p>
+            </div>
+          ) : isStaff && pathname === "/admin" && !sections.includes("overview") ? (
+            <div className="p-16 text-center space-y-2" dir="rtl">
+              <h1 className="text-2xl font-black">أهلًا {(me as any)?.firstName || ""} 👋</h1>
+              <p className="text-zinc-500 font-bold">اختر القسم المسموح لك من القائمة الجانبية.</p>
+            </div>
+          ) : children}
         </div>
       </main>
     </div>
-  );
-}
-
-function CheckCircle2(props: any) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
   );
 }
