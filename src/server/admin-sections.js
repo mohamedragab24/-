@@ -54,7 +54,7 @@ const SECTIONS = {
 };
 
 /** دوال مسموحة لأي حساب موظف مسجل دخوله (لا تمنح بيانات إدارية). */
-const STAFF_COMMON = ['getMyIp', 'logAnalyticsEvent'];
+const STAFF_COMMON = ['getMyIp', 'logAnalyticsEvent', 'getMyPurchasedCourseIds'];
 
 /** القائمة الجانبية: عناصرها تُربط بقسم صلاحيات. 'owner' = المالك فقط، 'admin' = الأدمن الكامل (ليس موظفًا). */
 const NAV = [
