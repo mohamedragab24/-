@@ -77,6 +77,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ name: stri
     }
   }
 
+  // بوابة صلاحيات الموظفين (أدمن محدود): افتراضيًا ممنوع، ويُسمح فقط بدوال أقسامه
+  if (auth?.token?.staff === true) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { staffCanCall } = require("../../../../server/admin-sections.js");
+      const snap = await admin.firestore().collection("users").doc(auth.uid).get();
+      const u: any = snap.data() || {};
+      const active = u.isStaff === true && u.status !== "disabled";
+      if (!active || !staffCanCall(name, u.staffSections)) {
+        return fail("permission-denied", "ليس لديك صلاحية لهذا الإجراء", {
+          cause: "حساب الأدمن المحدود لا يملك القسم المرتبط بهذه الدالة.",
+          fix: "اطلب من المالك إضافة القسم المناسب لحسابك من صفحة فريق الإدارة.",
+          fn: name,
+        });
+      }
+    } catch (e: any) {
+      console.error("staff gate failed", e);
+      return fail("permission-denied", "تعذر التحقق من صلاحيات الحساب", { fn: name });
+    }
+  }
+
   let data: any = {};
   try {
     const body = await req.json();
