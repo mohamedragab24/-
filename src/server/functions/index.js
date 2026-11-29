@@ -1126,3 +1126,4 @@ Object.assign(exports, require('./whatsapp-otp'));
 
 // فريق الإدارة: أدمن بصلاحيات محدودة
 Object.assign(exports, require('./staff-admin'));
+Object.assign(exports, require('./whatsapp-complaints'));
