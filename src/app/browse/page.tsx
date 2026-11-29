@@ -1,5 +1,6 @@
 
 "use client";
+import { usePublicProfiles } from "@/lib/public-profiles";
 
 import { useState, useMemo } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -46,18 +47,13 @@ export default function BrowseRequestsPage() {
   }, [firestore]);
   const { data: allCategories } = useCollection(categoriesQuery);
 
-  const usersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "users"));
-  }, [firestore]);
-  const { data: allUsers } = useCollection(usersQuery);
-
   const requestsQuery = useMemoFirebase(() => {
     if (!firestore) return null;
     return query(collection(firestore, "istifhams"), where("status", "==", "active"), limit(100));
   }, [firestore]);
 
   const { data: rawRequests, isLoading } = useCollection(requestsQuery);
+  const { data: allUsers } = usePublicProfiles({ ids: (rawRequests || []).map((r: any) => r.mustafhemId) });
 
   const mainCategories = useMemo(() => allCategories?.filter(c => c.type === 'main' || !c.type) || [], [allCategories]);
   const subCategories = useMemo(() => {
