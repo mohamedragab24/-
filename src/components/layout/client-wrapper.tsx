@@ -136,11 +136,11 @@ function ThemeManager({ children }: { children: React.ReactNode }) {
             existingLinks.forEach(link => { (link as HTMLLinkElement).href = finalUrl; });
           });
         };
-        updateFavicon(settings.logoUrl);
+        updateFavicon('/icon-192.png');
       }
 
       if (settings.siteTitle) {
-        document.title = settings.siteTitle;
+        document.title = String(settings.siteTitle).replace('فهمني', 'فهمت');
       }
     }
   }, [settings]);
