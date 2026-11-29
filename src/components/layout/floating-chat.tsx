@@ -133,7 +133,7 @@ export function FloatingChat() {
         <Card className={`w-80 md:w-96 shadow-2xl rounded-[2rem] border-2 overflow-hidden transition-all ${isMinimized ? 'h-16' : 'h-[500px]'} ${chatStatus === 'closed' && isRatingMode ? 'border-yellow-400' : ''}`}>
           <CardHeader className="bg-primary text-white p-4 flex flex-row justify-between items-center space-y-0">
             <CardTitle className="text-lg font-black flex items-center gap-2">
-              <User size={20} /> دعم فهمني الفوري
+              <User size={20} /> دعم فهمت الفوري
             </CardTitle>
             <div className="flex gap-1">
               {!isRatingMode && (

@@ -83,7 +83,7 @@ export function PWAInstallBanner() {
             )}
           </div>
           <div className="text-right truncate">
-            <h4 className="font-black text-zinc-900 text-md leading-tight truncate">تثبيت تطبيق {settings?.siteTitle || "فهمني"}</h4>
+            <h4 className="font-black text-zinc-900 text-md leading-tight truncate">تثبيت تطبيق {String(settings?.siteTitle || "فهمت").replace("فهمني", "فهمت")}</h4>
             <div className="flex items-center gap-1.5 mt-1">
               <div className="flex">
                 {[1,2,3,4,5].map(s => <Star key={s} size={10} className="fill-yellow-400 text-yellow-400" />)}

@@ -79,7 +79,7 @@ export function Header() {
             
             <Link href="/" className="flex items-center group shrink-0">
               <div className="w-10 h-10 md:w-14 md:h-14 flex items-center justify-center overflow-hidden transition-transform group-hover:scale-105 bg-transparent">
-                <img src={miniLogo} className="w-full h-full object-contain" alt="Logo" />
+                <img src={miniLogo} className="w-full h-full object-contain" alt="فهمت" onError={(e) => { const el = e.currentTarget as HTMLImageElement; if (!el.dataset.fb) { el.dataset.fb = "1"; el.src = "/logo.png"; } }} />
               </div>
             </Link>
           </div>
