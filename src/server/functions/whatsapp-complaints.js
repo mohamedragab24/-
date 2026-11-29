@@ -132,3 +132,18 @@ exports.adminWarnFromComplaint = onCall(async (request) => {
   await logAdmin(request, 'whatsapp_complaint_warn', { uid: lecturerUid, name }, `تحذير رقم ${count} للمُفهّم بسبب شكوى ${ref}: ${reason.slice(0, 120)}`);
   return { ok: true, warningCount: count };
 });
+
+// ------------------------------------------------------------------ ضبط رابط الموقع في ملف واتساب بيزنس (الموقع فقط) وتطبيقه
+const SITE_URL = 'https://www.fahemt.online';
+exports.adminSetWhatsappWebsite = onCall(async (request) => {
+  await requireAdmin(request);
+  const ref = db.collection('settings').doc('whatsappProfile');
+  const cur = (await ref.get()).data() || {};
+  const auto = cur.autoApply !== false;
+  const patch = { website: SITE_URL };
+  // لو التطبيق التلقائي شغال، تغيير الرابط لوحده يكفي والجسر بيطبقه. لو مقفول بنطلب تطبيق صريح.
+  if (!auto) patch.applyAllAt = Date.now();
+  await ref.set(patch, { merge: true });
+  await logAdmin(request, 'whatsapp_profile_website', null, `ضبط رابط ملف واتساب بيزنس على ${SITE_URL}${auto ? ' (تطبيق تلقائي)' : ' (تطبيق صريح)'}`);
+  return { ok: true, website: SITE_URL, auto };
+});
