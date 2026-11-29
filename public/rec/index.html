@@ -157,7 +157,11 @@
     document.getElementById('pdf').style.visibility = S.board ? 'hidden' : 'visible';
     document.getElementById('img').style.visibility = S.board ? 'hidden' : 'visible';
     document.getElementById('main-video').style.display = showDoc ? 'none' : 'block';
-    document.getElementById('empty').style.display = (!showDoc && !Object.keys(users).length) ? 'flex' : 'none';
+    var hasVid = (typeof mainUid !== 'undefined' && mainUid !== null);
+    var nUsers = (typeof users !== 'undefined') ? Object.keys(users).length : 0;
+    var em = document.getElementById('empty');
+    em.style.display = (!showDoc && !hasVid) ? 'flex' : 'none';
+    em.textContent = nUsers ? 'لا توجد كاميرا أو مشاركة شاشة مفعّلة الآن (الصوت مسجّل)' : 'بانتظار بدء الجلسة…';
     drawInk();
   }
 
@@ -173,12 +177,13 @@
   function renderTiles() {
     var tiles = document.getElementById('tiles'), main = document.getElementById('main-video');
     var uids = Object.keys(users).filter(function (u) { return users[u].video; });
+    var allVid = uids.slice();
     // الفيديو الأكبر: من يشارك شاشته غالبًا هو صاحب أعلى دقة؛ نختار المدير ثم أول مشارك
     if (mainUid === null || !users[mainUid] || !users[mainUid].video) mainUid = uids.length ? uids[0] : null;
     main.innerHTML = '';
     if (mainUid !== null) { var d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0'; main.appendChild(d); users[mainUid].video.play(d, { fit: 'contain' }); }
     tiles.innerHTML = '';
-    uids.forEach(function (u) {
+    uids.filter(function (u) { return String(u) !== String(mainUid); }).forEach(function (u) {
       var t = document.createElement('div'); t.className = 'tile';
       var v = document.createElement('div'); v.style.cssText = 'position:absolute;inset:0'; t.appendChild(v);
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = S.names[u] || ('#' + String(u).slice(-4)); t.appendChild(nm);
@@ -193,7 +198,7 @@
   window.addEventListener('error', function (e) { diag('js-error: ' + (e && e.message)); });
   function h264Support() { try { var c = RTCRtpReceiver.getCapabilities('video').codecs.map(function (x) { return x.mimeType.replace('video/', ''); }); return c.filter(function (v, i) { return c.indexOf(v) === i; }).join(','); } catch (e) { return 'n/a ' + e; } }
   function joinRtc(cfg) {
-    diag('start ua=' + navigator.userAgent.slice(-60) + ' decoders=' + h264Support());
+    diag('build=rec-v2 (main stage no longer stolen by side tile)'); diag('start ua=' + navigator.userAgent.slice(-60) + ' decoders=' + h264Support());
     var client = AgoraRTC.createClient({ mode: 'live', codec: 'h264' });
     client.setClientRole('audience');
     client.on('user-published', function (user, type) {
