@@ -5,6 +5,10 @@
     {
       "path": "/api/cron/cleanup-recordings",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/check-app-release",
+      "schedule": "0 6 * * *"
     }
   ]
 }
