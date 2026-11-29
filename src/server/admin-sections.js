@@ -46,7 +46,7 @@ const SECTIONS = {
       'listCampaignRecipients', 'listWhatsappOptOut', 'previewCampaignAudience', 'removeFromWhatsappOptOut',
       'setBridgeRestriction', 'setBridgeSlot', 'setWhatsappCampaignStatus', 'createWhatsappCampaign',
       'deleteWhatsappCampaign', 'updateWhatsappCampaign', 'testWhatsappCampaign', 'sendWhatsappOtpTest',
-      'adminListWaKnowledge', 'adminSaveWaKnowledge', 'adminDeleteWaKnowledge',
+      'adminListWaKnowledge', 'adminSaveWaKnowledge', 'adminDeleteWaKnowledge', 'adminSetWhatsappWebsite',
     ],
   },
   jobs: { label: 'التوظيف', functions: [] },
