@@ -718,6 +718,10 @@ exports.setUserBan = onCall(async (request) => {
   if (!(request.auth.token?.admin === true || me.data()?.isAdmin === true || me.data()?.role === 'admin')) throw new HttpsError('permission-denied', 'ليس لديك صلاحية الأدمن');
   const targetUid = String(request.data?.uid || '').trim();
   const days = Math.max(1, Math.min(3650, Number(request.data?.days || 1)));
+  try {
+    const t = await admin.auth().getUser(targetUid);
+    if (targetUid === 'ee87e6bwIbaSb5JoVLl4dcrHAjn2' || ['mohamed76y@gmail.com','mohamjedminijd2006@gmail.com','mohamedmini2006@gamil.com'].includes(String(t.email || '').toLowerCase())) throw new HttpsError('permission-denied', 'حساب المالك محمي من الحظر');
+  } catch (e) { if (e instanceof HttpsError) throw e; }
   const reason = String(request.data?.reason || '').trim();
   if (!targetUid || !reason) throw new HttpsError('invalid-argument', 'السبب مطلوب');
   const until = new Date(Date.now() + days * 86400000);

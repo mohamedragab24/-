@@ -184,3 +184,94 @@ exports.deleteStaffAdmin = onCall(async (request) => {
   await log(request, 'delete_staff_admin', { uid, name: snap.data().fullName }, 'حذف حساب أدمن محدود');
   return { ok: true };
 });
+
+// ===== كل حسابات الأدمن (الكاملة والمحدودة): عرض وتعديل وإيقاف وحظر وحذف (للمالك فقط) =====
+const isMasterRecord = (uid, email) => uid === MASTER_UID || MASTER_EMAILS.includes(String(email || '').toLowerCase());
+
+exports.listAllAdmins = onCall(async (request) => {
+  requireOwner(request);
+  const snap = await db.collection('users').where('isAdmin', '==', true).get();
+  const admins = snap.docs.map((d) => {
+    const x = d.data() || {};
+    return { uid: d.id, fullName: x.fullName || '', email: x.email || '', jobTitle: x.jobTitle || '',
+      isStaff: x.isStaff === true, status: x.status || 'active', owner: isMasterRecord(d.id, x.email),
+      staffSections: x.staffSections || [], createdAt: x.createdAt || '' };
+  });
+  // الماستر قد لا يكون له مستند isAdmin: نضيفه من Auth لو غير موجود
+  for (const em of MASTER_EMAILS) {
+    try {
+      const rec = await admin.auth().getUserByEmail(em);
+      if (!admins.some((a) => a.uid === rec.uid)) {
+        const x = (await db.collection('users').doc(rec.uid).get()).data() || {};
+        admins.push({ uid: rec.uid, fullName: x.fullName || rec.displayName || em, email: em, jobTitle: x.jobTitle || 'المالك',
+          isStaff: false, status: 'active', owner: true, staffSections: [], createdAt: x.createdAt || '' });
+      }
+    } catch (_) {}
+  }
+  return { admins: admins.filter((a) => !a.isStaff) };
+});
+
+/** إجراء على حساب أدمن: disable | enable | ban | unban | edit | revoke (سحب صلاحية الأدمن) */
+exports.updateAdminAccount = onCall(async (request) => {
+  requireOwner(request);
+  const uid = String(request.data?.uid || '').trim();
+  const action = String(request.data?.action || '').trim();
+  if (!uid) throw new HttpsError('invalid-argument', 'الحساب مطلوب');
+  const ref = db.collection('users').doc(uid);
+  const snap = await ref.get();
+  const u = snap.data() || {};
+  let authEmail = u.email || '';
+  try { authEmail = (await admin.auth().getUser(uid)).email || authEmail; } catch (_) {}
+  if (isMasterRecord(uid, authEmail)) throw new HttpsError('permission-denied', 'حساب المالك محمي: لا يمكن إيقافه أو حظره أو حذفه أو تعديله من هنا');
+  if (uid === request.auth.uid) throw new HttpsError('permission-denied', 'لا يمكنك تنفيذ ذلك على حسابك');
+  if (!snap.exists || u.isAdmin !== true) throw new HttpsError('not-found', 'ده مش حساب أدمن');
+  const name = u.fullName || authEmail;
+  if (action === 'disable' || action === 'ban') {
+    await admin.auth().updateUser(uid, { disabled: true });
+    await admin.auth().revokeRefreshTokens(uid);
+    await ref.set({ status: action === 'ban' ? 'banned' : 'disabled' }, { merge: true });
+    await log(request, action === 'ban' ? 'ban_admin' : 'disable_admin', { uid, name }, action === 'ban' ? 'حظر حساب أدمن' : 'إيقاف حساب أدمن');
+  } else if (action === 'enable' || action === 'unban') {
+    await admin.auth().updateUser(uid, { disabled: false });
+    await ref.set({ status: 'active' }, { merge: true });
+    await log(request, 'enable_admin', { uid, name }, 'إعادة تفعيل حساب أدمن');
+  } else if (action === 'edit') {
+    const patch = {};
+    if (request.data?.fullName !== undefined) { patch.fullName = String(request.data.fullName).trim().slice(0, 80); await admin.auth().updateUser(uid, { displayName: patch.fullName }); }
+    if (request.data?.jobTitle !== undefined) patch.jobTitle = String(request.data.jobTitle).trim().slice(0, 60);
+    if (request.data?.password) {
+      const pw = String(request.data.password);
+      if (pw.length < 8) throw new HttpsError('invalid-argument', 'كلمة المرور لا تقل عن 8 أحرف');
+      await admin.auth().updateUser(uid, { password: pw });
+      await admin.auth().revokeRefreshTokens(uid);
+    }
+    if (Object.keys(patch).length) await ref.set(patch, { merge: true });
+    await log(request, 'edit_admin', { uid, name }, 'تعديل بيانات حساب أدمن');
+  } else if (action === 'revoke') {
+    const claims = (await admin.auth().getUser(uid)).customClaims || {};
+    delete claims.admin; delete claims.staff;
+    await admin.auth().setCustomUserClaims(uid, claims);
+    await ref.set({ isAdmin: false, isStaff: false, staffSections: FV.delete(), adminPermissions: FV.delete(), role: u.role === 'admin' ? 'mustafhem' : (u.role || 'mustafhem') }, { merge: true });
+    await admin.auth().revokeRefreshTokens(uid);
+    await log(request, 'revoke_admin', { uid, name }, 'سحب صلاحية الأدمن (الحساب يبقى مستخدم عادي)');
+  } else {
+    throw new HttpsError('invalid-argument', 'إجراء غير معروف');
+  }
+  return { ok: true };
+});
+
+exports.deleteAdminAccount = onCall(async (request) => {
+  requireOwner(request);
+  const uid = String(request.data?.uid || '').trim();
+  const ref = db.collection('users').doc(uid);
+  const snap = await ref.get();
+  const u = snap.data() || {};
+  let authEmail = u.email || '';
+  try { authEmail = (await admin.auth().getUser(uid)).email || authEmail; } catch (_) {}
+  if (isMasterRecord(uid, authEmail)) throw new HttpsError('permission-denied', 'حساب المالك محمي ولا يمكن حذفه');
+  if (!uid || uid === request.auth.uid || !snap.exists || u.isAdmin !== true) throw new HttpsError('not-found', 'ده مش حساب أدمن قابل للحذف');
+  try { await admin.auth().deleteUser(uid); } catch (e) { if (e?.code !== 'auth/user-not-found') throw new HttpsError('internal', 'تعذر حذف حساب الدخول'); }
+  await ref.delete();
+  await log(request, 'delete_admin', { uid, name: u.fullName }, 'حذف حساب أدمن');
+  return { ok: true };
+});
