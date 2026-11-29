@@ -1,4 +1,3 @@
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -12,13 +11,58 @@ service cloud.firestore {
       );
     }
 
-    // تعريف صلاحيات المسؤولين العامين
+    // STAFF_RULES_V1
+    // بيانات حساب المستخدم الحالي
+    function meDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function hasMeDoc() {
+      return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function isStaffUser() {
+      return hasMeDoc() && meDoc().get('isStaff', false) == true;
+    }
+    // الأدمن الكامل (الموظف المحدود مستثنى هنا)
     function isAdmin() {
       return request.auth != null && (
         isMasterAdmin() ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin"))
+        (hasMeDoc() && meDoc().get('isStaff', false) != true &&
+         (meDoc().get('isAdmin', false) == true || meDoc().get('role', '') == "admin"))
       );
+    }
+    // موظف نشط يملك القسم sec
+    function staffHas(sec) {
+      return isStaffUser() && meDoc().get('isAdmin', false) == true &&
+        meDoc().get('status', 'active') != 'disabled' &&
+        (sec in meDoc().get('staffSections', []));
+    }
+    function staffCol(c) {
+      return (staffHas('overview') && c in ['istifhams', 'courses', 'settings'])
+        || (staffHas('approvals') && c in ['istifhams', 'courses', 'portfolio', 'deviceChangeRequests', 'appeals', 'courseReviews', 'sessionReviews'])
+        || (staffHas('complaints') && c in ['lectureRecordings', 'sessionRecordings', 'botRecordings', 'appeals', 'whatsappComplaints', 'istifhams'])
+        || (staffHas('orders') && c in ['istifhams', 'groups', 'groupBills', 'direct_chats', 'course_enrollments'])
+        || (staffHas('users') && c in ['autoBans', 'userBans', 'verificationRequests'])
+        || (staffHas('finance') && c in ['payments', 'purchases', 'paymentMethods', 'paymentProviders', 'telegramTransactions', 'paymentTxKeys', 'payoutRequests', 'refundRequests', 'wallets', 'coupons'])
+        || (staffHas('content') && c in ['settings', 'categories', 'teacherCategories', 'portfolio', 'courses'])
+        || (staffHas('notifications') && c in ['scheduledNotifications', 'notifications', 'appUpdates'])
+        || (staffHas('support') && c in ['supportTickets', 'floatingChats', 'whatsappConversations', 'whatsappOutbox', 'whatsappCampaigns', 'whatsappOptOut', 'whatsappKnowledge'])
+        || (staffHas('jobs') && c in ['jobs'])
+        || (staffHas('system') && c in ['adminLogs', 'systemChecks', 'settings']);
+    }
+    // منع التصعيد: لا يقدر مستخدم يمنح نفسه صلاحيات أدمن/موظف
+    function noPrivCreate() {
+      let d = request.resource.data;
+      return d.get('isAdmin', false) != true && d.get('role', '') != 'admin' && d.get('isStaff', false) != true
+        && !('staffSections' in d) && !('adminPermissions' in d);
+    }
+    function privUnchanged() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return n.get('isAdmin', false) == o.get('isAdmin', false)
+        && n.get('isStaff', false) == o.get('isStaff', false)
+        && (n.get('role', '') == o.get('role', '') || n.get('role', '') != 'admin')
+        && n.get('staffSections', []) == o.get('staffSections', [])
+        && n.get('adminPermissions', []) == o.get('adminPermissions', []);
     }
 
     function isSignedIn() {
@@ -51,12 +95,17 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // الموظف المحدود: مجموعات أقسامه فقط (users له قاعدة خاصة أدناه)
+    match /{coll}/{rest=**} {
+      allow read, write: if staffCol(coll);
+    }
+
     // قواعد المستخدمين
     match /users/{userId} {
       allow read: if true;
       // الرقم التعريفي (publicId) يُنشأ من الخادم فقط ولا يمكن للمستخدم تعديله.
-      allow create: if isAdmin() || (isOwner(userId) && !('publicId' in request.resource.data));
-      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.get('publicId', null) == resource.data.get('publicId', null) && userSafeUpdate());
+      allow create: if isAdmin() || (isOwner(userId) && !('publicId' in request.resource.data) && noPrivCreate());
+      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.get('publicId', null) == resource.data.get('publicId', null) && userSafeUpdate() && privUnchanged()) || (staffHas('users') && privUnchanged());
       allow delete: if isOwner(userId) || isAdmin();
       match /groupMemberships/{gid} { allow read: if isOwner(userId) || isAdmin(); allow write: if false; }
       match /followers/{followerId} { allow read: if true; allow create, delete: if isOwner(followerId) || isAdmin(); }
