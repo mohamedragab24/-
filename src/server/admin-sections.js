@@ -36,6 +36,7 @@ const SECTIONS = {
     functions: [
       'scheduleNotification', 'sendNotificationCampaign',
       'createAppUpdateUploadUrl', 'deleteAppUpdate', 'publishAppUpdate',
+      'adminCheckAppRelease', 'adminDecideAppRelease',
     ],
   },
   support: {
