@@ -33,8 +33,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const meRef = useMemoFirebase(() => (firestore && user?.uid) ? doc(firestore, "users", user.uid) : null, [firestore, user?.uid]);
   const { data: me, isLoading: meLoading } = useDoc(meRef) as any;
 
+  // الصفة من توكن الدخول (claim) كمصدر أساسي، فلا يظهر للموظف الواجهة الكاملة حتى لو تأخر مستند الحساب
+  const [claimStaff, setClaimStaff] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!user) { setClaimStaff(isUserLoading ? null : false); return; }
+    let ok = true;
+    (user as any).getIdTokenResult()
+      .then((r: any) => { if (ok) setClaimStaff(r?.claims?.staff === true); })
+      .catch(() => { if (ok) setClaimStaff(false); });
+    return () => { ok = false; };
+  }, [user, isUserLoading]);
+
   const isMaster = !!user?.email && MASTER_EMAILS.includes(user.email.toLowerCase());
-  const isStaff = !isMaster && (me as any)?.isStaff === true;
+  const isStaff = !isMaster && (claimStaff === true || (me as any)?.isStaff === true);
   const sections: string[] = isStaff ? ((me as any)?.staffSections || []) : [];
 
   const canSee = (section: string) => {
@@ -58,7 +69,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // حارس المسار
   const needed: string | null = catalog.sectionForPath(pathname);
-  const loading = isUserLoading || (!!user && meLoading);
+  const loading = isUserLoading || (!!user && (meLoading || claimStaff === null));
   let denied = false;
   if (!loading && isStaff) {
     if (pathname !== "/admin") denied = needed === null ? true : !canSee(needed);
