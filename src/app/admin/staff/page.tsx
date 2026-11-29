@@ -146,6 +146,8 @@ export default function StaffPage() {
         </CardContent>
       </Card>
 
+      <AllAdmins />
+
       <Card>
         <CardHeader><CardTitle>الحسابات الحالية ({staff.length})</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -207,5 +209,59 @@ function StaffRow({ s, sections, label, busy, run }: { s: Staff; sections: Sec[]
         </div>
       )}
     </div>
+  );
+}
+
+type Adm = { uid: string; fullName: string; email: string; jobTitle: string; status: string; owner: boolean };
+
+function AllAdmins() {
+  const { toast } = useToast();
+  const [list, setList] = useState<Adm[]>([]);
+  const [busy, setBusy] = useState("");
+  const load = useCallback(async () => {
+    try { const r = await call("listAllAdmins"); setList(r.admins || []); } catch (e: any) { toast({ variant: "destructive", title: "تعذر تحميل الأدمن", description: errMsg(e) }); }
+  }, [toast]);
+  useEffect(() => { load(); }, [load]);
+  const act = async (uid: string, action: string, extra: any, msg: string) => {
+    setBusy(uid + action);
+    try { await call("updateAdminAccount", { uid, action, ...extra }); toast({ title: msg }); await load(); }
+    catch (e: any) { toast({ variant: "destructive", title: "فشل", description: errMsg(e) }); }
+    finally { setBusy(""); }
+  };
+  const del = async (uid: string) => {
+    if (!window.confirm("حذف حساب الأدمن نهائيًا؟")) return;
+    setBusy(uid + "del");
+    try { await call("deleteAdminAccount", { uid }); toast({ title: "تم الحذف" }); await load(); }
+    catch (e: any) { toast({ variant: "destructive", title: "فشل", description: errMsg(e) }); }
+    finally { setBusy(""); }
+  };
+  return (
+    <Card>
+      <CardHeader><CardTitle>حسابات الأدمن الكاملة ({list.length})</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        {list.length === 0 && <p className="text-zinc-500 font-bold text-sm">لا توجد حسابات.</p>}
+        {list.map((a) => {
+          const off = a.status === "disabled" || a.status === "banned";
+          return (
+            <div key={a.uid} className="border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-black">{a.fullName || a.email} {a.owner && <Badge>المالك (محمي)</Badge>} {a.status === "banned" && <Badge variant="destructive">محظور</Badge>} {a.status === "disabled" && <Badge variant="destructive">موقوف</Badge>}</div>
+                <div className="text-xs text-zinc-500 font-bold" dir="ltr">{a.email}</div>
+                {a.jobTitle && <div className="text-xs text-zinc-600 font-bold">{a.jobTitle}</div>}
+              </div>
+              {!a.owner && (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { const t = window.prompt("المنصب", a.jobTitle || ""); if (t !== null) act(a.uid, "edit", { jobTitle: t }, "تم الحفظ"); }}>تعديل المنصب</Button>
+                  <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act(a.uid, off ? "enable" : "disable", {}, off ? "تم التفعيل" : "تم الإيقاف")}>{off ? "تفعيل" : "إيقاف"}</Button>
+                  {a.status !== "banned" && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { if (window.confirm("حظر هذا الأدمن؟")) act(a.uid, "ban", {}, "تم الحظر"); }}>حظر</Button>}
+                  <Button size="sm" variant="outline" disabled={!!busy} onClick={() => { if (window.confirm("سحب صلاحية الأدمن (يبقى مستخدم عادي)؟")) act(a.uid, "revoke", {}, "تم سحب الصلاحية"); }}>سحب الأدمن</Button>
+                  <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => del(a.uid)}><Trash2 size={14} /></Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }
