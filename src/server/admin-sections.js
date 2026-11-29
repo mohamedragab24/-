@@ -14,6 +14,7 @@ const SECTIONS = {
       'adminAgoraRecordingCheck', 'adminBotRecordingDiag', 'adminDeleteLectureRecording',
       'adminResolveSessionComplaint', 'adminRetrySessionRecording', 'adminSetBotRecordingMode',
       'getLectureRecordingUrl', 'getSessionRecordingUrl',
+      'adminListWaComplaints', 'adminLookupLecturer', 'adminMarkWaComplaint', 'adminWarnFromComplaint',
     ],
   },
   orders: { label: 'الاستفهامات والطلبات والمجموعات', functions: [] },
@@ -44,6 +45,7 @@ const SECTIONS = {
       'listCampaignRecipients', 'listWhatsappOptOut', 'previewCampaignAudience', 'removeFromWhatsappOptOut',
       'setBridgeRestriction', 'setBridgeSlot', 'setWhatsappCampaignStatus', 'createWhatsappCampaign',
       'deleteWhatsappCampaign', 'updateWhatsappCampaign', 'testWhatsappCampaign', 'sendWhatsappOtpTest',
+      'adminListWaKnowledge', 'adminSaveWaKnowledge', 'adminDeleteWaKnowledge',
     ],
   },
   jobs: { label: 'التوظيف', functions: [] },
@@ -75,6 +77,7 @@ const NAV = [
   { id: 'complaints', title: 'الشكاوى والتسجيلات', items: [
     { label: 'تسجيلات الجلسات (الشكاوى)', href: '/admin/session-recordings', section: 'complaints' },
     { label: 'تسجيلات المحاضرات والميتنجات', href: '/admin/lecture-recordings', section: 'complaints' },
+    { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
     { label: 'مركز الطعون', href: '/admin/appeals', section: 'complaints' },
   ] },
   { id: 'orders', title: 'الاستفهامات والجلسات', items: [
@@ -109,6 +112,7 @@ const NAV = [
   { id: 'support', title: 'التواصل والدعم', items: [
     { label: 'تذاكر الدعم', href: '/admin/support', section: 'support' },
     { label: 'بوت واتساب', href: '/admin/whatsapp', section: 'support' },
+    { label: 'معرفة البوت', href: '/admin/wa-knowledge', section: 'support' },
     { label: 'الشات العائم', href: '/admin/floating-chats', section: 'support' },
     { label: 'الإشعارات والحملات', href: '/admin/notifications', section: 'notifications' },
     { label: 'تحديثات التطبيق', href: '/admin/app-updates', section: 'notifications' },
