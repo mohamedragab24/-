@@ -277,7 +277,7 @@ async function pageDiag(p, text) {
   const ref = REG().doc(id);
   await db.runTransaction(async (tx) => {
     const d = await tx.get(ref); const cur = (d.exists && Array.isArray(d.data().pageDiag)) ? d.data().pageDiag : [];
-    tx.set(ref, { pageDiag: cur.concat(line).slice(-40) }, { merge: true });
+    tx.set(ref, { pageDiag: cur.concat(line).slice(-40), updatedAtMs: Date.now() }, { merge: true });
   });
 }
 

@@ -32,11 +32,11 @@ exports.adminAgoraRecordingCheck = onCall(async (request) => {
 exports.adminBotRecordingDiag = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const snap = await db.collection('botRecordings').limit(60).get();
+  const snap = await db.collection('botRecordings').limit(500).get();
   const rows = snap.docs.map((d) => {
     const x = d.data() || {};
     const t = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : (typeof v === 'number' ? v : 0));
-    return { id: d.id, at: t(x.startedAt) || t(x.createdAt) || t(x.updatedAt), mode: x.mode || '', status: x.status || '', webError: String(x.webError || '').slice(0, 300), error: String(x.error || '').slice(0, 300), pageDiag: Array.isArray(x.pageDiag) ? x.pageDiag : [] };
+    return { id: d.id, at: Math.max(t(x.startedAt), t(x.createdAt), t(x.updatedAt), t(x.updatedAtMs)), mode: x.mode || '', status: x.status || '', webError: String(x.webError || '').slice(0, 300), error: String(x.error || '').slice(0, 300), pageDiag: Array.isArray(x.pageDiag) ? x.pageDiag : [] };
   }).sort((a, b) => b.at - a.at).slice(0, 5);
   return { rows };
 });
