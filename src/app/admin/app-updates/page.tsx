@@ -65,7 +65,26 @@ export default function AdminAppUpdatesPage() {
 
   const q = useMemoFirebase(() => (firestore ? query(collection(firestore, "appUpdates"), orderBy("versionCode", "desc")) : null), [firestore]);
   const { data: updates, isLoading } = useCollection<any>(q);
-  const latest = (updates || []).find((u: any) => u.active !== false);
+  const latest = (updates || []).find((u: any) => u.active !== false && u.status !== 'pending' && u.status !== 'rejected');
+  const pending = (updates || []).filter((u: any) => u.status === "pending");
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkNow = async () => {
+    setChecking(true);
+    try {
+      const r: any = await call("adminCheckAppRelease", {});
+      toast({ title: r.created ? `لقينا إصدار جديد ${r.versionName} (build ${r.code}) وهو بانتظار موافقتك` : r.reason === "already_seen" ? `آخر إصدار على GitHub (build ${r.code}) اتفحص قبل كده` : r.reason === "not_newer" ? `آخر إصدار على GitHub (build ${r.code}) مش أحدث من المسجّل عندنا (build ${r.topCode})` : "مفيش إصدار جديد" });
+    } catch (e: any) { toast({ variant: "destructive", title: "تعذر الفحص", description: e?.message }); }
+    finally { setChecking(false); }
+  };
+  const decide = async (u: any, decision: "approve" | "reject", mandatory = false) => {
+    const msg = decision === "reject" ? `ترفض إصدار ${u.versionName}؟` : `تنشر إصدار ${u.versionName} (build ${u.versionCode}) ${mandatory ? "كتحديث إجباري" : "كتحديث اختياري"} وتبعت إشعار لكل المستخدمين؟`;
+    if (!confirm(msg)) return;
+    setDeciding(u.id);
+    try { await call("adminDecideAppRelease", { id: u.id, decision, mandatory }); toast({ title: decision === "reject" ? "اتم الرفض" : "اتنشر التحديث" }); }
+    catch (e: any) { toast({ variant: "destructive", title: "تعذر تنفيذ القرار", description: e?.message }); }
+    finally { setDeciding(null); }
+  };
 
   const uploadImage = async (f: File) => {
     if (!storage) return toast({ variant: "destructive", title: "خدمة التخزين غير متاحة" });
@@ -122,6 +141,27 @@ export default function AdminAppUpdatesPage() {
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-4xl font-black">تحديثات التطبيق</h1>
         <p className="text-muted-foreground font-bold">ارفع ملف APK جديد، واختر هل التحديث إجباري أم اختياري. سيظهر للمستخدمين عند فتح التطبيق.</p>
+      </div>
+
+      <div className="rounded-2xl border p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-black">إصدارات جديدة من GitHub (بانتظار موافقتك)</p>
+          <Button size="sm" variant="outline" onClick={checkNow} disabled={checking}>{checking ? <Loader2 className="animate-spin" size={14} /> : "افحص الآن"}</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">الموقع بيفحص مستودع التطبيق كل يوم تلقائيًا. أي إصدار جديد بيتحط هنا كمسودة ومش بيتنشر للمستخدمين إلا لما توافق.</p>
+        {pending.length === 0 && <p className="text-sm text-muted-foreground">مفيش مسودات دلوقتي.</p>}
+        {pending.map((u: any) => (
+          <div key={u.id} className="rounded-xl border bg-amber-50 p-3 space-y-2 text-sm">
+            <p className="font-bold">{u.versionName} (build {u.versionCode}) <Badge variant="secondary">مسودة</Badge></p>
+            <p className="text-xs">{Object.entries(u.apks || {}).map(([abi, a]: any) => `${abi}: ${fmtBytes(a?.size || 0)}`).join(" · ")}</p>
+            {u.description && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{String(u.description).slice(0, 400)}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={deciding === u.id} onClick={() => decide(u, "approve", false)}>اعتماد ونشر (اختياري)</Button>
+              <Button size="sm" variant="outline" disabled={deciding === u.id} onClick={() => decide(u, "approve", true)}>اعتماد كإجباري</Button>
+              <Button size="sm" variant="destructive" disabled={deciding === u.id} onClick={() => decide(u, "reject")}>رفض</Button>
+            </div>
+          </div>
+        ))}
       </div>
 
       {latest && (
