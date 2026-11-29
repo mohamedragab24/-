@@ -13,7 +13,12 @@ export function getFunctions(_app?: unknown, _region?: string): unknown {
 
 export function httpsCallable<T = any, R = any>(_functions: unknown, name: string) {
   return async (data?: T): Promise<{ data: R }> => {
-    const user = getAuth().currentUser;
+    const auth: any = getAuth();
+    // بعد فتح الصفحة، Firebase بيرجّع الجلسة من التخزين بشكل غير متزامن: لازم ننتظرها قبل ما نقرأ currentUser وإلا الطلب يروح بدون توكن («لازم تسجل الدخول»)
+    if (!auth.currentUser) {
+      try { await Promise.race([typeof auth.authStateReady === "function" ? auth.authStateReady() : new Promise((r) => setTimeout(r, 1500)), new Promise((r) => setTimeout(r, 4000))]); } catch {}
+    }
+    const user = auth.currentUser;
     const token = user ? await user.getIdToken() : null;
     let res: Response;
     try {
