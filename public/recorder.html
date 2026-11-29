@@ -233,7 +233,7 @@
   // ===== Agora =====
   async function start() {
     try {
-      diag('build=recorder-v3 ua=' + navigator.userAgent.slice(-70) + ' sdk=' + (typeof AgoraRTC !== 'undefined' ? (AgoraRTC.VERSION || 'ok') : 'MISSING') + ' ch=' + CHANNEL + ' uid=' + UID + ' tokenLen=' + String(TOKEN || '').length);
+      diag('build=recorder-v4 app=' + String(APP_ID || '').slice(0, 4) + '..' + String(APP_ID || '').slice(-4) + ' ua=' + navigator.userAgent.slice(-70) + ' sdk=' + (typeof AgoraRTC !== 'undefined' ? (AgoraRTC.VERSION || 'ok') : 'MISSING') + ' ch=' + CHANNEL + ' uid=' + UID + ' tokenLen=' + String(TOKEN || '').length);
       if (typeof AgoraRTC === 'undefined') { S.error = 'sdk missing'; document.getElementById('status').textContent = 'تعذر تحميل Agora SDK'; diag('FATAL: Agora SDK لم يُحمَّل (download.agora.io محجوب؟)'); return; }
       try { AgoraRTC.onAudioAutoplayFailed = function () { diag('audio-autoplay-failed'); }; } catch (_) {}
       var client = AgoraRTC.createClient({ mode: 'live', codec: 'h264' });
