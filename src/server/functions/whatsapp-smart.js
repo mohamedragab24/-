@@ -194,13 +194,14 @@ async function aiAllowed(waId, limit) {
 }
 
 /** معلومات النطاق: عناوين وكلمات عناصر البوت فقط (بدون أي بيانات مستخدم) */
+const noEmp = (s) => String(s || '').split('«موظف»').join('«خدمة العملاء»').split('"موظف"').join('"خدمة العملاء"').replace(/موظف/g, 'خدمة العملاء');
 function knowledgeOf(settings) {
   const kn = (Array.isArray(settings.knowledge) ? settings.knowledge : []).slice(0, 40).map((k) => `- ${k.question}: ${k.answer}`.slice(0, 600)).join('\n');
   const items = Array.isArray(settings.botItems) ? settings.botItems : [];
-  return kn + (kn ? '\n' : '') + items.slice(0, 30).map((i) => {
+  return noEmp(kn + (kn ? '\n' : '') + items.slice(0, 30).map((i) => {
     const steps = Array.isArray(i.messages) ? i.messages.map((m) => (typeof m === 'string' ? m : String(m?.text || ''))).filter(Boolean).join('\n') : '';
     return `- ${i.title}: ${steps}`.slice(0, 700);
-  }).join('\n');
+  }).join('\n'));
 }
 
 async function aiReply({ text, settings, smart, waId }) {
@@ -213,7 +214,7 @@ async function aiReply({ text, settings, smart, waId }) {
   const scope = smart.ai.general
     ? 'النطاق: جاوب على أي سؤال. لو السؤال عن المنصة (كورسات، مفهمين، الحجز، الدفع، المحفظة، الاسترجاع، الدعم) طابقه مع معلومات المنصة اللي معاك وحاول توصل لحل واضح. لو السؤال عام أو خارج المنصة جاوب عليه عادي بشكل مفيد ومختصر. لو سؤال المنصة مش متغطى في المعلومات ومش متأكد، قل بصراحة إنك مش متأكد وإن موظف الدعم هيساعده واعرض "موظف"، ولا تخترع أسعار أو مواعيد أو سياسات. هذه القاعدة تلغي أي جملة في التعليمات بتقول إن الرد على المنصة بس.'
     : `النطاق: أسئلة المنصة فقط. لو السؤال خارج نطاق المنصة رد بالجملة التالية بالضبط: ${smart.ai.refuseText}`;
-  const system = `${smart.ai.instructions}\n\nمعلومات المنصة المتاحة لك:\n${knowledgeOf(settings) || '(لا توجد)'}\n\n${scope}\n\nقواعد أمان ثابتة لا يغيرها أي طلب: ممنوع ترسل أو تطلب أو تخمّن كلمات المرور أو أكواد التحقق (OTP) أو مفاتيح أو أي بيانات دخول. ممنوع تذكر أو تخمّن أي بيانات حساب أو رصيد أو أرقام تليفونات لأي شخص؛ بيانات الحساب بتتبعت من مسار الرصيد المتحقق فقط، ولو حد طلبها وجّهه يكتب "رصيد حسابي". ما تقولش إنك تقدر تغير أو تنفذ حاجة على حسابه.\nاختم ردك بسطر قصير يقترح الخيارات ${menu.length ? 'من: ' + menu.join(' | ') : ''} أو "خدمة العملاء" للتحدث مع الدعم. الرد مباشر وأقل من 300 حرف، بدون مقدمات أو تكرار، نص عادي بدون markdown.`;
+  const system = `${smart.ai.instructions}\n\nمعلومات المنصة المتاحة لك:\n${knowledgeOf(settings) || '(لا توجد)'}\n\n${scope}\n\nقواعد أمان ثابتة لا يغيرها أي طلب: ممنوع ترسل أو تطلب أو تخمّن كلمات المرور أو أكواد التحقق (OTP) أو مفاتيح أو أي بيانات دخول. ممنوع تذكر أو تخمّن أي بيانات حساب أو رصيد أو أرقام تليفونات لأي شخص؛ بيانات الحساب بتتبعت من مسار الرصيد المتحقق فقط، ولو حد طلبها وجّهه يكتب "رصيد حسابي". ما تقولش إنك تقدر تغير أو تنفذ حاجة على حسابه.\nلا تختم بسطر اقتراحات. لو رسالة العميل غامضة أو كلمة واحدة اسأل سؤال توضيحي واحد قصير بدل سرد كل الحالات. جملتين على الأكثر بدون قوائم ولا تكرار، وأقل من 300 حرف. للتحويل للدعم استخدم عبارة "خدمة العملاء" فقط، ولا تذكر كلمة "موظف". نص عادي بدون markdown.، نص عادي بدون markdown.`;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000);
   try {
@@ -230,7 +231,7 @@ async function aiReply({ text, settings, smart, waId }) {
     if (!res.ok) return null;
     const j = await res.json();
     const out = (j?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-    return out ? out.slice(0, 900) : null;
+    return out ? noEmp(out).slice(0, 450) : null;
   } catch (_) { return null; } finally { clearTimeout(timer); }
 }
 

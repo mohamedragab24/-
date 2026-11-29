@@ -211,7 +211,7 @@ function parseBotItems(data) {
       description: String(m.description || '').trim(),
       showInMenu: m.showInMenu === true,
       keywords: cleanKeywords(m.keywords),
-      messages: m.messages,
+      messages: (() => { try { return JSON.parse(JSON.stringify(m.messages == null ? [] : m.messages).split('«موظف»').join('«خدمة العملاء»').split('\\"موظف\\"').join('\\"خدمة العملاء\\"')); } catch (_) { return m.messages; } })(),
     }));
   const h = data.handoff && typeof data.handoff === 'object' ? data.handoff : {};
   return {
@@ -573,6 +573,10 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO, 
       try { const sg = suggestionsFor(text, settings, 'k:' + kn.id); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); }
       return { intent: 'knowledge', handoff: false };
     }
+    if (/^(مشكله|مشكلة|مشاكل|عندي مشكله|عندي مشكلة|في مشكله|في مشكلة|مساعده|مساعدة|help)[\s؟?!.]*$/i.test(String(text || '').trim())) {
+      await sendPlain(io, waId, 'مشكلتك في إيه؟ اكتب كلمة واحدة: محاضرة، دفع، أو حساب.', 'clarify');
+      return { intent: 'clarify', handoff: false };
+    }
     let fbText = texts.fallback; let fbIntent = 'fallback';
     try {
       const smart = await smartMod.loadSmart();
@@ -584,7 +588,7 @@ async function runBot({ waId, text, name, settings, conversation, io = cloudIO, 
     await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
       direction: 'out', type: 'text', text: fbText, by: 'bot', status: 'sent', intent: fbIntent,
     });
-    try { const sg = suggestionsFor(text, settings, ''); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); }
+    if (fbIntent !== 'ai') { try { const sg = suggestionsFor(text, settings, ''); if (sg) await sendPlain(io, waId, sg, 'suggest'); } catch (e) { console.warn('suggest failed', e?.message); } }
     return { intent: fbIntent, handoff: false };
   }
 
