@@ -1119,3 +1119,6 @@ Object.assign(exports, require('./diagnose'));
 Object.assign(exports, require('./device-recording'));
 // رموز التحقق (OTP) عبر واتساب
 Object.assign(exports, require('./whatsapp-otp'));
+
+// فريق الإدارة: أدمن بصلاحيات محدودة
+Object.assign(exports, require('./staff-admin'));

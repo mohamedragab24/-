@@ -1,0 +1,186 @@
+/**
+ * حسابات الأدمن بصلاحيات محدودة (فريق الإدارة).
+ * - الإنشاء/التعديل/الحذف للمالك (Master) فقط.
+ * - الحساب موظف: users/{uid} فيه isStaff:true و staffSections و isAdmin:true (لتمرير فحوص الأدمن في الدوال)،
+ *   لكن بوابة /api/fn تمنعه من أي دالة خارج أقسامه، وقواعد Firestore تستثنيه من صلاحية الأدمن الكاملة.
+ * - الموظف ليس مشتركًا: بلا محفظة ولا publicId ولا دور مفهم/مستفهم.
+ */
+const { onCall, HttpsError } = require('./shim').https;
+const admin = require('firebase-admin');
+const { SECTIONS } = require('../admin-sections');
+
+const db = admin.firestore();
+const FV = admin.firestore.FieldValue;
+const DOMAIN = '@fahemt.online';
+const RULES_MARKER = 'STAFF_RULES_V1';
+const MASTER_EMAILS = ['mohamed76y@gmail.com', 'mohamjedminijd2006@gmail.com', 'mohamedmini2006@gamil.com'];
+const MASTER_UID = 'ee87e6bwIbaSb5JoVLl4dcrHAjn2';
+
+const isOwnerReq = (request) => {
+  const a = request.auth;
+  if (!a?.uid) return false;
+  if (a.token?.staff === true) return false;
+  const email = String(a.token?.email || '').toLowerCase();
+  return a.uid === MASTER_UID || MASTER_EMAILS.includes(email);
+};
+const requireOwner = (request) => {
+  if (!isOwnerReq(request)) throw new HttpsError('permission-denied', 'إدارة فريق الأدمن للمالك فقط');
+};
+const cleanSections = (arr) => {
+  const list = Array.isArray(arr) ? arr.map(String) : [];
+  const ok = list.filter((s) => SECTIONS[s]);
+  return Array.from(new Set(ok));
+};
+const log = (request, action, target, details) =>
+  db.collection('adminLogs').add({
+    action, targetUserId: target?.uid || null, targetUserName: target?.name || null, details,
+    adminId: request.auth.uid, adminName: 'المالك', timestamp: FV.serverTimestamp(),
+  }).catch(() => {});
+
+/** هل القواعد المنشورة فعلًا في Firebase هي نسخة الصلاحيات؟ (يقرأ القواعد الحية) */
+async function liveRulesStatus() {
+  try {
+    const rs = await admin.securityRules().getFirestoreRuleset();
+    const src = (rs.source || []).map((f) => f.content || '').join('\n');
+    return { ok: src.includes(RULES_MARKER), readable: true };
+  } catch (e) {
+    return { ok: false, readable: false, error: String(e?.message || e).slice(0, 200) };
+  }
+}
+
+exports.getStaffRulesStatus = onCall(async (request) => {
+  requireOwner(request);
+  const st = await liveRulesStatus();
+  return { published: st.ok, readable: st.readable, error: st.error || null };
+});
+
+/** نشر قواعد Firestore الجديدة (المالك فقط، صراحةً من زر في صفحة فريق الإدارة). */
+exports.publishFirestoreRules = onCall(async (request) => {
+  requireOwner(request);
+  const dryRun = request.data?.dryRun === true;
+  if (!dryRun && request.data?.confirm !== true) throw new HttpsError('failed-precondition', 'لازم تأكيد صريح قبل النشر');
+  const source = require('../firestore-rules').RULES_SOURCE;
+  if (!source || !source.includes(RULES_MARKER)) throw new HttpsError('internal', 'ملف القواعد غير صالح');
+  const sr = admin.securityRules();
+  let ruleset;
+  try {
+    // إنشاء الـ ruleset يتحقق من صحة الصياغة بدون نشر
+    ruleset = await sr.createRuleset(sr.createRulesFileFromSource('firestore.rules', source));
+  } catch (e) {
+    throw new HttpsError('failed-precondition', 'القواعد فيها خطأ ولم تُنشر: ' + String(e?.message || e).slice(0, 400));
+  }
+  if (dryRun) return { ok: true, validated: true, published: false };
+  try {
+    await sr.releaseFirestoreRuleset(ruleset);
+    await log(request, 'publish_firestore_rules', null, 'نشر قواعد Firestore الجديدة: ' + (ruleset?.name || ''));
+    return { ok: true, published: true, name: ruleset?.name || '' };
+  } catch (e) {
+    throw new HttpsError('internal', 'تعذر نشر القواعد: ' + String(e?.message || e).slice(0, 300));
+  }
+});
+
+exports.createStaffAdmin = onCall(async (request) => {
+  requireOwner(request);
+  const firstName = String(request.data?.firstName || '').trim().slice(0, 40);
+  const lastName = String(request.data?.lastName || '').trim().slice(0, 40);
+  const prefix = String(request.data?.emailPrefix || '').trim().toLowerCase();
+  const password = String(request.data?.password || '');
+  const jobTitle = String(request.data?.jobTitle || '').trim().slice(0, 60);
+  const sections = cleanSections(request.data?.sections);
+  if (!firstName || !lastName) throw new HttpsError('invalid-argument', 'أدخل الاسم الأول والاسم الثاني');
+  if (!/^[a-z0-9._-]{2,40}$/.test(prefix)) throw new HttpsError('invalid-argument', 'الجزء قبل @ حروف إنجليزية صغيرة وأرقام و . _ - فقط (2 إلى 40)');
+  if (password.length < 8) throw new HttpsError('invalid-argument', 'كلمة المرور لا تقل عن 8 أحرف');
+  if (!sections.length) throw new HttpsError('invalid-argument', 'اختر قسمًا واحدًا على الأقل');
+
+  // أمان: ما ينفعش ننشئ موظف قبل ما قواعد Firestore الجديدة تتنشر (وإلا يبقى أدمن كامل من المتصفح)
+  const st = await liveRulesStatus();
+  if (!st.ok) {
+    throw new HttpsError('failed-precondition', st.readable
+      ? 'لازم تنشر قواعد Firestore الجديدة أولًا (زر «نشر القواعد» في صفحة فريق الإدارة) قبل إنشاء حساب بصلاحيات محدودة.'
+      : 'تعذر التأكد من قواعد Firestore المنشورة (' + (st.error || '') + '). انشرها من زر «نشر القواعد» أولًا.');
+  }
+
+  const email = prefix + DOMAIN;
+  const fullName = `${firstName} ${lastName}`;
+  let record;
+  try {
+    record = await admin.auth().createUser({ email, password, displayName: fullName, emailVerified: true });
+  } catch (e) {
+    if (e?.code === 'auth/email-already-exists') throw new HttpsError('already-exists', 'البريد ده مستخدم بالفعل');
+    throw new HttpsError('internal', 'تعذر إنشاء حساب الدخول: ' + (e?.message || 'خطأ غير معروف'));
+  }
+  await admin.auth().setCustomUserClaims(record.uid, { staff: true });
+  await db.collection('users').doc(record.uid).set({
+    id: record.uid, uid: record.uid, fullName, firstName, lastName, email,
+    role: 'admin', isAdmin: true, isStaff: true, staffSections: sections, jobTitle,
+    status: 'active', isProfileApproved: true, needsProfileCompletion: false,
+    createdAt: new Date().toISOString(), createdBy: request.auth.uid,
+  });
+  await log(request, 'create_staff_admin', { uid: record.uid, name: fullName }, `إنشاء أدمن بصلاحيات محدودة (${jobTitle || 'بدون منصب'}): ${sections.join(', ')}`);
+  return { ok: true, uid: record.uid, email };
+});
+
+exports.listStaffAdmins = onCall(async (request) => {
+  requireOwner(request);
+  const snap = await db.collection('users').where('isStaff', '==', true).get();
+  const staff = snap.docs.map((d) => {
+    const x = d.data() || {};
+    return { uid: d.id, fullName: x.fullName || '', firstName: x.firstName || '', lastName: x.lastName || '', email: x.email || '',
+      jobTitle: x.jobTitle || '', staffSections: x.staffSections || [], status: x.status || 'active', createdAt: x.createdAt || '' };
+  });
+  const st = await liveRulesStatus();
+  return { staff, rulesPublished: st.ok, rulesReadable: st.readable, sections: Object.entries(SECTIONS).map(([key, s]) => ({ key, label: s.label })) };
+});
+
+exports.updateStaffAdmin = onCall(async (request) => {
+  requireOwner(request);
+  const uid = String(request.data?.uid || '').trim();
+  if (!uid) throw new HttpsError('invalid-argument', 'الحساب مطلوب');
+  const ref = db.collection('users').doc(uid);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.isStaff !== true) throw new HttpsError('not-found', 'ده مش حساب موظف');
+  const patch = {};
+  const notes = [];
+  if (request.data?.sections !== undefined) {
+    const sections = cleanSections(request.data.sections);
+    if (!sections.length) throw new HttpsError('invalid-argument', 'اختر قسمًا واحدًا على الأقل');
+    patch.staffSections = sections; notes.push('الأقسام: ' + sections.join(', '));
+  }
+  if (request.data?.jobTitle !== undefined) { patch.jobTitle = String(request.data.jobTitle).trim().slice(0, 60); notes.push('المنصب'); }
+  if (request.data?.firstName !== undefined || request.data?.lastName !== undefined) {
+    const fn = String(request.data.firstName ?? snap.data().firstName ?? '').trim().slice(0, 40);
+    const ln = String(request.data.lastName ?? snap.data().lastName ?? '').trim().slice(0, 40);
+    if (!fn || !ln) throw new HttpsError('invalid-argument', 'الاسم الأول والثاني مطلوبين');
+    patch.firstName = fn; patch.lastName = ln; patch.fullName = `${fn} ${ln}`;
+    await admin.auth().updateUser(uid, { displayName: patch.fullName });
+  }
+  if (request.data?.disabled !== undefined) {
+    const disabled = request.data.disabled === true;
+    patch.status = disabled ? 'disabled' : 'active';
+    await admin.auth().updateUser(uid, { disabled });
+    if (disabled) await admin.auth().revokeRefreshTokens(uid);
+    notes.push(disabled ? 'إيقاف الحساب' : 'تفعيل الحساب');
+  }
+  if (request.data?.password) {
+    const pw = String(request.data.password);
+    if (pw.length < 8) throw new HttpsError('invalid-argument', 'كلمة المرور لا تقل عن 8 أحرف');
+    await admin.auth().updateUser(uid, { password: pw });
+    await admin.auth().revokeRefreshTokens(uid);
+    notes.push('تغيير كلمة المرور');
+  }
+  if (Object.keys(patch).length) await ref.set(patch, { merge: true });
+  await log(request, 'update_staff_admin', { uid, name: snap.data().fullName }, 'تعديل أدمن محدود: ' + (notes.join(' | ') || '—'));
+  return { ok: true };
+});
+
+exports.deleteStaffAdmin = onCall(async (request) => {
+  requireOwner(request);
+  const uid = String(request.data?.uid || '').trim();
+  const ref = db.collection('users').doc(uid);
+  const snap = await ref.get();
+  if (!uid || !snap.exists || snap.data()?.isStaff !== true) throw new HttpsError('not-found', 'ده مش حساب موظف');
+  try { await admin.auth().deleteUser(uid); } catch (e) { if (e?.code !== 'auth/user-not-found') throw new HttpsError('internal', 'تعذر حذف حساب الدخول'); }
+  await ref.delete();
+  await log(request, 'delete_staff_admin', { uid, name: snap.data().fullName }, 'حذف حساب أدمن محدود');
+  return { ok: true };
+});
