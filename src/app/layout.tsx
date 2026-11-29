@@ -13,10 +13,11 @@ export const metadata: Metadata = {
   title: 'فهمت - منصة التعلم الذكي والشرح الفوري',
   description: 'فهمت هي أول منصة عربية لخدمات الشرح الفوري والربط المباشر بين المفهمين والمستفهمين لتبادل المعرفة بأمان وجودة عالية.',
   keywords: 'تعلم, شرح فوري, دروس خصوصية, تعليم اونلاين, فهمت, منصة فهمت, خبير تعليمي',
-  manifest: '/manifest.json', 
+  manifest: '/site.webmanifest', 
   icons: {
-    icon: '/favicon.ico',
-    apple: '/favicon.ico',
+    icon: [{ url: '/favicon.ico' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
+    shortcut: '/favicon.ico',
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
   },
   appleWebApp: {
     capable: true,
@@ -50,7 +51,7 @@ export default function RootLayout({
         {/* منع متصفحات أندرويد/WebView من قلب الألوان تلقائياً (إصلاح الشاشة السوداء داخل التطبيق) */}
         <meta name="facebook-domain-verification" content="0agwmzf6r6zbnjsn4juw95228z87on" />
         <meta name="color-scheme" content="only light" />
-        <link rel="manifest" href="/manifest.json" />
+        <link rel="manifest" href="/site.webmanifest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
