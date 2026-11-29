@@ -21,10 +21,17 @@ function CodeBox({ s, label }: { s: any; label: string }) {
 
 
 /** سبب غياب كود الربط لرقم إضافي (من آخر طلب كود) */
-function codeWhy(bk: any): { text: string; bad: boolean } | null {
+function retryAtOf(bk: any): number {
+  const cs = bk.codeStatus;
+  if (!cs || (cs.reason !== "rate_hour" && cs.reason !== "gap")) return 0;
+  const r = Number(cs.atMs || 0) + Number(cs.waitSec || 0) * 1000;
+  return r > 0 ? r : 0;
+}
+const fmtLeft = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); const m = Math.floor(t / 60); const sec = t % 60; return m + ":" + String(sec).padStart(2, "0"); };
+
+function codeWhy(bk: any, now: number): { text: string; bad: boolean } | null {
   if (bk.up || bk.pairingCode || bk.state === "limit") return null;
   const rq = Number(bk.requestAt || 0);
-  const now = Number(bk.nowMs || Date.now());
   const cs = bk.codeStatus;
   const hm = (ms: number) => new Date(ms).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
   const bridgeDead = bk.seenAgoSec === null || bk.seenAgoSec > 120;
@@ -32,12 +39,14 @@ function codeWhy(bk: any): { text: string; bad: boolean } | null {
     if (bridgeDead) return { bad: true, text: `الطلب اتسجل ${hm(rq)} لكن البريدج مش بيبعت نبض${bk.seenAgoSec === null ? " (الرقم ده عمره ما ظهر من البريدج)" : ` (آخر نبض من ${Math.round(bk.seenAgoSec / 60)} دقيقة)`}. غالبًا البريدج واقف أو بيعيد التشغيل أو لسه ما قرأش إعداد الرقم. استنى دقيقتين وجرب تاني.` };
     return { bad: false, text: `الطلب اتسجل ${hm(rq)} والبريدج شغال، لكن لسه ما ردش. ممكن يكون في حد الدقيقة/الساعة (حد أقصى 4 أكواد في الساعة لكل رقم) أو نسخة البريدج الحالية لا تُبلّغ بالسبب. استنى 30 ثانية.` };
   }
+  const ra = retryAtOf(bk);
+  if (ra && ra <= now) return null;
   if (cs && cs.reason && Number(cs.requestAt || 0) >= rq && now - Number(cs.atMs || 0) < 3600000) {
     const m: Record<string, string> = {
       waiting: "البريدج استلم الطلب وبيجهّز الكود. استنى لحد 30 ثانية.",
       ok: "الكود اتولّد. لو ما ظهرش قدامك دوس «تحديث» أو استنى ثواني.",
-      rate_hour: `وصل الحد: 4 أكواد في الساعة لهذا الرقم. جرب بعد ${Math.ceil(Number(cs.waitSec || 0) / 60)} دقيقة تقريبًا.`,
-      gap: `لازم نستنى بين كودين. جرب بعد ${Number(cs.waitSec || 0)} ثانية.`,
+      rate_hour: `وصل الحد: 4 أكواد في الساعة لهذا الرقم. الكود الجديد متاح بعد ${fmtLeft(retryAtOf(bk) - now)}`,
+      gap: `لازم نستنى بين كودين. متاح بعد ${fmtLeft(retryAtOf(bk) - now)}`,
       registered: "الرقم ده مربوط بالفعل على جلسة محفوظة، فواتساب مش هيدّي كود جديد. لو عايز تربطه من الأول احذف الرقم وأضفه تاني.",
       already_connected: "الرقم متصل أصلًا، مفيش داعي لكود.",
       not_started: "الرقم ده لسه ما بدأش في البريدج (مش مفعّل أو مرفوض). راجع الإعدادات وحد الأرقام المتصلة.",
@@ -57,6 +66,8 @@ export default function BridgeStatusCard() {
   const [err, setErr] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState("");
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 1000); return () => clearInterval(t); }, []);
   const { user } = useUser();
   const uid = user?.uid || "";
 
@@ -174,9 +185,9 @@ export default function BridgeStatusCard() {
           </div>
           {bk.state === "limit" ? <div className="text-sm text-red-700">{bk.error || "وصلت للحد الأقصى للأرقام المتصلة"}</div> : null}
           {!bk.up && bk.pairingCode ? <CodeBox s={{ ...bk, phone: bk.configuredPhone }} label={"الرقم " + (i + 2)} /> : null}
-          {(() => { const w = codeWhy(bk); return w ? <div className={"text-sm rounded-lg p-2 border " + (w.bad ? "border-red-300 bg-red-50 text-red-800" : "border-blue-300 bg-blue-50 text-blue-900")}>{w.text}</div> : null; })()}
+          {(() => { const w = codeWhy(bk, nowTick); return w ? <div className={"text-sm rounded-lg p-2 border " + (w.bad ? "border-red-300 bg-red-50 text-red-800" : "border-blue-300 bg-blue-50 text-blue-900")}>{w.text}</div> : null; })()}
           {!bk.up && !bk.pairingCode && bk.state !== "limit" ? <div className="text-sm">{bk.state === "idle" ? "الكود انتهى ومحدش ربط. اضغط «كود جديد»." : "بيجهّز كود الربط... استنى لحد 30 ثانية."}</div> : null}
-          {!bk.up && bk.state !== "limit" ? <button className="rounded-lg border px-3 py-1.5 text-sm bg-white" disabled={busy === "code" + id} onClick={() => call("setBridgeSlot", { action: "code", slot: id }, "code" + id)}>{busy === "code" + id ? "..." : "كود جديد"}</button> : null}
+          {!bk.up && bk.state !== "limit" ? <button className="rounded-lg border px-3 py-1.5 text-sm bg-white" disabled={busy === "code" + id || retryAtOf(bk) > nowTick} onClick={() => call("setBridgeSlot", { action: "code", slot: id }, "code" + id)}>{busy === "code" + id ? "..." : retryAtOf(bk) > nowTick ? "كود جديد بعد " + fmtLeft(retryAtOf(bk) - nowTick) : "كود جديد"}</button> : null}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={!bk.paused} onChange={(e) => call("setBridgeSlot", { action: "pause", slot: id, value: !e.target.checked }, "pause" + id)} />
             شغال (إلغاؤه = واقف: الرقم يفضل متصل لكن مفيش أي إرسال أو رد منه)
