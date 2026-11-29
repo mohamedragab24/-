@@ -14,7 +14,14 @@ export async function GET(req: NextRequest) {
   const op = url.searchParams.get("op") || "";
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    require("../../../server/functions/shim.js"); // يهيّئ firebase-admin (بدونه كل نداءات /api/rec كانت تفشل: The default Firebase app does not exist)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const adminSdk = require("firebase-admin"); // بدون تهيئة كل نداءات /api/rec كانت تفشل: The default Firebase app does not exist
+    if (!adminSdk.apps.length) {
+      const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+      if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT env var is missing");
+      const sa = JSON.parse(raw);
+      adminSdk.initializeApp({ credential: adminSdk.credential.cert(sa), projectId: sa.project_id });
+    }
     const bot = require("../../../server/functions/bot-recording.js");
     const p = bot.verifyPageToken(t);
     if (op === "config") return NextResponse.json(bot.rtcConfig(p), { headers: { "Cache-Control": "no-store" } });
