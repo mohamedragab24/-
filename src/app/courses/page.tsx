@@ -74,7 +74,7 @@ export default function CoursesPage() {
   const currentUserId = user?.uid || "guest-user";
   const currentUserName = profile?.name || user?.displayName || (isMufhem ? "مُفهم معتمد" : "طالب مُستفهم");
   const currentUserAvatar = profile?.avatarUrl || user?.photoURL || "";
-  const currentUserEmail = user?.email || profile?.email || "student@fahimt.com";
+  const currentUserEmail = user?.email || profile?.email || "student@fahemt.online";
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [enrollments, setEnrollments] = useState<CourseEnrollment[]>([]);
