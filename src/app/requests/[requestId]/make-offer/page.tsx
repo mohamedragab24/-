@@ -1,5 +1,6 @@
 
 "use client";
+import { useIdentityGate } from "@/components/identity/identity-gate";
 
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -31,6 +32,7 @@ import { Badge } from "@/components/ui/badge";
  * صفحة تقديم عرض تفهيم - تم تحديثها للفترة المجانية واختيار موعد محدد.
  */
 export default function MakeOfferPage() {
+  const gate = useIdentityGate();
   const { requestId } = useParams();
   const router = useRouter();
   const { user } = useUser();
@@ -47,6 +49,7 @@ export default function MakeOfferPage() {
   const handleSendOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firestore || !user || !request) return;
+    if (!gate.guard("make_offer")) return;
     
     if (!formData.readyAt) {
       toast({ variant: "destructive", title: "تنبيه", description: "يرجى تحديد موعد جاهزيتك للجلسة." });
@@ -96,6 +99,7 @@ export default function MakeOfferPage() {
 
   return (
     <div className="p-6 md:p-10 max-w-4xl mx-auto space-y-10 mb-20" dir="rtl">
+      {gate.dialog}
       <div className="flex items-center justify-between border-r-8 border-primary pr-6">
         <div className="space-y-2">
           <h1 className="text-3xl md:text-4xl font-black font-headline text-zinc-900">تقديم عرض تفهيم</h1>
