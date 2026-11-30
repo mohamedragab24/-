@@ -37,16 +37,73 @@ function ttlMs() {
   return (Number.isFinite(m) && m > 0 ? m : 5) * 60 * 1000;
 }
 
-/** 01027093025 → 201027093025 (صيغة واتساب الدولية بدون +) */
+/** جدول الدول: كود الاتصال وطول الرقم المحلي وبداياته المقبولة (بدون صفر البداية) */
+const PHONE_COUNTRIES = [
+  { code: '962', length: 9, start: ['7'], name: 'الأردن' },
+  { code: '971', length: 9, start: ['5'], name: 'الإمارات' },
+  { code: '973', length: 8, start: ['3', '6'], name: 'البحرين' },
+  { code: '213', length: 9, start: ['5', '6', '7'], name: 'الجزائر' },
+  { code: '249', length: 9, start: ['9', '1'], name: 'السودان' },
+  { code: '966', length: 9, start: ['5'], name: 'السعودية' },
+  { code: '252', length: 9, start: [], name: 'الصومال' },
+  { code: '964', length: 10, start: ['7'], name: 'العراق' },
+  { code: '965', length: 8, start: ['5', '6', '9'], name: 'الكويت' },
+  { code: '212', length: 9, start: ['6', '7'], name: 'المغرب' },
+  { code: '967', length: 9, start: ['7'], name: 'اليمن' },
+  { code: '216', length: 8, start: ['2', '4', '5', '9'], name: 'تونس' },
+  { code: '269', length: 7, start: [], name: 'جزر القمر' },
+  { code: '253', length: 8, start: [], name: 'جيبوتي' },
+  { code: '963', length: 9, start: ['9'], name: 'سوريا' },
+  { code: '968', length: 8, start: ['7', '9'], name: 'عمان' },
+  { code: '970', length: 9, start: ['5'], name: 'فلسطين' },
+  { code: '974', length: 8, start: ['3', '5', '6', '7'], name: 'قطر' },
+  { code: '961', length: 8, start: ['3', '7', '8'], name: 'لبنان' },
+  { code: '218', length: 9, start: ['9'], name: 'ليبيا' },
+  { code: '20', length: 10, start: ['10', '11', '12', '15'], name: 'مصر' },
+  { code: '222', length: 8, start: ['2', '3', '4'], name: 'موريتانيا' },
+  { code: '1', length: 10, start: [], name: 'أمريكا' },
+  { code: '44', length: 10, start: [], name: 'بريطانيا' },
+  { code: '90', length: 10, start: ['5'], name: 'تركيا' },
+  { code: '33', length: 9, start: ['6', '7'], name: 'فرنسا' },
+  { code: '49', length: 11, start: ['1'], name: 'ألمانيا' },
+];
+
+function matchPhoneCountry(wa) {
+  const byLen = [...PHONE_COUNTRIES].sort((a, b) => b.code.length - a.code.length);
+  for (const c of byLen) {
+    if (!wa.startsWith(c.code)) continue;
+    let local = wa.slice(c.code.length);
+    while (local.length > c.length && local.startsWith('0')) local = local.slice(1);
+    if (local.length === c.length) return { country: c, local };
+  }
+  return null;
+}
+
+/** 01027093025 → 201027093025 (صيغة واتساب الدولية بدون +)، مع تطبيع كل الدول المعروفة */
 function toWaNumber(input) {
   let digits = String(input || '').replace(/[^\d]/g, '');
   if (!digits) return '';
   if (digits.startsWith('00')) digits = digits.slice(2);
+  const hit = matchPhoneCountry(digits);
+  if (hit) return hit.country.code + hit.local;
   const cc = env('WHATSAPP_DEFAULT_COUNTRY_CODE') || '20';
-  if (digits.startsWith(cc)) return digits;
-  if (digits.startsWith('0')) return cc + digits.slice(1);
+  if (digits.startsWith('0')) return cc + digits.replace(/^0+/, '');
   if (digits.length === 10 && digits.startsWith('1')) return cc + digits;
   return digits;
+}
+
+/** تحقق من الرقم الدولي قبل الإرسال للبريدج؛ يرجع رسالة خطأ أو null */
+function validateWaNumber(wa) {
+  const byLen = [...PHONE_COUNTRIES].sort((a, b) => b.code.length - a.code.length);
+  for (const c of byLen) {
+    if (!wa.startsWith(c.code)) continue;
+    const local = wa.slice(c.code.length);
+    if (local.length !== c.length) return `في ${c.name} الرقم لازم يكون ${c.length} أرقام بعد كود الدولة (بدون صفر البداية).`;
+    if (c.start.length && !c.start.some((p) => local.startsWith(p))) return `في ${c.name} الرقم لازم يبدأ بـ ${c.start.join(' أو ')} بعد كود الدولة.`;
+    return null;
+  }
+  if (wa.length < 11 || wa.length > 15) return 'رقم الموبايل غير صحيح';
+  return null;
 }
 
 /** أشكال الرقم اللي ممكن تكون متخزنة في users.phoneNumber */
@@ -210,7 +267,7 @@ async function sendViaBridge(waNumber, code, minutes) {
     }).catch(() => {});
   }
   if (error === 'not_delivered') {
-    throw httpError('unavailable', 'تم الإرسال ولم يصل. تأكد إن الرقم عليه واتساب وجرّب تاني.');
+    throw httpError('unavailable', 'تم الإرسال ولم يصل. ابعت «مرحبا» من نفس الرقم لواتساب فهمت على 01203867635، واستنى دقيقتين وجرب تاني.');
   }
   if (error === 'not_on_whatsapp') {
     throw httpError('failed-precondition', 'الرقم ده مش عليه واتساب. تأكد من الرقم.');
@@ -258,7 +315,8 @@ async function sendOtp(request) {
   const waNumber = toWaNumber(data.phone);
   const purpose = String(data.purpose || 'login');
 
-  if (!waNumber || waNumber.length < 11) throw httpError('invalid-argument', 'رقم الموبايل غير صحيح');
+  const waInvalid = waNumber ? validateWaNumber(waNumber) : 'رقم الموبايل غير صحيح';
+  if (waInvalid) throw httpError('invalid-argument', waInvalid);
   if (!['login', 'verify', 'register', 'test'].includes(purpose)) throw httpError('invalid-argument', 'نوع الطلب غير معروف');
 
   const user = await findUserByPhone(waNumber);
