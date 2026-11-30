@@ -1,6 +1,7 @@
 
 "use client";
 import { usePublicProfiles } from "@/lib/public-profiles";
+import { VerifiedBadge } from "@/components/verified-badge";
 
 import { useState, useMemo } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -188,7 +189,7 @@ function IstifhamCard({ req, allUsers, router }: any) {
         <div className="space-y-1 text-center">
           <p className="font-black text-xl text-zinc-900 leading-tight flex items-center justify-center gap-1">
             {req.mustafhemName}
-            {requester?.isVerified && <ShieldCheck size={16} className="text-blue-500" />}
+            {requester?.isVerified && <VerifiedBadge size={16} className="text-blue-500" />}
           </p>
           <p className="text-[10px] text-zinc-400 font-bold">{requester?.specialization || "مستفهم طموح"}</p>
         </div>
