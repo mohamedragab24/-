@@ -75,6 +75,7 @@ export function Footer() {
               <FooterLink href="/privacy-policy" icon={ShieldCheck} label="سياسة الخصوصية" />
               <FooterLink href="/refund-policy" icon={RefreshCcw} label="سياسة الاسترجاع" />
               <FooterLink href="/guarantees" icon={ShieldCheck} label="ضمان الحقوق" />
+              <FooterLink href="/delete-account" icon={ShieldCheck} label="حذف حسابي" />
             </ul>
           </div>
           <div className="space-y-6">
