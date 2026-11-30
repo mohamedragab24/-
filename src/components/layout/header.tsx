@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { GraduationCap, Layout, Search, Menu, User, Zap, MessageSquare, Bell, ShieldCheck, Layers, Users, BookOpen } from "lucide-react";
 import { useFirestore, useDoc, useMemoFirebase, useFirebase, useUser, useCollection } from "@/firebase";
 import { doc, collection, query, where } from "firebase/firestore";
@@ -140,7 +141,7 @@ export function Header() {
                       <div className="flex flex-col items-center gap-3 py-4 text-right">
                         <p className="font-black text-lg flex items-center gap-1">
                           {profile?.fullName}
-                          {profile?.isVerified && <ShieldCheck size={16} className="text-blue-500" />}
+                          {profile?.isVerified && <VerifiedBadge size={16} className="text-blue-500" />}
                         </p>
                         <Badge className="mt-2">{profile?.role === 'mufhem' ? 'مُفهم' : 'مُستفهم'}</Badge>
                       </div>
