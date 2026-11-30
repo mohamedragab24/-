@@ -27,6 +27,7 @@ import { getAuth } from "firebase/auth";
 import { collection, doc, getDocs, getDoc, getFirestore, query, where } from "firebase/firestore";
 import { initializeFirebase, useFirestore, useUser, useMemoFirebase, useDoc, useCollection } from "@/firebase";
 import { useToast } from "@/hooks/use-toast";
+import { useAppGate } from "@/components/app-gate";
 import { useRouter } from "next/navigation";
 import { R2MediaImage } from "@/components/r2-media-image";
 import { PaymentMethodPicker, GatewayLogo } from "@/components/payment/payment-method-picker";
@@ -60,6 +61,7 @@ export function CoursePurchaseDialog({
   onPurchaseSuccess
 }: CoursePurchaseDialogProps) {
   const { toast } = useToast();
+  const appGate = useAppGate();
   const router = useRouter();
   const { user } = useUser();
   const firestore = useFirestore();
@@ -117,7 +119,7 @@ export function CoursePurchaseDialog({
 
   const purchaseStopped = (course as any).purchaseEnabled === false;
 
-  const handleConfirmPurchase = async () => {
+  const handleConfirmPurchase = async (skipGate?: unknown) => {
     if (purchaseStopped) {
       toast({ variant: "destructive", title: "الشراء متوقف", description: "شراء هذا الكورس متوقف حاليًا." });
       return;
@@ -139,6 +141,8 @@ export function CoursePurchaseDialog({
       });
       return;
     }
+
+    if (skipGate !== true && !appGate.guard("course", () => handleConfirmPurchase(true))) return;
 
     setIsProcessing(true);
     try {
@@ -176,6 +180,8 @@ export function CoursePurchaseDialog({
   };
 
   return (
+    <>
+    {appGate.modal}
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl p-6 md:p-8 rounded-[2rem]" dir="rtl">
         <DialogHeader className="text-right space-y-2">
@@ -341,5 +347,6 @@ export function CoursePurchaseDialog({
         )}
       </DialogContent>
     </Dialog>
+    </>
   );
 }
