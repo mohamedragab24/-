@@ -16,9 +16,11 @@ jobs:
         if: github.event.schedule == '0 3 * * *' || github.event_name == 'workflow_dispatch'
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/cleanup-recordings
+        run: |
+          curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/cleanup-recordings
       - name: Check app release (06:00 UTC)
         if: github.event.schedule == '0 6 * * *' || github.event_name == 'workflow_dispatch'
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/check-app-release
+        run: |
+          curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/check-app-release
