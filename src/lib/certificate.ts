@@ -12,6 +12,7 @@ export type CertData = {
   hours: number;
   issuedAtMs: number;
   signatureUrl?: string;
+  sealUrl?: string;
 };
 
 export const SITE_ORIGIN = "https://www.fahemt.online";
@@ -107,9 +108,10 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
   await loadFonts();
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d")!;
-  const [logo, sig, qrUrl] = await Promise.all([
+  const [logo, sig, seal, qrUrl] = await Promise.all([
     loadImage("/logo.png"),
     d.signatureUrl ? loadImage(d.signatureUrl) : Promise.resolve(null),
+    d.sealUrl ? loadImage(d.sealUrl) : Promise.resolve(null),
     QRCode.toDataURL(`${SITE_ORIGIN}/verify-certificate?c=${encodeURIComponent(d.certNo)}`, { margin: 1, width: 520, errorCorrectionLevel: "M", color: { dark: "#0E5E86", light: "#FFFFFF" } }),
   ]);
   const qr = await loadImage(qrUrl);
@@ -176,10 +178,12 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
   if (qr) { ctx.drawImage(qr, 330, 2010, 270, 270); }
   ctx.direction = "ltr"; ctx.textAlign = "center"; ctx.font = `500 26px ${EN_SERIF}`; ctx.fillStyle = MUTED; ctx.fillText("Scan to verify", 465, 2318);
 
-  // ختم المنصة
+  // ختم المنصة (صورة مرفوعة من الأدمن أو الختم المرسوم)
+  if (seal) { const ss = 240; const r = Math.min(ss / seal.width, ss / seal.height); const sw2 = seal.width * r, sh2 = seal.height * r; ctx.drawImage(seal, cx - sw2 / 2, 2118 - sh2 / 2, sw2, sh2); } else {
   ctx.save(); ctx.translate(cx, 2118); ctx.strokeStyle = BRAND; ctx.lineWidth = 6; ctx.globalAlpha = 0.85;
   ctx.beginPath(); ctx.arc(0, 0, 105, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 92, 0, Math.PI * 2); ctx.stroke();
   ctx.globalAlpha = 1; ctx.fillStyle = BRAND_DARK; ctx.direction = "rtl"; ctx.font = `900 54px ${AR}`; ctx.fillText("فهمت", 0, 6); ctx.font = `600 24px ${AR}`; ctx.fillText("ختم المنصة", 0, 50); ctx.restore();
+  }
 
   // توقيع المفهم (اختياري)
   const sx = W - 360 - 300;
