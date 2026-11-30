@@ -709,7 +709,7 @@ exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZo
     const fee = round2(avgGB * PRICE_PER_GB_WEEK + avgStudents * PRICE_PER_STUDENT_WEEK);
     const billRef = db.collection('groupBills').doc(`${g.id}_${weekKey}`);
     if ((await billRef.get()).exists) continue;
-    if (opts.dry) { plan.push({ group: d.name, owner: d.ownerUid, fee, avgStudents: round2(avgStudents), avgGB: Math.round(avgGB * 1000) / 1000, samples: n }); continue; }
+    if (opts.dry) { plan.push({ n: plan.length + 1, fee, avgStudents: round2(avgStudents), avgGB: Math.round(avgGB * 1000) / 1000, samples: n }); continue; }
     await billRef.set({
       groupId: g.id, groupName: d.name, ownerUid: d.ownerUid, weekKey, samples: n,
       avgStudents: round2(avgStudents), avgGB: Math.round(avgGB * 1000) / 1000, fee,
@@ -752,7 +752,7 @@ exports.groupBalanceWarnings = onSchedule({ schedule: 'every day 12:00', timeZon
 /** كل ساعة: تسوية تلقائية بعد الشحن، ثم تجميد بعد 48 ساعة، ثم حذف نهائي بعد 7 أيام من التجميد. */
 exports.groupFreezeAndPurge = onSchedule({ schedule: 'every 1 hours', timeZone: TZ, secrets: R2_SECRETS, timeoutSeconds: 540 }, jobs.freeze = async (opts = {}) => {
   const due = await db.collection('groups').where('freezeAt', '<=', TS.now()).get();
-  if (opts.dry) return { dry: true, due: due.docs.map((g) => ({ group: g.data().name, owner: g.data().ownerUid, status: g.data().status })) };
+  if (opts.dry) return { dry: true, due: due.docs.map((g, i) => ({ n: i + 1, status: g.data().status, hasFreezeAt: !!g.data().freezeAt, purgeDue: g.data().purgeAt?.toMillis?.() <= Date.now() })) };
   for (const g of due.docs) {
     try {
       const d = g.data();
