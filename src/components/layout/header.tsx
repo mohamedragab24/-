@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getAuth, signOut } from "firebase/auth";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { GraduationCap, Layout, Search, Menu, User, Zap, MessageSquare, Bell, ShieldCheck, Layers, Users, BookOpen } from "lucide-react";
 import { useFirestore, useDoc, useMemoFirebase, useFirebase, useUser, useCollection } from "@/firebase";
@@ -39,6 +40,13 @@ export function Header() {
   }, [firestore, user]);
 
   const { data: profile } = useDoc(userRef);
+
+  // حساب اتحذف من الأدمن/المستخدم: اقفل الجلسة فورًا.
+  useEffect(() => {
+    if (profile && ((profile as any).accountDeleted === true || (profile as any).status === "deleted")) {
+      signOut(getAuth()).catch(() => {}).finally(() => { if (typeof window !== "undefined") window.location.href = "/login"; });
+    }
+  }, [profile]);
 
   const unreadChatsQuery = useMemoFirebase(() => {
     if (!firestore || !user) return null;
