@@ -39,11 +39,23 @@ export function Footer() {
   const settingsRef = useMemoFirebase(() => (firestore) ? doc(firestore, "settings", "general") : null, [firestore]);
   const { data: settings } = useDoc(settingsRef);
 
-  const socialLinks = settings?.socialLinks || [
-    { id: '1', label: 'فيسبوك', url: '#', icon: 'Facebook', color: '#FFFFFF' },
-    { id: '2', label: 'يوتيوب', url: '#', icon: 'Youtube', color: '#FFFFFF' },
-    { id: '3', label: 'تليجرام', url: '#', icon: 'Send', color: '#FFFFFF' }
+  // روابط افتراضية حقيقية تظهر قبل تحميل الإعدادات (بدل روابط # الوهمية)
+  const DEFAULT_LINKS = [
+    { id: 'd1', label: 'تليجرام', url: 'https://t.me/FAHEMNY', icon: 'Send' },
+    { id: 'd2', label: 'واتساب', url: 'https://whatsapp.com/channel/0029VbBNt0y0LKZ8hY8BWF1a', icon: 'MessageSquare' },
+    { id: 'd3', label: 'فيسبوك', url: 'https://www.facebook.com/profile.php?id=61581756573184', icon: 'Facebook' },
+    { id: 'd4', label: 'يوتيوب', url: 'https://youtube.com/channel/UCd5XJWKfw-bOBpvjlW-ML2w?si=4lk8qfXknylih4QV', icon: 'Youtube' },
+    { id: 'd5', label: 'لينكد إن', url: 'https://www.linkedin.com/company/111977425/', icon: 'Linkedin' },
   ];
+  // يستخرج الرابط فقط (لو الاسم اتكتب جوه الرابط بالغلط) ويتجاهل الروابط الفاضية و#
+  const cleanUrl = (u: any) => {
+    const m = String(u || "").match(/https?:\/\/[^\s]+/i);
+    return m ? m[0] : "";
+  };
+  const rawLinks = settings?.socialLinks || DEFAULT_LINKS;
+  const socialLinks = rawLinks
+    .map((l: any) => ({ ...l, url: cleanUrl(l.url) }))
+    .filter((l: any) => l.url);
 
   return (
     <footer className="bg-accent text-white mt-auto py-16" dir="rtl">
