@@ -158,7 +158,11 @@ function LoginContent() {
   const verifyOtpCode = async () => {
     setOtpBusy(true);
     try {
-      const res: any = await httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: buildWaNumber(countryCode, phoneNumber), code: otpCode });
+      const verifyOnce = () => httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: buildWaNumber(countryCode, phoneNumber), code: otpCode });
+      let res: any;
+      try { res = await verifyOnce(); } catch (err: any) {
+        if (/fetch|network|اتصال|unavailable/i.test(String(err?.message || "") + String(err?.code || ""))) { await new Promise((r) => setTimeout(r, 1500)); res = await verifyOnce(); } else { throw err; }
+      }
       if (res?.data?.ok && res?.data?.proof) {
         setOtpProof(res.data.proof);
         setOtpVerified(true);
