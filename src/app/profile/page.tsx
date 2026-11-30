@@ -92,6 +92,33 @@ export default function ProfilePage() {
   const phoneChanged = !!profile && !!formData.phoneNumber && fullPhone !== storedPhone;
   const phoneVerified = !!profile?.phoneVerified && !phoneChanged;
 
+  const startInboundPhoneCode = async () => {
+    if (!userRef || !profile) return;
+    const pv = validatePhone(phoneCountry, formData.phoneNumber);
+    if (!pv.valid) {
+      toast({ variant: "destructive", title: "رقم هاتف غير صحيح", description: pv.msg });
+      return;
+    }
+    const w = typeof window !== "undefined" ? window.open("", "_blank") : null;
+    setPvBusy(true);
+    try {
+      if (phoneChanged) {
+        await updateDoc(userRef, { phoneNumber: fullPhone, phoneVerified: false, updatedAt: new Date().toISOString() });
+      }
+      const res: any = await httpsCallable(getFunctions(), "sendWhatsappOtp")({ phone: fullPhone, purpose: "verify", mode: "inbound" });
+      const url = `https://wa.me/${String(res?.data?.bot || "")}?text=${encodeURIComponent("كود التحقق")}`;
+      if (w) w.location.href = url; else if (typeof window !== "undefined") window.location.href = url;
+      setPvSent(true);
+      setPvCountdown(60);
+      toast({ title: "افتح واتساب وابعت الرسالة", description: "هيرد عليك البوت بالكود، اكتبه هنا." });
+    } catch (e: any) {
+      if (w) w.close();
+      toast({ variant: "destructive", title: "مقدرناش نجهز الكود", description: String(e?.message || "") || "جرّب كمان شوية." });
+    } finally {
+      setPvBusy(false);
+    }
+  };
+
   const sendPhoneCode = async () => {
     if (!userRef || !profile) return;
     const pv = validatePhone(phoneCountry, formData.phoneNumber);
@@ -253,9 +280,14 @@ export default function ProfilePage() {
                   {phoneVerified ? (
                     <Badge className="h-14 px-4 rounded-xl bg-emerald-600 text-white font-bold gap-1"><CheckCircle2 size={16} /> موثّق</Badge>
                   ) : (
-                    <Button type="button" onClick={sendPhoneCode} disabled={pvBusy || pvCountdown > 0} variant="outline" className="h-14 rounded-xl font-bold border-primary text-primary">
-                      {pvBusy ? <Loader2 className="animate-spin" size={18} /> : pvCountdown > 0 ? `إعادة الإرسال بعد ${pvCountdown}` : pvSent ? "إرسال كود جديد" : "توثيق الرقم"}
+                    <>
+                    <Button type="button" onClick={startInboundPhoneCode} disabled={pvBusy || pvCountdown > 0} className="h-14 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700">
+                      {pvBusy ? <Loader2 className="animate-spin" size={18} /> : pvCountdown > 0 ? `إعادة المحاولة بعد ${pvCountdown}` : "توثيق برسالة واتساب"}
                     </Button>
+                    <Button type="button" onClick={sendPhoneCode} disabled={pvBusy || pvCountdown > 0} variant="outline" className="h-14 rounded-xl font-bold border-primary text-primary">
+                      إرسال كود
+                    </Button>
+                    </>
                   )}
                 </div>
                 {!phoneVerified && pvSent && (
