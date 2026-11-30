@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -168,7 +169,7 @@ export default function ProfilePage() {
       <div className="flex flex-col md:flex-row justify-between items-center gap-6 border-r-8 border-primary pr-6">
         <div className="flex items-center gap-3">
           <h1 className="text-4xl font-black font-headline text-zinc-900">الملف الشخصي</h1>
-          {profile?.isVerified && <ShieldCheck className="h-10 w-10 text-blue-500" />}
+          {profile?.isVerified && <VerifiedBadge className="h-10 w-10 text-blue-500" />}
         </div>
         <Button variant="outline" onClick={() => signOut(auth).then(()=>router.push("/login"))} className="rounded-xl h-12 font-bold text-red-600 border-red-100">
           <LogOut className="ml-2" /> تسجيل خروج
@@ -193,7 +194,7 @@ export default function ProfilePage() {
               <div className="flex-1 text-center md:text-right">
                 <h2 className="text-3xl font-black flex items-center justify-center md:justify-start gap-2">
                   {formData.fullName}
-                  {profile?.isVerified && <ShieldCheck className="h-6 w-6 text-blue-500" />}
+                  {profile?.isVerified && <VerifiedBadge className="h-6 w-6 text-blue-500" />}
                 </h2>
                 <Badge variant="outline" className="mt-2 text-primary font-bold">{profile?.role === 'mufhem' ? 'مُفهم' : 'مُستفهم'}</Badge>
                 {profile?.publicId && (
