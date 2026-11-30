@@ -118,12 +118,18 @@ exports.adminDecideIdentity = onCall(async (request) => {
   await db.collection('users').doc(target).set(approve
     ? { isVerified: true, verificationStatus: 'verified', verifiedAt: at, verificationRejectReason: FV.delete() }
     : { isVerified: false, verificationStatus: 'rejected', verificationRejectReason: reason }, { merge: true });
-  await db.collection('notifications').add({
+  const notificationRef = db.collection('users').doc(target).collection('notifications').doc();
+  const body = approve ? 'تقدر دلوقتي تنشئ مجموعات وتقدم عروض وترفع كورسات وتسحب أرباحك.' : `السبب: ${reason}. ارفع الوثائق من جديد.`;
+  const notification = {
     userId: target,
     title: approve ? 'تم توثيق هويتك بنجاح' : 'تم رفض طلب توثيق الهوية',
-    message: approve ? 'تقدر دلوقتي تنشئ مجموعات وتقدم عروض وترفع كورسات وتسحب أرباحك.' : `السبب: ${reason}. ارفع الوثائق من جديد.`,
-    type: approve ? 'verification_success' : 'verification_failed', read: false, createdAt: at,
-  });
+    body, message: body,
+    type: approve ? 'verification_success' : 'verification_failed', read: false, createdAt: FV.serverTimestamp(),
+  };
+  const notificationBatch = db.batch();
+  notificationBatch.set(notificationRef, notification);
+  notificationBatch.set(db.collection('notifications').doc(`${target}_${notificationRef.id}`), notification);
+  await notificationBatch.commit();
   return { ok: true };
 });
 
