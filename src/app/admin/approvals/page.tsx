@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
 import { collection, query, where, doc, limit, deleteDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -45,6 +46,16 @@ export default function AdminApprovals() {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedIstifham, setSelectedIstifham] = useState<any>(null);
   const [selectedVerification, setSelectedVerification] = useState<any>(null);
+  const [idDocs, setIdDocs] = useState<any>(null);
+  useEffect(() => {
+    setIdDocs(null);
+    if (!selectedVerification?.id) return;
+    let live = true;
+    httpsCallable(getFunctions(), "adminGetIdentityDocs")({ uid: selectedVerification.id })
+      .then((r: any) => { if (live) setIdDocs(r?.data || {}); })
+      .catch(() => { if (live) setIdDocs({}); });
+    return () => { live = false; };
+  }, [selectedVerification?.id]);
 
   const userRef = useMemoFirebase(() => {
     if (!firestore || !user?.uid) return null;
@@ -435,13 +446,13 @@ export default function AdminApprovals() {
                 <div className="space-y-4 text-right">
                   <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الأمامي (Front)</Label>
                   <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {selectedVerification?.idCardFront ? <img src={selectedVerification.idCardFront} className="w-full h-full object-cover" alt="ID Front" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
+                    {(idDocs?.front || selectedVerification?.idCardFront) ? <img src={idDocs?.front || selectedVerification.idCardFront} className="w-full h-full object-cover" alt="ID Front" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
                   </div>
                 </div>
                 <div className="space-y-4 text-right">
                   <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الخلفي (Back)</Label>
                   <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {selectedVerification?.idCardBack ? <img src={selectedVerification.idCardBack} className="w-full h-full object-cover" alt="ID Back" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
+                    {(idDocs?.back || selectedVerification?.idCardBack) ? <img src={idDocs?.back || selectedVerification.idCardBack} className="w-full h-full object-cover" alt="ID Back" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
                   </div>
                 </div>
               </div>
