@@ -120,10 +120,19 @@ exports.listCourseProgress = onCall(async (request) => {
 // ------------------------------------------------------------------ الشهادات (للكورسات المسجلة فقط)
 const CERT_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 const newCertNo = () => 'FHM-' + Array.from(crypto.randomBytes(10)).map((b) => CERT_ALPHABET[b % CERT_ALPHABET.length]).join('');
-const certView = (c) => ({
+const CERT_SETTINGS_DOC = ['settings', 'certificate'];
+let _certSettings = { at: 0, v: {} };
+const getCertSettings = async () => {
+  if (Date.now() - _certSettings.at < 60000) return _certSettings.v;
+  const v = (await db.collection(CERT_SETTINGS_DOC[0]).doc(CERT_SETTINGS_DOC[1]).get()).data() || {};
+  _certSettings = { at: Date.now(), v };
+  return v;
+};
+const certView = (c, st = {}) => ({
   certNo: c.certNo, courseId: c.courseId, learnerName: c.learnerName, learnerId: c.learnerId || '', courseTitle: c.courseTitle,
   instructorName: c.instructorName || '', description: c.description || '', days: c.days, hours: c.hours,
-  issuedAtMs: c.issuedAtMs, startedAtMs: c.startedAtMs || null, completedAtMs: c.completedAtMs || null, signatureUrl: c.signatureUrl || '',
+  issuedAtMs: c.issuedAtMs, startedAtMs: c.startedAtMs || null, completedAtMs: c.completedAtMs || null,
+  signatureUrl: c.signatureUrl || st.signatureUrl || '', sealUrl: c.sealUrl || st.sealUrl || '',
 });
 
 /** تصدر الشهادة مرة واحدة فقط لو الطالب أتم 100% فعلاً (من courseProgress)، وتفضل ثابتة. */
@@ -175,14 +184,15 @@ exports.claimCertificate = onCall(async (request) => {
     throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');
   }
   const c = await issueCertificate(uid, courseId);
-  return { ok: true, certificate: certView(c) };
+  return { ok: true, certificate: certView(c, await getCertSettings()) };
 });
 
 /** كل شهاداتي. */
 exports.getMyCertificates = onCall(async (request) => {
   const uid = reqUid(request);
   const snap = await db.collection('certificates').where('uid', '==', uid).limit(100).get();
-  const items = snap.docs.map((d) => certView(d.data())).sort((a, b) => Number(b.issuedAtMs) - Number(a.issuedAtMs));
+  const st = await getCertSettings();
+  const items = snap.docs.map((d) => certView(d.data(), st)).sort((a, b) => Number(b.issuedAtMs) - Number(a.issuedAtMs));
   return { ok: true, items };
 });
 
@@ -197,6 +207,128 @@ exports.verifyCertificate = onCall(async (request) => {
   const p = (await db.collection('purchases').doc(`${idx.uid}_${idx.courseId}`).get()).data() || {};
   const revoked = c.revoked === true || ['refunded', 'refunding'].includes(String(p.status || ''));
   return { ok: true, found: true, status: revoked ? 'revoked' : 'valid', learnerName: c.learnerName, courseTitle: c.courseTitle, issuedAtMs: c.issuedAtMs };
+});
+
+// ------------------------------------------------------------------ إدارة الشهادات (للأدمن)
+const requireAdminUid = async (request) => {
+  const uid = reqUid(request);
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  return uid;
+};
+const strip0 = (d) => d.replace(/^0+/, '');
+const phoneVariants = (raw) => {
+  const d = String(raw || '').replace(/\D/g, '');
+  if (d.length < 6) return [];
+  const t = strip0(d.startsWith('00') ? d.slice(2) : d);
+  return [...new Set([d, t, '0' + t, '20' + t, '+' + t])].slice(0, 10);
+};
+
+/** قائمة كل الشهادات + بحث. data: { q?: إيميل | رقم الحساب | هاتف | رقم الشهادة | اسم } */
+exports.adminListCertificates = onCall(async (request) => {
+  await requireAdminUid(request);
+  const q = String(request.data?.q || '').trim().slice(0, 100);
+  let docs = [];
+  const seen = new Set();
+  const add = (d) => { if (d && d.exists && !seen.has(d.id)) { seen.add(d.id); docs.push(d); } };
+  if (!q) {
+    const snap = await db.collection('certificates').orderBy('issuedAtMs', 'desc').limit(100).get();
+    snap.docs.forEach(add);
+  } else {
+    const upper = q.toUpperCase();
+    if (/^FHM-[A-Z0-9]{4,10}$/.test(upper)) {
+      const idx = (await db.collection('certificateIndex').doc(upper).get()).data();
+      if (idx) add(await db.collection('certificates').doc(`${idx.uid}_${idx.courseId}`).get());
+    }
+    const uids = new Set();
+    if (q.includes('@')) {
+      for (const e of [q, q.toLowerCase()]) {
+        (await db.collection('users').where('email', '==', e).limit(5).get()).docs.forEach((u) => uids.add(u.id));
+      }
+    }
+    const digits = q.replace(/\D/g, '');
+    if (digits.length >= 3 && !q.includes('@') && !/^FHM-/i.test(q)) {
+      const pubVals = [digits, Number(digits)].filter((v) => v !== '' && !(typeof v === 'number' && !Number.isFinite(v)));
+      for (const v of pubVals) {
+        (await db.collection('users').where('publicId', '==', v).limit(5).get()).docs.forEach((u) => uids.add(u.id));
+      }
+      const pv = phoneVariants(q);
+      if (pv.length) (await db.collection('users').where('phoneNumber', 'in', pv).limit(10).get()).docs.forEach((u) => uids.add(u.id));
+    }
+    if (uids.size === 0 && /^[a-zA-Z0-9_-]{20,40}$/.test(q)) uids.add(q);
+    for (const uid of [...uids].slice(0, 10)) {
+      (await db.collection('certificates').where('uid', '==', uid).limit(50).get()).docs.forEach(add);
+    }
+    if (!docs.length) {
+      // بحث بالاسم داخل آخر 300 شهادة
+      const ql = q.toLowerCase();
+      const snap = await db.collection('certificates').orderBy('issuedAtMs', 'desc').limit(300).get();
+      snap.docs.forEach((d) => { const c = d.data(); if (String(c.learnerName || '').toLowerCase().includes(ql) || String(c.courseTitle || '').toLowerCase().includes(ql)) add(d); });
+      docs = docs.slice(0, 100);
+    }
+  }
+  const st = await getCertSettings();
+  const cache = {};
+  const items = [];
+  for (const d of docs.slice(0, 100)) {
+    const c = d.data();
+    if (!(c.uid in cache)) {
+      const u = (await db.collection('users').doc(c.uid).get()).data() || {};
+      cache[c.uid] = { email: String(u.email || ''), phone: String(u.phoneNumber || ''), publicId: String(u.publicId || '') };
+    }
+    items.push({ ...certView(c, st), uid: c.uid, revoked: c.revoked === true, rawSignatureUrl: c.signatureUrl || '', rawSealUrl: c.sealUrl || '', ...cache[c.uid] });
+  }
+  items.sort((a, b) => Number(b.issuedAtMs) - Number(a.issuedAtMs));
+  return { ok: true, items, settings: { sealUrl: st.sealUrl || '', signatureUrl: st.signatureUrl || '' } };
+});
+
+const clampStr = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const okUrl = (v) => {
+  const u = String(v || '').trim();
+  if (!u) return '';
+  if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u) && u.length <= 350000) return u;
+  if (/^https:\/\//.test(u) && u.length <= 1000) return u;
+  throw new HttpsError('invalid-argument', 'صورة غير صالحة (PNG/JPG/WebP وحجمها صغير)');
+};
+
+/** تعديل بيانات شهادة. data: { certNo, fields: {...} } */
+exports.adminUpdateCertificate = onCall(async (request) => {
+  const adminUid = await requireAdminUid(request);
+  const certNo = String(request.data?.certNo || '').trim().toUpperCase();
+  const f = request.data?.fields || {};
+  const idx = (await db.collection('certificateIndex').doc(certNo).get()).data();
+  if (!idx) throw new HttpsError('not-found', 'الشهادة غير موجودة');
+  const ref = db.collection('certificates').doc(`${idx.uid}_${idx.courseId}`);
+  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'الشهادة غير موجودة');
+  const patch = {};
+  if ('learnerName' in f) { patch.learnerName = clampStr(f.learnerName, 80); if (!patch.learnerName) throw new HttpsError('invalid-argument', 'الاسم مطلوب'); }
+  if ('learnerId' in f) patch.learnerId = clampStr(f.learnerId, 30);
+  if ('courseTitle' in f) { patch.courseTitle = clampStr(f.courseTitle, 120); if (!patch.courseTitle) throw new HttpsError('invalid-argument', 'اسم الكورس مطلوب'); }
+  if ('instructorName' in f) patch.instructorName = clampStr(f.instructorName, 80);
+  if ('description' in f) patch.description = clampStr(f.description, 220);
+  for (const k of ['days', 'hours']) if (k in f) { const n = Number(f[k]); if (!Number.isFinite(n) || n < 0 || n > 100000) throw new HttpsError('invalid-argument', 'رقم غير صحيح'); patch[k] = Math.round(n * 10) / 10; }
+  for (const k of ['issuedAtMs', 'startedAtMs', 'completedAtMs']) if (k in f && f[k] !== null && f[k] !== '') { const n = Number(f[k]); if (!Number.isFinite(n) || n < 1e12 || n > 4e12) throw new HttpsError('invalid-argument', 'تاريخ غير صحيح'); patch[k] = Math.floor(n); }
+  if ('signatureUrl' in f) patch.signatureUrl = okUrl(f.signatureUrl);
+  if ('sealUrl' in f) patch.sealUrl = okUrl(f.sealUrl);
+  if ('revoked' in f) patch.revoked = f.revoked === true;
+  if (!Object.keys(patch).length) throw new HttpsError('invalid-argument', 'مفيش تعديلات');
+  patch.updatedAt = FV.serverTimestamp(); patch.updatedBy = adminUid;
+  await ref.set(patch, { merge: true });
+  await db.collection('adminLogs').add({ action: 'certificate_edited', details: `تعديل الشهادة ${certNo}: ${Object.keys(patch).filter((k) => !['updatedAt', 'updatedBy'].includes(k)).join(', ')}`, adminId: adminUid, timestamp: FV.serverTimestamp() }).catch(() => {});
+  return { ok: true, certificate: certView((await ref.get()).data(), await getCertSettings()) };
+});
+
+/** إعدادات عامة للشهادات: ختم المنصة وإمضاء افتراضي. data: { sealUrl?, signatureUrl? } (نص فاضي = حذف) */
+exports.adminSetCertificateSettings = onCall(async (request) => {
+  const adminUid = await requireAdminUid(request);
+  const patch = {};
+  if ('sealUrl' in (request.data || {})) patch.sealUrl = okUrl(request.data.sealUrl);
+  if ('signatureUrl' in (request.data || {})) patch.signatureUrl = okUrl(request.data.signatureUrl);
+  if (!Object.keys(patch).length) throw new HttpsError('invalid-argument', 'مفيش تعديلات');
+  patch.updatedAt = FV.serverTimestamp(); patch.updatedBy = adminUid;
+  await db.collection(CERT_SETTINGS_DOC[0]).doc(CERT_SETTINGS_DOC[1]).set(patch, { merge: true });
+  _certSettings = { at: 0, v: {} };
+  await db.collection('adminLogs').add({ action: 'certificate_settings', details: 'تعديل ختم/إمضاء الشهادات', adminId: adminUid, timestamp: FV.serverTimestamp() }).catch(() => {});
+  return { ok: true };
 });
 
 exports._lessonIds = lessonIds;
