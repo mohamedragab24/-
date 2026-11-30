@@ -170,14 +170,17 @@ async function pushToUser(uid, title, body, extra = {}) {
 
 // إشعار داخل التطبيق (subcollection للتطبيق + collection مسطّح للموقع) + push
 async function notify(uid, title, body, extra = {}, docId) {
+  let nid = '';
   try {
     const col = db.collection('users').doc(uid).collection('notifications');
     const id = docId || col.doc().id;
     const data = { title, body, read: false, createdAt: FV.serverTimestamp(), ...extra };
     await col.doc(id).set(data, { merge: true });
     await db.collection('notifications').doc(`${uid}_${id}`).set({ ...data, userId: uid }, { merge: true });
+    nid = id;
   } catch (e) { console.error('notify failed', e); }
-  await pushToUser(uid, title, body, extra);
+  // نفس معرّف الإشعار في الـ push، عشان التطبيق ما يكرّرش النسخة (يكتب بنفس الـ id)
+  await pushToUser(uid, title, body, { ...extra, ...(nid ? { notificationId: nid } : {}) });
 }
 
 async function collectR2Keys(groupRef) {
