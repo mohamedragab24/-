@@ -1,5 +1,5 @@
 /**
- * إلغاء الاشتراك واسترداد المبلغ خلال 24 ساعة من إتمام الشراء.
+ * إلغاء الاشتراك واسترداد المبلغ خلال 14 يومًا من إتمام الشراء، بشرط ألا يتجاوز التقدم 25% وألا يكون الكورس مكتملًا أو صدرت له شهادة (التقدم من courseProgress).
  * الحالات: pending (قيد المراجعة) → approved/refunding (جارٍ الاسترداد) → refunded (مسترد) | refund_failed (فشل الاسترداد) | rejected (مرفوض + سبب).
  * - الدفع من المحفظة: يُسترد تلقائيًا لمحفظة المستخدم داخل transaction ويُسجَّل رقم العملية.
  * - الدفع بوسيلة خارجية: يُحوَّل للإدارة لتنفيذ التحويل يدويًا ثم تأكيده بإيصال/ملاحظة.
@@ -11,7 +11,8 @@ const admin = require('firebase-admin');
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const HOUR = 60 * 60 * 1000;
-const WINDOW_MS = 24 * HOUR;
+const WINDOW_MS = 14 * 24 * HOUR;
+const MAX_REFUND_PROGRESS = 25;
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const reqUid = (request) => {
@@ -50,7 +51,12 @@ exports.requestCourseRefund = onCall(async (request) => {
     const boughtAt = purchaseTimeMs(pd);
     if (!boughtAt) throw new HttpsError('failed-precondition', 'تعذر تحديد وقت الشراء، تواصل مع الدعم');
     const now = Date.now(); // وقت الخادم
-    if (now - boughtAt > WINDOW_MS) throw new HttpsError('deadline-exceeded', 'انتهت مهلة طلب الاسترداد (24 ساعة من الشراء)');
+    if (now - boughtAt > WINDOW_MS) throw new HttpsError('deadline-exceeded', 'انتهت مهلة طلب الاسترداد (14 يومًا من الشراء)');
+    const [prog, cert] = [await tx.get(db.collection('courseProgress').doc(`${uid}_${courseId}`)), await tx.get(db.collection('certificates').doc(`${uid}_${courseId}`))];
+    const pg = prog.data() || {};
+    if (cert.exists) throw new HttpsError('failed-precondition', 'سقط حق الاسترداد لأن شهادة الكورس صدرت');
+    if (pg.completedAtMs || Number(pg.percent || 0) >= 100) throw new HttpsError('failed-precondition', 'سقط حق الاسترداد لأنك أتممت الكورس');
+    if (Number(pg.percent || 0) > MAX_REFUND_PROGRESS) throw new HttpsError('failed-precondition', `سقط حق الاسترداد لأن تقدمك تجاوز ${MAX_REFUND_PROGRESS}% من الكورس`);
     let amount = Number(pd.amountPaid);
     let method = String(pd.paymentMethod || '');
     if (pd.paymentId) {
