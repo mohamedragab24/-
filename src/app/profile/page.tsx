@@ -146,7 +146,12 @@ export default function ProfilePage() {
   const confirmPhoneCode = async () => {
     setPvBusy(true);
     try {
-      const res: any = await httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: fullPhone, code: pvCode });
+      const verifyOnce = () => httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: fullPhone, code: pvCode });
+      let res: any;
+      try { res = await verifyOnce(); } catch (err: any) {
+        // بعد الرجوع من واتساب الموبايل ممكن الاتصال يكون اتقطع: نعيد المحاولة مرة
+        if (/fetch|network|اتصال|unavailable/i.test(String(err?.message || "") + String(err?.code || ""))) { await new Promise((r) => setTimeout(r, 1500)); res = await verifyOnce(); } else { throw err; }
+      }
       if (!res?.data?.ok || !res?.data?.proof) throw new Error("الكود غير صحيح");
       await httpsCallable(getFunctions(), "markPhoneVerified")({ phone: fullPhone, proof: res.data.proof });
       setPvSent(false);
@@ -260,7 +265,7 @@ export default function ProfilePage() {
               </div>
               <div className="space-y-2">
                 <Label className="font-black">رقم الهاتف</Label>
-                <div className="flex gap-2" dir="ltr">
+                <div className="flex flex-wrap gap-2" dir="ltr">
                   <div className="w-32 shrink-0">
                     <Select value={phoneCountry} onValueChange={setPhoneCountry}>
                       <SelectTrigger className="h-14 rounded-xl border-2 font-black">
@@ -276,18 +281,18 @@ export default function ProfilePage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <Input value={formData.phoneNumber} onChange={(e)=>{ const n = normalizePhoneInput(phoneCountry, e.target.value); if (n.code !== phoneCountry) setPhoneCountry(n.code); setFormData({...formData, phoneNumber: n.local}); }} placeholder={`${getCountry(phoneCountry)?.length} أرقام بدون 0 البداية`} maxLength={getCountry(phoneCountry)?.length} className="h-14 rounded-xl border-2 font-mono flex-1" dir="ltr" />
+                  <Input value={formData.phoneNumber} onChange={(e)=>{ const n = normalizePhoneInput(phoneCountry, e.target.value); if (n.code !== phoneCountry) setPhoneCountry(n.code); setFormData({...formData, phoneNumber: n.local}); }} placeholder={`${getCountry(phoneCountry)?.length} أرقام بدون 0 البداية`} maxLength={getCountry(phoneCountry)?.length} className="h-14 rounded-xl border-2 font-mono flex-1 min-w-[9rem]" dir="ltr" />
                   {phoneVerified ? (
                     <Badge className="h-14 px-4 rounded-xl bg-emerald-600 text-white font-bold gap-1"><CheckCircle2 size={16} /> موثّق</Badge>
                   ) : (
-                    <>
-                    <Button type="button" onClick={startInboundPhoneCode} disabled={pvBusy || pvCountdown > 0} className="h-14 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700">
+                    <div className="flex gap-2 w-full">
+                    <Button type="button" onClick={startInboundPhoneCode} disabled={pvBusy || pvCountdown > 0} className="h-14 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 flex-1">
                       {pvBusy ? <Loader2 className="animate-spin" size={18} /> : pvCountdown > 0 ? `إعادة المحاولة بعد ${pvCountdown}` : "توثيق برسالة واتساب"}
                     </Button>
                     <Button type="button" onClick={sendPhoneCode} disabled={pvBusy || pvCountdown > 0} variant="outline" className="h-14 rounded-xl font-bold border-primary text-primary">
                       إرسال كود
                     </Button>
-                    </>
+                    </div>
                   )}
                 </div>
                 {!phoneVerified && pvSent && (
