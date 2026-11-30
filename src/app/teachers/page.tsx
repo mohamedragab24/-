@@ -124,7 +124,7 @@ export default function TeachersPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 max-w-7xl mx-auto">
         {isLoading ? (
-          <div className="col-span-full py-20 text-center animate-pulse font-bold text-xl">جاري البحث عن المدرسين...</div>
+          <div className="col-span-full py-20 text-center animate-pulse font-bold text-xl">جاري البحث عن المفهمين...</div>
         ) : filteredTeachers?.map((teacher) => (
           <Card key={teacher.id} className="rounded-xl overflow-hidden shadow-sm border-none flex flex-col items-center p-6 bg-white text-center hover:shadow-md transition-shadow">
             <div className="relative mb-4">
