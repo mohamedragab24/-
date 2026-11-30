@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { VerifiedBadge } from "@/components/verified-badge";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -139,7 +140,7 @@ export default function HomePage() {
             <div className="flex items-center gap-4 justify-end md:justify-start">
               <span className="text-4xl md:text-7xl font-black text-primary tracking-tighter">{profile.fullName}</span>
               {profile.isVerified && (
-                <ShieldCheck className="h-10 w-10 md:h-12 md:w-12 text-blue-500 fill-blue-500/10" />
+                <VerifiedBadge className="h-10 w-10 md:h-12 md:w-12 text-blue-500 fill-blue-500/10" />
               )}
             </div>
           </div>
