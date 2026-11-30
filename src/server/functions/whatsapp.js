@@ -665,6 +665,41 @@ function extractInbound(m) {
 }
 
 
+// ===== توثيق الرقم برسالة واردة: المستخدم يبعت «كود التحقق» والبوت يرد بالكود في نفس المحادثة =====
+const INBOUND_OTP_TRIGGER = /^كود\s*التحقق[.!؟?]*$/;
+const inboundOtpFallbackRate = new Map(); // رقم -> آخر رد "مفيش طلب" (تصفير عند كل إعادة نشر، مقبول)
+
+async function replyInboundOtp({ waId, io }) {
+  let d = null;
+  let ref = null;
+  try {
+    ref = db().collection('whatsappOtps').doc(waId);
+    const snap = await ref.get();
+    d = snap.exists ? snap.data() : null;
+  } catch (e) {
+    console.error('inbound otp lookup failed', e);
+    return;
+  }
+  const expMs = d && d.expiresAt && typeof d.expiresAt.toMillis === 'function' ? d.expiresAt.toMillis() : 0;
+  if (d && d.channel === 'inbound' && d.plain && expMs > Date.now()) {
+    const replies = Number(d.inboundReplies || 0);
+    if (replies < 3) {
+      await ref.set({ inboundReplies: replies + 1, lastInboundReplyAt: now() }, { merge: true }).catch(() => {});
+      await io.text(waId, `كود التحقق بتاعك: ${d.plain}\nصالح 5 دقايق. ارجع للمنصة واكتبه في خانة التوثيق.`);
+    } else {
+      await io.text(waId, 'كودك اتبعت في المحادثة دي قبل كده. لو مش لاقيه، اطلب كود جديد من صفحة التوثيق في المنصة.');
+    }
+    return;
+  }
+  // مفيش طلب شغال للرقم ده: رد إرشادي واحد كل دقيقتين بحد أقصى
+  const last = inboundOtpFallbackRate.get(waId) || 0;
+  if (Date.now() - last >= 2 * 60 * 1000) {
+    inboundOtpFallbackRate.set(waId, Date.now());
+    if (inboundOtpFallbackRate.size > 500) inboundOtpFallbackRate.delete(inboundOtpFallbackRate.keys().next().value);
+    await io.text(waId, 'مفيش طلب كود توثيق شغال للرقم ده. افتح المنصة واطلب التوثيق الأول، وبعدين ابعت «كود التحقق» هنا.');
+  }
+}
+
 /**
  * رسالة واردة من خدمة الربط (whatsapp-web.js) — نفس منطق البوت لكن بدون Cloud API:
  * يرجّع الردود في المصفوفة replies عشان الخدمة تبعتهم من جلستها.
@@ -672,6 +707,13 @@ function extractInbound(m) {
 async function handleBridgeMessage({ from, name, text, messageId, type, choiceId }) {
   const waId = normalizePhone(from);
   if (!waId) return { ok: false, error: 'no_sender', replies: [] };
+
+  // طلب كود التوثيق من نفس المحادثة: أولوية على أي منطق بوت تاني (شغال حتى لو المحادثة محوّلة للدعم)
+  if (!choiceId && (!type || type === 'text') && INBOUND_OTP_TRIGGER.test(String(text || '').trim())) {
+    const otpIo = collectorIO();
+    await replyInboundOtp({ waId, io: otpIo });
+    return { ok: true, inboundOtp: true, replies: otpIo.out };
+  }
 
   const id = String(messageId || `web_${waId}_${Date.now()}`);
   let m;
