@@ -102,6 +102,30 @@ function LoginContent() {
     return () => clearTimeout(t);
   }, [otpCountdown]);
 
+  const startInboundOtp = async () => {
+    const v = validatePhone(countryCode, phoneNumber);
+    if (!v.valid) {
+      toast({ variant: "destructive", title: "رقم هاتف غير صحيح", description: v.msg });
+      return;
+    }
+    const w = typeof window !== "undefined" ? window.open("", "_blank") : null;
+    setOtpBusy(true);
+    try {
+      const res: any = await httpsCallable(getFunctions(), "sendWhatsappOtp")({ phone: buildWaNumber(countryCode, phoneNumber), purpose: "register", mode: "inbound" });
+      const bot = String(res?.data?.bot || "");
+      const url = `https://wa.me/${bot}?text=${encodeURIComponent("كود التحقق")}`;
+      if (w) w.location.href = url; else if (typeof window !== "undefined") window.location.href = url;
+      setOtpSent(true);
+      setOtpCountdown(60);
+      toast({ title: "افتح واتساب وابعت الرسالة", description: "هيرد عليك البوت بالكود، اكتبه هنا." });
+    } catch (e: any) {
+      if (w) w.close();
+      toast({ variant: "destructive", title: "مقدرناش نجهز الكود", description: e?.message || "جرّب تاني بعد شوية." });
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
   const sendOtpCode = async () => {
     const v = validatePhone(countryCode, phoneNumber);
     if (!v.valid) {
@@ -386,13 +410,22 @@ function LoginContent() {
                     <>
                       <Button
                         type="button"
+                        onClick={startInboundOtp}
+                        disabled={otpBusy || otpCountdown > 0}
+                        className="w-full h-12 rounded-xl gap-2 font-black bg-emerald-600 hover:bg-emerald-700"
+                      >
+                        {otpBusy ? <Loader2 className="animate-spin" size={18} /> : <MessageCircle size={18} />}
+                        {otpCountdown > 0 ? `إعادة المحاولة بعد ${otpCountdown} ثانية` : "وثّق برسالة على واتساب (الأسهل)"}
+                      </Button>
+                      <Button
+                        type="button"
                         variant="outline"
                         onClick={sendOtpCode}
                         disabled={otpBusy || otpCountdown > 0}
                         className="w-full h-12 rounded-xl gap-2 font-black"
                       >
                         {otpBusy ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
-                        {otpCountdown > 0 ? `إعادة الإرسال بعد ${otpCountdown} ثانية` : otpSent ? "إرسال كود جديد" : "أرسل كود على واتساب"}
+                        {otpBusy ? "..." : "أو ابعتلي الكود على واتساب"}
                       </Button>
 
                       {otpSent && (
@@ -417,7 +450,7 @@ function LoginContent() {
                       )}
 
                       <p className="text-[11px] font-bold text-muted-foreground">
-                        هيوصلك كود من 6 أرقام على واتساب الرقم اللي كتبته. لو الرقم مش عليه واتساب، غيّر الرقم.
+                        اضغط الزر الأخضر، ابعت الرسالة الجاهزة من نفس الرقم، والبوت هيرد بكود من 6 أرقام اكتبه هنا.
                       </p>
                     </>
                   )}
