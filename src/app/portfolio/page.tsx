@@ -1,5 +1,6 @@
 "use client";
 import { usePublicProfiles } from "@/lib/public-profiles";
+import { VerifiedBadge } from "@/components/verified-badge";
 
 import { useState, useMemo } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
@@ -202,7 +203,7 @@ export default function GlobalPortfolioPage() {
                   <div className="flex flex-col">
                     <p className="text-sm text-zinc-400 font-bold flex items-center gap-1">
                       {teacher?.fullName}
-                      {teacher?.isVerified && <ShieldCheck size={14} className="text-blue-500" />}
+                      {teacher?.isVerified && <VerifiedBadge size={14} className="text-blue-500" />}
                     </p>
                     <p className="text-xs text-zinc-300 font-bold mt-1">{item.categorySub || item.category || "خبير تعليمي"}</p>
                   </div>
