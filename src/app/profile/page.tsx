@@ -28,6 +28,8 @@ import { signOut } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { COUNTRIES, validatePhone, normalizePhoneInput, buildWaNumber, splitFullPhone, getCountry } from "@/lib/phone";
 
 export default function ProfilePage() {
   const { user, auth } = useFirebase();
@@ -48,6 +50,7 @@ export default function ProfilePage() {
     bio: "",
     phoneNumber: ""
   });
+  const [phoneCountry, setPhoneCountry] = useState("20");
 
   useEffect(() => {
     if (profile) {
@@ -56,8 +59,10 @@ export default function ProfilePage() {
         birthDate: profile.birthDate ? profile.birthDate.split('T')[0] : "",
         profilePictureUrl: profile.profilePicturePending ? profile.pendingProfilePictureUrl : (profile.profilePictureUrl || ""),
         bio: profile.bio || "",
-        phoneNumber: profile.phoneNumber || ""
+        phoneNumber: splitFullPhone(profile.phoneNumber || "")?.local || String(profile.phoneNumber || "").replace(/\D/g, "")
       });
+      const sp = splitFullPhone(profile.phoneNumber || "");
+      if (sp) setPhoneCountry(sp.code);
     }
   }, [profile]);
 
@@ -82,22 +87,24 @@ export default function ProfilePage() {
     return () => clearTimeout(t);
   }, [pvCountdown]);
 
-  const samePhone = (a: string, b: string) => String(a || "").replace(/\D/g, "").replace(/^0+/, "") === String(b || "").replace(/\D/g, "").replace(/^0+/, "");
-  const phoneChanged = !!profile && !samePhone(formData.phoneNumber, profile.phoneNumber || "");
+  const fullPhone = buildWaNumber(phoneCountry, formData.phoneNumber);
+  const storedPhone = (() => { const s = splitFullPhone(profile?.phoneNumber || ""); return s ? buildWaNumber(s.code, s.local) : String(profile?.phoneNumber || "").replace(/\D/g, ""); })();
+  const phoneChanged = !!profile && !!formData.phoneNumber && fullPhone !== storedPhone;
   const phoneVerified = !!profile?.phoneVerified && !phoneChanged;
 
   const sendPhoneCode = async () => {
     if (!userRef || !profile) return;
-    if (String(formData.phoneNumber).replace(/\D/g, "").length < 10) {
-      toast({ variant: "destructive", title: "اكتب رقم صحيح الأول" });
+    const pv = validatePhone(phoneCountry, formData.phoneNumber);
+    if (!pv.valid) {
+      toast({ variant: "destructive", title: "رقم هاتف غير صحيح", description: pv.msg });
       return;
     }
     setPvBusy(true);
     try {
       if (phoneChanged) {
-        await updateDoc(userRef, { phoneNumber: formData.phoneNumber, phoneVerified: false, updatedAt: new Date().toISOString() });
+        await updateDoc(userRef, { phoneNumber: fullPhone, phoneVerified: false, updatedAt: new Date().toISOString() });
       }
-      await httpsCallable(getFunctions(), "sendWhatsappOtp")({ phone: formData.phoneNumber, purpose: "verify" });
+      await httpsCallable(getFunctions(), "sendWhatsappOtp")({ phone: fullPhone, purpose: "verify" });
       setPvSent(true);
       setPvCountdown(60);
       toast({ title: "اتبعت الكود", description: "شوف رسايل واتساب على الرقم ده." });
@@ -112,9 +119,9 @@ export default function ProfilePage() {
   const confirmPhoneCode = async () => {
     setPvBusy(true);
     try {
-      const res: any = await httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: formData.phoneNumber, code: pvCode });
+      const res: any = await httpsCallable(getFunctions(), "verifyWhatsappOtp")({ phone: fullPhone, code: pvCode });
       if (!res?.data?.ok || !res?.data?.proof) throw new Error("الكود غير صحيح");
-      await httpsCallable(getFunctions(), "markPhoneVerified")({ phone: formData.phoneNumber, proof: res.data.proof });
+      await httpsCallable(getFunctions(), "markPhoneVerified")({ phone: fullPhone, proof: res.data.proof });
       setPvSent(false);
       setPvCode("");
       toast({ title: "تم توثيق رقمك ✅" });
@@ -133,7 +140,7 @@ export default function ProfilePage() {
         fullName: formData.fullName,
         birthDate: formData.birthDate ? new Date(formData.birthDate).toISOString() : null,
         bio: formData.bio,
-        phoneNumber: formData.phoneNumber,
+        phoneNumber: formData.phoneNumber ? fullPhone : "",
         ...(phoneChanged ? { phoneVerified: false } : {}),
         updatedAt: new Date().toISOString(),
         needsProfileCompletion: false
@@ -226,8 +233,23 @@ export default function ProfilePage() {
               </div>
               <div className="space-y-2">
                 <Label className="font-black">رقم الهاتف</Label>
-                <div className="flex gap-2">
-                  <Input value={formData.phoneNumber} onChange={(e)=>setFormData({...formData, phoneNumber: e.target.value})} className="h-14 rounded-xl border-2 font-mono" dir="ltr" />
+                <div className="flex gap-2" dir="ltr">
+                  <div className="w-32 shrink-0">
+                    <Select value={phoneCountry} onValueChange={setPhoneCountry}>
+                      <SelectTrigger className="h-14 rounded-xl border-2 font-black">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-80">
+                        {COUNTRIES.map((c) => (
+                          <SelectItem key={`${c.code}-${c.name}`} value={c.code} className="font-bold">
+                            <span className="text-xl ml-2">{c.flag}</span>
+                            <span>+{c.code}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Input value={formData.phoneNumber} onChange={(e)=>{ const n = normalizePhoneInput(phoneCountry, e.target.value); if (n.code !== phoneCountry) setPhoneCountry(n.code); setFormData({...formData, phoneNumber: n.local}); }} placeholder={`${getCountry(phoneCountry)?.length} أرقام بدون 0 البداية`} maxLength={getCountry(phoneCountry)?.length} className="h-14 rounded-xl border-2 font-mono flex-1" dir="ltr" />
                   {phoneVerified ? (
                     <Badge className="h-14 px-4 rounded-xl bg-emerald-600 text-white font-bold gap-1"><CheckCircle2 size={16} /> موثّق</Badge>
                   ) : (
