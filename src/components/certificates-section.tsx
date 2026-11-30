@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Award, Download, Loader2 } from "lucide-react";
+import { Award, Download, Loader2, Share2 } from "lucide-react";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
-import { downloadCertificatePdf, certDate, type CertData } from "@/lib/certificate";
+import { downloadCertificatePdf, shareCertificatePdf, certDate, type CertData } from "@/lib/certificate";
 import { useToast } from "@/hooks/use-toast";
 
 /** قسم «شهاداتي» في الملف الشخصي (بيظهر فقط لو للمستخدم شهادات) */
@@ -38,6 +38,17 @@ export function CertificatesSection() {
               <p className="font-black">{c.courseTitle}</p>
               <p className="text-xs text-muted-foreground font-bold">صدرت في {certDate(c.issuedAtMs)} · {c.certNo}</p>
             </div>
+            <div className="flex gap-2 shrink-0">
+            <Button
+              size="sm" variant="outline" className="rounded-xl font-black gap-2" disabled={busy === c.certNo}
+              onClick={async () => {
+                setBusy(c.certNo);
+                try { await shareCertificatePdf(c); } catch (e: any) { toast({ variant: "destructive", title: "تعذرت مشاركة الشهادة", description: e?.message }); }
+                finally { setBusy(null); }
+              }}
+            >
+              <Share2 size={16} /> مشاركة
+            </Button>
             <Button
               size="sm" className="rounded-xl font-black gap-2" disabled={busy === c.certNo}
               onClick={async () => {
@@ -48,6 +59,7 @@ export function CertificatesSection() {
             >
               {busy === c.certNo ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />} تحميل
             </Button>
+            </div>
           </div>
         ))}
       </CardContent>
