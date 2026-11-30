@@ -1,6 +1,7 @@
 
 "use client";
 import { usePublicProfiles } from "@/lib/public-profiles";
+import { VerifiedBadge } from "@/components/verified-badge";
 
 import { useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from "@/firebase";
 import { collection, query, where, doc, setDoc } from "firebase/firestore";
@@ -138,7 +139,7 @@ export default function TeachersPage() {
               <div className="flex items-center gap-2 justify-center">
                 <h3 className="text-lg font-bold text-zinc-800 flex items-center gap-1">
                   {teacher.fullName}
-                  {teacher.isVerified && <ShieldCheck className="h-4 w-4 text-blue-500" />}
+                  {teacher.isVerified && <VerifiedBadge className="h-4 w-4 text-blue-500" />}
                 </h3>
               </div>
               <div className="flex items-center gap-1 text-zinc-500 text-sm font-medium">
@@ -182,11 +183,14 @@ export default function TeachersPage() {
                 <div className="text-right flex-1">
                   <h4 className="text-2xl font-black flex items-center gap-2">
                     {selectedTeacher?.fullName}
-                    {selectedTeacher?.isVerified && <ShieldCheck className="h-6 w-6 text-blue-500" />}
+                    {selectedTeacher?.isVerified && <VerifiedBadge className="h-6 w-6 text-blue-500" />}
                   </h4>
                   <Badge className="bg-primary/10 text-primary border-none mt-2 px-4 py-1 font-bold">
                     {selectedTeacher?.specialization || "خبير عام"}
                   </Badge>
+                  {selectedTeacher?.publicId ? (
+                    <a href={`/mufhem/${selectedTeacher.publicId}`} className="block mt-3 text-sm font-black text-primary underline">عرض البروفايل الكامل</a>
+                  ) : null}
                 </div>
               </div>
 
@@ -202,7 +206,7 @@ export default function TeachersPage() {
                   <p className="text-2xl font-black text-blue-700">{completedProjects?.length || 0}</p>
                 </div>
                 <div className="bg-zinc-100 p-4 rounded-2xl text-center flex flex-col items-center justify-center">
-                  {selectedTeacher?.isVerified ? <ShieldCheck className="text-blue-500 mb-1" size={20} /> : <User className="text-zinc-400 mb-1" size={20} />}
+                  {selectedTeacher?.isVerified ? <VerifiedBadge className="text-blue-500 mb-1" size={20} /> : <User className="text-zinc-400 mb-1" size={20} />}
                   <p className="text-xs text-zinc-600 font-bold">الحالة</p>
                   <p className="text-lg font-black text-zinc-700">{selectedTeacher?.isVerified ? "موثق" : "نشط"}</p>
                 </div>
