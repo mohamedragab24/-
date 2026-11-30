@@ -1,5 +1,6 @@
 
 "use client";
+import { useIdentityGate } from "@/components/identity/identity-gate";
 
 import { useState, useEffect, Suspense } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -32,6 +33,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 type WithdrawalMethod = 'insta_pay' | 'e_wallet' | 'bank_transfer';
 
 function WalletContent() {
+  const gate = useIdentityGate();
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
@@ -65,6 +67,7 @@ function WalletContent() {
 
   const handleTransaction = async () => {
     if (!user || !amount || !profile) return;
+    if (!gate.guard("withdraw")) return;
     const numAmount = Number(amount);
     if (!Number.isFinite(numAmount) || numAmount < 50) { toast({ variant: "destructive", title: "أقل مبلغ للسحب 50 جنيه" }); return; }
     if (numAmount > balance) { toast({ variant: "destructive", title: "رصيد غير كافٍ" }); return; }
@@ -86,6 +89,7 @@ function WalletContent() {
 
   return (
     <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-12 mb-20" dir="rtl">
+      {gate.dialog}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border-r-8 border-primary pr-6">
         <div><h1 className="text-5xl font-black font-headline">محفظة فهمت</h1><p className="text-muted-foreground text-xl">إدارة رصيدك والتحكم في أرباحك.</p></div>
         <div className="bg-green-100 text-green-700 px-6 py-3 rounded-2xl font-black flex items-center gap-3"><ShieldCheck /> معاملات مؤمنة</div>
