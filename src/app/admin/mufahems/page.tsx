@@ -2,6 +2,8 @@
 "use client";
 
 import { useState } from "react";
+import { DeleteUserButton, AdminUserSearch } from "@/components/admin/delete-user";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, where, doc, updateDoc, addDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -165,7 +167,7 @@ export default function AdminMufahems() {
               <div className="flex items-center gap-6 p-6 bg-muted/20 rounded-3xl justify-end">
                 <div className="text-right flex-1">
                   <h4 className="text-2xl font-black flex items-center gap-2 justify-end">
-                    {selectedUser.isVerified && <ShieldCheck className="h-6 w-6 text-blue-500" />}
+                    {selectedUser.isVerified && <VerifiedBadge className="h-6 w-6 text-blue-500" />}
                     {selectedUser.fullName}
                   </h4>
                   <Badge className="bg-accent mt-2 font-black">مفهم معتمد</Badge>
@@ -195,10 +197,12 @@ export default function AdminMufahems() {
               >
                 {isUpdating ? <Loader2 className="animate-spin" /> : (selectedUser.isVerified ? "إلغاء شارة التوثيق" : "توثيق الحساب يدوياً")}
               </Button>
+              <DeleteUserButton uid={selectedUser.id} name={selectedUser.fullName} onDeleted={() => setSelectedUser(null)} />
             </div>
           )}
         </DialogContent>
       </Dialog>
+      <AdminUserSearch />
     </div>
   );
 }
