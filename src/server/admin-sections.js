@@ -91,6 +91,7 @@ const NAV = [
     { label: 'المفهمين', href: '/admin/mufahems', section: 'users' },
     { label: 'المستفهمين', href: '/admin/mustafhems', section: 'users' },
     { label: 'الحسابات وكلمات المرور', href: '/admin/accounts', section: 'users' },
+    { label: 'طلبات حذف الحسابات', href: '/admin/deletion-requests', section: 'admin' },
     { label: 'حظر مستخدم', href: '/admin/user-bans', section: 'users' },
     { label: 'الحظر التلقائي', href: '/admin/auto-bans', section: 'users' },
     { label: 'الرتب والأدمن', href: '/admin/roles', section: 'admin' },
