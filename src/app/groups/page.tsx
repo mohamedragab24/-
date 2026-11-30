@@ -1,4 +1,5 @@
 "use client";
+import { useIdentityGate } from "@/components/identity/identity-gate";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -48,6 +49,7 @@ function GroupCard({ id, g, owner }: { id: string; g: any; owner: boolean }) {
 }
 
 export default function GroupsPage() {
+  const gate = useIdentityGate();
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const router = useRouter();
@@ -87,6 +89,7 @@ export default function GroupsPage() {
   const estimate = (owned || []).filter((g: any) => g.status === "active").reduce((a: number, g: any) => a + estimateWeeklyFee(g.storageBytes, g.memberCount), 0);
 
   const create = async () => {
+    if (!gate.guard("create_group")) return;
     setBusy("create");
     try {
       const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc });
@@ -116,6 +119,7 @@ export default function GroupsPage() {
 
   return (
     <div className="container mx-auto max-w-5xl p-4 md:p-8 space-y-8 font-body" dir="rtl">
+      {gate.dialog}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="border-r-8 border-primary pr-5">
           <h1 className="text-3xl md:text-4xl font-black">المجموعات</h1>
