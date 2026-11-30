@@ -106,6 +106,11 @@ function validateWaNumber(wa) {
   return null;
 }
 
+/** رقم البوت اللي يستقبل طلبات التوثيق (وضع inbound) */
+function botWaNumber() {
+  return String(env('WHATSAPP_BOT_NUMBER') || '201203867635').replace(/[^\d]/g, '');
+}
+
 /** أشكال الرقم اللي ممكن تكون متخزنة في users.phoneNumber */
 function phoneVariants(waNumber) {
   const out = new Set([waNumber]);
@@ -314,10 +319,12 @@ async function sendOtp(request) {
   const data = request?.data || {};
   const waNumber = toWaNumber(data.phone);
   const purpose = String(data.purpose || 'login');
+  const mode = String(data.mode || 'send');
 
   const waInvalid = waNumber ? validateWaNumber(waNumber) : 'رقم الموبايل غير صحيح';
   if (waInvalid) throw httpError('invalid-argument', waInvalid);
   if (!['login', 'verify', 'register', 'test'].includes(purpose)) throw httpError('invalid-argument', 'نوع الطلب غير معروف');
+  if (!['send', 'inbound'].includes(mode)) throw httpError('invalid-argument', 'طريقة الإرسال غير معروفة');
 
   const user = await findUserByPhone(waNumber);
   if (!user && purpose !== 'register' && purpose !== 'test') {
@@ -360,6 +367,19 @@ async function sendOtp(request) {
     },
     { merge: true }
   );
+
+  if (mode === 'inbound') {
+    // التوثيق يبدأ من المستخدم: يفتح محادثة واتساب مع البوت ويبعت «كود التحقق»، والبوت يرد بالكود.
+    // النص الصريح يتخزن مؤقتًا هنا (وصول للسيرفر/الأدمن فقط) ويُمسح مع الوثيقة عند التحقق أو انتهاء الصلاحية أو أول طلب جديد.
+    await ref.set({ channel: 'inbound', plain: code, inboundReplies: 0 }, { merge: true });
+    return {
+      ok: true,
+      mode: 'inbound',
+      phone: waNumber,
+      bot: botWaNumber(),
+      expiresInSeconds: Math.round(ttlMs() / 1000),
+    };
+  }
 
   let delivered;
   try {
