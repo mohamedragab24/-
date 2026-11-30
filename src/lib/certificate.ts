@@ -194,7 +194,7 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
 
   // تذييل: تاريخ الإصدار + المعرّفات + توضيح
   txt(`تاريخ الإصدار: ${certDate(d.issuedAtMs)}  ·  Issued: ${certDate(d.issuedAtMs)}`, 2272, `600 38px ${AR}`, INK);
-  const ids = `Learner ID: ${d.learnerId || "-"}   |   Certificate ID: ${d.certNo}`;
+  const ids = `Learner ID: ${d.learnerId || "-"}   |   Certification ID: ${d.certNo}`;
   txt(ids, 2314, `500 34px 'Courier New', monospace`, BRAND_DARK, "ltr");
   txt("هذه شهادة إتمام كورس على منصة فهمت. للتحقق: امسح الرمز أو ادخل fahemt.online/verify-certificate", 2346, `400 26px ${AR}`, MUTED);
 }
@@ -232,11 +232,32 @@ export function jpegToPdf(jpeg: Uint8Array, wPx: number, hPx: number): Blob {
   return new Blob(parts as BlobPart[], { type: "application/pdf" });
 }
 
-export async function downloadCertificatePdf(d: CertData): Promise<void> {
+export async function buildCertificatePdf(d: CertData): Promise<Blob> {
   const canvas = document.createElement("canvas");
   await renderCertificate(canvas, d);
   const jpeg = dataUrlToBytes(canvas.toDataURL("image/jpeg", 0.93));
-  const blob = jpegToPdf(jpeg, W, H);
+  return jpegToPdf(jpeg, W, H);
+}
+
+/** مشاركة الشهادة كملف PDF عبر Web Share API. لو الجهاز ما يدعمش مشاركة الملفات بينزّلها. يرجّع "shared" أو "downloaded". */
+export async function shareCertificatePdf(d: CertData): Promise<"shared" | "downloaded" | "cancelled"> {
+  const blob = await buildCertificatePdf(d);
+  const file = new File([blob], `fahemt-certificate-${d.certNo}.pdf`, { type: "application/pdf" });
+  const nav: any = typeof navigator !== "undefined" ? navigator : null;
+  if (nav?.share && nav.canShare?.({ files: [file] })) {
+    try {
+      await nav.share({ files: [file], title: `شهادة إتمام: ${d.courseTitle}`, text: `شهادتي من منصة فهمت. للتحقق: ${SITE_ORIGIN}/verify-certificate?certNo=${d.certNo}` });
+      return "shared";
+    } catch (e: any) {
+      if (e?.name === "AbortError") return "cancelled";
+    }
+  }
+  await downloadCertificatePdf(d);
+  return "downloaded";
+}
+
+export async function downloadCertificatePdf(d: CertData): Promise<void> {
+  const blob = await buildCertificatePdf(d);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `fahemt-certificate-${d.certNo}.pdf`;
