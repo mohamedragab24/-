@@ -1129,3 +1129,4 @@ Object.assign(exports, require('./staff-admin'));
 Object.assign(exports, require('./whatsapp-complaints'));
 Object.assign(exports, require('./public-profiles'));
 Object.assign(exports, require('./identity'));
+Object.assign(exports, require('./account-deletion'));
