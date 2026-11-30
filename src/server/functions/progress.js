@@ -154,7 +154,7 @@ async function issueCertificate(uid, courseId, prog) {
   const startedAtMs = Number(pg.startedAtMs || pg.completedAtMs);
   const days = Math.max(1, Math.floor((Number(pg.completedAtMs) - startedAtMs) / 86400000) + 1);
   const data = {
-    uid, courseId, certNo: '', learnerName: String(u.fullName || u.name || '').trim() || 'طالب فهمت', learnerId: String(u.publicId || ''),
+    uid, courseId, certNo: '', learnerName: String(u.fullName || u.name || '').trim() || 'طالب فهمت', learnerId: String(u.publicId || u.public_id || ''),
     courseTitle: String(c.title || ''), instructorName: String(c.instructorName || ''),
     description: String(c.description || '').replace(/\s+/g, ' ').slice(0, 220), signatureUrl: String(c.certSignatureUrl || ''),
     days, hours, startedAtMs, completedAtMs: Number(pg.completedAtMs), issuedAtMs: Date.now(), createdAt: FV.serverTimestamp(),
@@ -184,15 +184,31 @@ exports.claimCertificate = onCall(async (request) => {
     throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');
   }
   const c = await issueCertificate(uid, courseId);
-  return { ok: true, certificate: certView(c, await getCertSettings()) };
+  const cv = { ...certView(c, await getCertSettings()), uid };
+  await withLearnerId([cv]);
+  delete cv.uid; cv.certificationId = cv.certNo;
+  return { ok: true, certificate: cv };
 });
+
+/** لو الشهادة اتصدرت وقتها بدون publicId، نكمله من حساب الطالب (من غير ما نغيّر أي حاجة تانية). */
+const withLearnerId = async (items) => {
+  const cache = {};
+  for (const it of items) {
+    if (it.learnerId || !it.uid) continue;
+    if (!(it.uid in cache)) cache[it.uid] = String(((await db.collection('users').doc(it.uid).get()).data() || {}).publicId || '');
+    it.learnerId = cache[it.uid];
+  }
+  return items;
+};
 
 /** كل شهاداتي. */
 exports.getMyCertificates = onCall(async (request) => {
   const uid = reqUid(request);
   const snap = await db.collection('certificates').where('uid', '==', uid).limit(100).get();
   const st = await getCertSettings();
-  const items = snap.docs.map((d) => certView(d.data(), st)).sort((a, b) => Number(b.issuedAtMs) - Number(a.issuedAtMs));
+  const items = snap.docs.map((d) => ({ ...certView(d.data(), st), uid: d.data().uid })).sort((a, b) => Number(b.issuedAtMs) - Number(a.issuedAtMs));
+  await withLearnerId(items);
+  items.forEach((i) => { delete i.uid; i.certificationId = i.certNo; });
   return { ok: true, items };
 });
 
