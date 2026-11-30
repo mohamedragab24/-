@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { useAppGate } from "@/components/app-gate";
 import { Users, Plus, Copy, Loader2, Snowflake, MailPlus, Check, X, IdCard, Wallet } from "lucide-react";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee } from "@/lib/groups";
 
@@ -88,8 +89,10 @@ export default function GroupsPage() {
   const unpaidTotal = unpaid.reduce((a: number, b: any) => a + Number(b.fee || 0), 0);
   const estimate = (owned || []).filter((g: any) => g.status === "active").reduce((a: number, g: any) => a + estimateWeeklyFee(g.storageBytes, g.memberCount), 0);
 
-  const create = async () => {
+  const appGate = useAppGate();
+  const create = async (skipGate?: unknown) => {
     if (!gate.guard("create_group")) return;
+    if (skipGate !== true && !appGate.guard("group", () => create(true))) return;
     setBusy("create");
     try {
       const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc });
@@ -120,6 +123,7 @@ export default function GroupsPage() {
   return (
     <div className="container mx-auto max-w-5xl p-4 md:p-8 space-y-8 font-body" dir="rtl">
       {gate.dialog}
+      {appGate.modal}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="border-r-8 border-primary pr-5">
           <h1 className="text-3xl md:text-4xl font-black">المجموعات</h1>
