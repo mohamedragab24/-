@@ -83,8 +83,8 @@ exports.systemCheck = onCall(async (request) => {
   });
 
   await run(checks, 'vercel', 'بيئة التشغيل', async () => {
-    const env = process.env.VERCEL_ENV || 'غير Vercel';
-    return { message: `البيئة: ${env}. ملاحظة: الخطة المجانية تقطع أي عملية بعد 60 ثانية (يؤثر على رفع التسجيلات الكبيرة).` };
+    const env = process.env.VERCEL_ENV ? `Vercel (${process.env.VERCEL_ENV})` : process.env.NETLIFY ? `Netlify (${process.env.CONTEXT || 'production'})` : 'غير معروفة';
+    return { message: `البيئة: ${env}. ملاحظة: أي عملية بتتقطع بعد 60 ثانية (يؤثر على رفع التسجيلات الكبيرة).` };
   });
 
   const failed = checks.filter((c) => c.status === 'fail').length;

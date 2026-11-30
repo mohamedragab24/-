@@ -30,7 +30,7 @@ const msg = (e) => String(e?.message || e).slice(0, 300);
 
 // ---------------------------------------------------------------- صفحة التسجيل (توكن + رابط)
 const pageSecret = () => process.env.REC_PAGE_SECRET || crypto.createHash('sha256').update(`recpage:${process.env.AGORA_APP_CERTIFICATE || ''}`).digest('hex');
-const siteBase = () => String(process.env.REC_PAGE_BASE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).trim().replace(/\/+$/, '');
+const siteBase = () => String(process.env.REC_PAGE_BASE_URL || process.env.PLATFORM_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'https://www.fahemt.online')).trim().replace(/\/+$/, '');
 
 /** توكن قصير العمر يعطي صفحة التسجيل حق قراءة أحداث جلسة واحدة فقط. */
 const signPageToken = (payload) => jwt.sign(payload, pageSecret(), { expiresIn: '9h' });
