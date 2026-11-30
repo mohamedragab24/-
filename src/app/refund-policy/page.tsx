@@ -18,7 +18,7 @@ export default function RefundPolicyPage() {
     { title: "10) معالجة المدفوعات", desc: "يتم رد المبالغ المقبولة أو معالجة المدفوعات عادة خلال 7 إلى 14 يوم عمل حسب وسيلة الدفع المستخدمة والبنك المصدر." },
     { title: "11) وسائل الدفع", desc: "قد تتم عمليات الدفع عبر مزودي خدمات دفع إلكترونية معتمدة مثل: Paymob, Kashier, Vodafone cash, InstaPay, PayPal وغيرها. وتقتصر مسؤولية مزودي الدفع على معالجة العمليات المالية فقط." },
     { title: "12) الامتثال للقوانين", desc: "تلتزم منصة فهمت بالقوانين المعمول بها داخل جمهورية مصر العربية." },
-    { title: "13) التواصل والاستفسارات", desc: "لأي استفسارات أو طلبات تتعلق بالمدفوعات أو الشكاوى يمكن التواصل عبر البريد الإلكتروني: support@fahimt.com" }
+    { title: "13) التواصل والاستفسارات", desc: "لأي استفسارات أو طلبات تتعلق بالمدفوعات أو الشكاوى يمكن التواصل عبر البريد الإلكتروني: support@fahemt.online" }
   ];
 
   return (
@@ -50,7 +50,7 @@ export default function RefundPolicyPage() {
 
       <Card className="rounded-[3rem] bg-zinc-900 text-white p-10 text-center space-y-6 shadow-2xl mt-20">
         <h3 className="text-2xl font-black">للدعم الفني والاستفسارات المالية</h3>
-        <p className="text-primary font-black text-3xl">support@fahimt.com</p>
+        <p className="text-primary font-black text-3xl">support@fahemt.online</p>
       </Card>
     </div>
   );
