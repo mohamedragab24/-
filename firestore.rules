@@ -19,6 +19,10 @@ service cloud.firestore {
     function hasMeDoc() {
       return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
+    // توثيق الهوية (يفرضه الخادم أيضاً): مطلوب لتقديم عرض ورفع كورس
+    function idVerified() {
+      return hasMeDoc() && (meDoc().get('verificationStatus', 'none') == 'verified' || meDoc().get('isVerified', false) == true || meDoc().get('isAdmin', false) == true || meDoc().get('role', '') == 'admin');
+    }
     function isStaffUser() {
       return hasMeDoc() && meDoc().get('isStaff', false) == true;
     }
@@ -52,7 +56,8 @@ service cloud.firestore {
     // منع التصعيد: لا يقدر مستخدم يمنح نفسه صلاحيات أدمن/موظف
     function noPrivCreate() {
       let d = request.resource.data;
-      return d.get('isAdmin', false) != true && d.get('role', '') != 'admin' && d.get('isStaff', false) != true
+      return d.get('verificationStatus', 'none') == 'none' && d.get('isVerified', false) != true
+        && d.get('isAdmin', false) != true && d.get('role', '') != 'admin' && d.get('isStaff', false) != true
         && !('staffSections' in d) && !('adminPermissions' in d);
     }
     function privUnchanged() {
@@ -85,7 +90,9 @@ service cloud.firestore {
     }
     // المستخدم لا يغيّر صورته المعتمدة بنفسه (تُرفع في pendingPhotoUrl وتعتمدها الإدارة)، ولا يغيّر جنسه بعد تحديده
     function userSafeUpdate() {
-      return request.resource.data.get('profilePictureUrl', '') == resource.data.get('profilePictureUrl', '')
+      return request.resource.data.get('verificationStatus', 'none') == resource.data.get('verificationStatus', 'none')
+        && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+        && request.resource.data.get('profilePictureUrl', '') == resource.data.get('profilePictureUrl', '')
         && request.resource.data.get('photoUrl', '') == resource.data.get('photoUrl', '')
         && (resource.data.get('gender', '') == '' || request.resource.data.get('gender', '') == resource.data.get('gender', ''));
     }
@@ -186,7 +193,7 @@ service cloud.firestore {
       allow update: if isSignedIn() || isAdmin();
 
       match /offers/{offerId} {
-        allow create: if isSignedIn() && offerGenderOk(id);
+        allow create: if isSignedIn() && offerGenderOk(id) && idVerified();
         allow read: if true;
         allow update: if isSignedIn() || isAdmin();
       }
@@ -268,6 +275,7 @@ service cloud.firestore {
         isAdmin() ||
         (
           request.resource.data.instructorId == request.auth.uid &&
+          idVerified() &&
           (
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "mufhem" ||
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.mode == "mofahhem" ||
