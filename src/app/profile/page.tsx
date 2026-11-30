@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { signOut } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
+import { CertificatesSection } from "@/components/certificates-section";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COUNTRIES, validatePhone, normalizePhoneInput, buildWaNumber, splitFullPhone, getCountry } from "@/lib/phone";
@@ -312,6 +313,7 @@ export default function ProfilePage() {
             </Button>
           </CardContent>
         </Card>
+        <CertificatesSection />
       </div>
     </div>
   );
