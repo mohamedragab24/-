@@ -523,21 +523,39 @@ async function processOutbox(ref, data) {
       }
       if (lidJid && !lidJid.includes('@')) lidJid += '@lid';
       const targetJid = lidJid || pnJid;
-      await acquireSlot('otp');
-      const sentOtp = await sock.sendMessage(targetJid, { text: String(data.text || '') });
-      log('otp jid', targetJid.replace(/^(\d{6})\d+/, '$1***'), lidJid ? '(lid)' : '(pn)', 'id', String(sentOtp?.key?.id || '').slice(0, 8));
-      if (directSend) {
-        const sid = String(sentOtp?.key?.id || '');
-        const until = Date.now() + 8000;
-        while (Date.now() < until && Number(otpAckStatus.get(sid) || 0) < 3) await new Promise((r) => setTimeout(r, 400));
-        if (Number(otpAckStatus.get(sid) || 0) < 3) {
-          await ref.set({ status: 'failed', error: 'not_delivered', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-          log('otp direct attempt not acked ->', waId);
-          return;
+      const ackDeadline = Date.now() + 10000;
+      async function sendOtpAndWait(jid, waitMs) {
+        await acquireSlot('otp');
+        let sent;
+        try { sent = await sock.sendMessage(jid, { text: String(data.text || '') }); }
+        catch (e) { log('otp send rejected:', String(e.message || e).slice(0, 80)); return { delivered: false, rejected: true }; }
+        const sid = String(sent?.key?.id || '');
+        log('otp jid', jid.replace(/^(\d{6})\d+/, '$1***'), jid.endsWith('@lid') ? '(lid)' : '(pn)', 'id', sid.slice(0, 8));
+        const until = Math.min(ackDeadline, Date.now() + waitMs);
+        while (sid && Date.now() < until) {
+          if (otpAckStatus.has(sid)) {
+            const status = otpAckStatus.get(sid);
+            if (status >= 3) { otpAckStatus.delete(sid); return { delivered: true }; }
+            if (status === 0) { otpAckStatus.delete(sid); return { delivered: false, rejected: true }; }
+          }
+          await new Promise((r) => setTimeout(r, 200));
         }
+        otpAckStatus.delete(sid);
+        return { delivered: false, rejected: false };
+      }
+      let result = await sendOtpAndWait(targetJid, 8000);
+      // Fallback once only after an explicit LID rejection, not an uncertain timeout.
+      if (!result.delivered && result.rejected && lidJid && pnJid !== targetJid && Date.now() < ackDeadline) {
+        log('otp lid rejected, one pn fallback ->', waId);
+        result = await sendOtpAndWait(pnJid, 8000);
+      }
+      if (!result.delivered) {
+        await ref.set({ status: 'failed', error: 'not_delivered', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        log('otp delivery not confirmed ->', waId, result.rejected ? '(rejected)' : '(timeout)');
+        return;
       }
       await ref.set({ status: 'sent', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-      log('otp sent ->', waId, directSend ? '(direct, acked)' : '');
+      log('otp sent ->', waId, '(delivery ack confirmed)');
       return;
     }
     const target = await resolveJid(waId);
