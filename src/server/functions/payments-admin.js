@@ -210,6 +210,7 @@ exports.requestWithdrawal = onCall(async (request) => {
   const me = (await db.collection('users').doc(uid).get()).data() || {};
   const isMufhem = me.role === 'mufhem' || me.mode === 'mofahhem' || me.accountType === 'mofahhem' || me.isAdmin === true;
   if (!isMufhem) throw new HttpsError('permission-denied', 'سحب الأرباح متاح للمفهمين فقط');
+  await require('./identity')._requireVerifiedIdentity(uid, 'withdraw', me);
   if (!Number.isFinite(amount) || amount < MIN_WITHDRAW) throw new HttpsError('invalid-argument', `أقل مبلغ للسحب ${MIN_WITHDRAW} جنيه`);
   if (!method || target.replace(/\s/g, '').length < 6) throw new HttpsError('invalid-argument', 'اختر وسيلة السحب واكتب رقم الحساب/المحفظة');
   const open = await db.collection('payoutRequests').where('userId', '==', uid).where('status', '==', 'pending').get();

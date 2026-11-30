@@ -185,6 +185,7 @@ async function purgeGroup(groupId) {
 exports.createGroup = onCall(async (request) => {
   const uid = reqUid(request);
   const me = (await db.collection('users').doc(uid).get()).data() || {};
+  await require('./identity')._requireVerifiedIdentity(uid, 'create_group', me);
   if (!(me.role === 'mufhem' || me.mode === 'mofahhem' || me.isAdmin === true || me.role === 'admin')) throw new HttpsError('permission-denied', 'إنشاء المجموعات للمُفهمين فقط');
   const name = String(request.data?.name || '').trim();
   const description = String(request.data?.description || '').trim().slice(0, 500);
