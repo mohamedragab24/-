@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, query, where, doc, updateDoc, addDoc, limit } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -56,31 +57,30 @@ export default function AdminVerification() {
 
   const { data: pendingUsers, isLoading } = useCollection(pendingVerQuery);
 
+  const [docs, setDocs] = useState<any>(null);
+  useEffect(() => {
+    setDocs(null);
+    if (!selectedUser?.id) return;
+    let live = true;
+    httpsCallable(getFunctions(), "adminGetIdentityDocs")({ uid: selectedUser.id })
+      .then((r: any) => { if (live) setDocs(r?.data || {}); })
+      .catch(() => { if (live) setDocs({}); });
+    return () => { live = false; };
+  }, [selectedUser?.id]);
+
   const handleAction = async (userId: string, action: 'approve' | 'reject') => {
-    if (!firestore) return;
     try {
       const isApproved = action === 'approve';
-      await updateDoc(doc(firestore, "users", userId), {
-        isVerified: isApproved,
-        verificationStatus: isApproved ? 'verified' : 'rejected',
-        verifiedAt: isApproved ? new Date().toISOString() : null
-      });
-      
-      await addDoc(collection(firestore, "notifications"), {
-        userId: userId,
-        title: isApproved ? "تم توثيق هويتك بنجاح!" : "فشل توثيق الهوية",
-        message: isApproved 
-          ? "تهانينا، تم التحقق من وثائقك الثبوتية بنجاح."
-          : "عذراً، لم نتمكن من قبول وثائق الهوية المرفوعة. يرجى إعادة الرفع بجودة أفضل.",
-        type: isApproved ? "verification_success" : "verification_failed",
-        read: false,
-        createdAt: new Date().toISOString()
-      });
-
+      let reason = "";
+      if (!isApproved) {
+        reason = (window.prompt("اكتب سبب الرفض (هيوصل للمستخدم):") || "").trim();
+        if (!reason) return;
+      }
+      await httpsCallable(getFunctions(), "adminDecideIdentity")({ uid: userId, approve: isApproved, reason });
       toast({ title: isApproved ? "تم التوثيق!" : "تم الرفض" });
       setSelectedUser(null);
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ" });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "خطأ", description: e?.message || "" });
     }
   };
 
@@ -142,8 +142,8 @@ export default function AdminVerification() {
                 <div className="space-y-4">
                   <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الأمامي (ID Front)</Label>
                   <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {selectedUser?.idCardFront ? (
-                      <img src={selectedUser.idCardFront} className="w-full h-full object-cover" alt="ID Front" />
+                    {(docs?.front || selectedUser?.idCardFront) ? (
+                      <img src={docs?.front || selectedUser.idCardFront} className="w-full h-full object-cover" alt="ID Front" />
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center text-zinc-400 gap-2">
                         <AlertCircle />
@@ -155,8 +155,8 @@ export default function AdminVerification() {
                 <div className="space-y-4">
                   <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الخلفي (ID Back)</Label>
                   <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {selectedUser?.idCardBack ? (
-                      <img src={selectedUser.idCardBack} className="w-full h-full object-cover" alt="ID Back" />
+                    {(docs?.back || selectedUser?.idCardBack) ? (
+                      <img src={docs?.back || selectedUser.idCardBack} className="w-full h-full object-cover" alt="ID Back" />
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center text-zinc-400 gap-2">
                         <AlertCircle />
