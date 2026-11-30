@@ -93,7 +93,11 @@ exports.adminGetIdentityDocs = onCall(async (request) => {
   if (!target) throw new HttpsError('invalid-argument', 'uid مطلوب');
   const snap = await db.collection('identityDocs').doc(target).get();
   const x = snap.exists ? snap.data() : null;
-  if (x) return { front: x.front || '', back: x.back || '', selfie: x.selfie || '', docType: x.docType || '', submittedAt: x.submittedAt || '' };
+  if (x) {
+    let back = x.back || '';
+    if (!back && x.backStoredSeparately) back = ((await db.collection('identityDocs').doc(target + '__back').get()).data() || {}).data || '';
+    return { front: x.front || '', back, selfie: x.selfie || '', docType: x.docType || '', submittedAt: x.submittedAt || '' };
+  }
   // توافق مع الطلبات القديمة المخزنة داخل مستند المستخدم
   const old = (await db.collection('users').doc(target).get()).data() || {};
   return { front: old.idCardFront || '', back: old.idCardBack || '', selfie: '', docType: 'national_id', submittedAt: '' };
@@ -121,6 +125,56 @@ exports.adminDecideIdentity = onCall(async (request) => {
     type: approve ? 'verification_success' : 'verification_failed', read: false, createdAt: at,
   });
   return { ok: true };
+});
+
+/**
+ * ترحيل صور البطاقات القديمة (users.idCardFront / idCardBack) إلى identityDocs المقيّدة.
+ * الأدمن فقط. { dryRun: true (افتراضي), limit: 20 }
+ * - dryRun: بيرجّع أعداد فقط (ما بيقرأش ولا بيرجّع أي صورة).
+ * - التنفيذ: لكل مستخدم: ينسخ ← يقرأ النسخة ويقارن حرف بحرف ← بس بعدها يحذف الحقلين القديمين.
+ * لو الصور أكبر من حد مستند Firestore، الخلفية تتخزن في identityDocs/{uid}__back.
+ */
+exports.adminMigrateLegacyIdDocs = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  const me = (await db.collection('users').doc(uid).get()).data() || {};
+  if (!(me.isAdmin === true || me.role === 'admin')) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  const dryRun = request.data?.dryRun !== false;
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 20, 1), 50);
+  const ids = new Set();
+  for (const f of ['idCardFront', 'idCardBack']) {
+    const q = await db.collection('users').where(f, '>=', '').select().get(); // معرّفات فقط، بدون قراءة الصور
+    q.forEach((d) => ids.add(d.id));
+  }
+  const all = [...ids];
+  if (dryRun) return { dryRun: true, usersWithLegacyFields: all.length };
+  const out = { dryRun: false, found: all.length, migrated: 0, failed: 0, skipped: 0 };
+  for (const id of all.slice(0, limit)) {
+    try {
+      const uRef = db.collection('users').doc(id);
+      const u = (await uRef.get()).data() || {};
+      const front = typeof u.idCardFront === 'string' ? u.idCardFront : '';
+      const back = typeof u.idCardBack === 'string' ? u.idCardBack : '';
+      if (!front && !back) { out.skipped++; continue; }
+      const dRef = db.collection('identityDocs').doc(id);
+      const existing = (await dRef.get()).data();
+      const split = front.length + back.length > 900 * 1024;
+      const base = existing || { uid: id, docType: 'national_id', selfie: '', submittedAt: u.verificationSubmittedAt || '', legacy: true };
+      const doc = { ...base, front: front || base.front || '', back: split ? '' : (back || base.back || ''), backStoredSeparately: split, migratedAt: new Date().toISOString() };
+      await dRef.set(doc);
+      if (split) await db.collection('identityDocs').doc(id + '__back').set({ uid: id, part: 'back', data: back });
+      // تحقق من النسخة قبل الحذف
+      const chk = (await dRef.get()).data() || {};
+      const chkBack = split ? ((await db.collection('identityDocs').doc(id + '__back').get()).data() || {}).data || '' : chk.back || '';
+      if ((front && chk.front !== front) || (back && chkBack !== back)) { out.failed++; continue; }
+      await uRef.update({ idCardFront: FV.delete(), idCardBack: FV.delete() });
+      out.migrated++;
+    } catch (e) {
+      out.failed++;
+      console.error('migrate legacy id failed', id, e?.message);
+    }
+  }
+  return out;
 });
 
 module.exports._requireVerifiedIdentity = requireVerifiedIdentity;
