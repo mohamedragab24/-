@@ -226,6 +226,7 @@ function scheduleAuthBackup(reason) {
 }
 
 // ===== حالة الاتصال =====
+const otpAckStatus = new Map(); // id -> أعلى حالة ack وصلت (3 = وصلت للجهاز)
 let sock = null;
 let ready = false;
 let connecting = false;
@@ -352,6 +353,7 @@ async function start() {
     sock.ev.on('messages.update', (updates) => {
       for (const u of updates || []) {
         if (u?.key?.fromMe && u?.update?.status !== undefined) {
+          { const k = String(u.key.id || ''); if (k) { otpAckStatus.set(k, Math.max(Number(otpAckStatus.get(k) || 0), Number(u.update.status) || 0)); if (otpAckStatus.size > 500) otpAckStatus.delete(otpAckStatus.keys().next().value); } }
           log('ack', String(u.key.id || '').slice(0, 8), 'status', u.update.status, 'to', String(u.key.remoteJid || '').replace(/(\d{4})@/, '****@').slice(-24));
         }
       }
@@ -494,11 +496,23 @@ async function processOutbox(ref, data) {
 
     if (isOtp) {
       // تأكد إن الرقم عليه واتساب قبل الإرسال (الإرسال لأرقام مش مسجلة بيرفع خطر الحظر)
-      const found = await sock.onWhatsApp(waId).catch(() => null);
-      if (!found || !found[0]?.exists) {
-        await ref.set({ status: 'failed', error: 'not_on_whatsapp', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-        log('otp skipped (not on whatsapp) ->', waId);
-        return;
+      // فحص الوجود مش حاسم: خطأ أو رد فاضي أو exists:false = محاولة إرسال مباشرة واحدة + انتظار ack
+      let found = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { found = await sock.onWhatsApp(waId); } catch (e) { found = null; log('otp onWhatsApp error:', String(e.message || e).slice(0, 80)); }
+        if (Array.isArray(found) && found[0]?.exists === true) break;
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 1000));
+      }
+      let directSend = false;
+      if (!(Array.isArray(found) && found[0]?.exists === true)) {
+        if (!ready) {
+          await ref.set({ status: 'failed', error: 'bridge_not_ready', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          log('otp check negative and socket not ready ->', waId);
+          return;
+        }
+        directSend = true;
+        found = [{ jid: map.jidFromWaId(waId), exists: true }];
+        log('otp check negative/inconclusive, one direct attempt ->', waId);
       }
       await new Promise((r) => setTimeout(r, 800 + Math.floor(Math.random() * 1200)));
       // الأفضل نبعت على LID لو معروف (مستخدمين كتير محادثتهم مع البوت على LID مش على الرقم)
@@ -512,8 +526,18 @@ async function processOutbox(ref, data) {
       await acquireSlot('otp');
       const sentOtp = await sock.sendMessage(targetJid, { text: String(data.text || '') });
       log('otp jid', targetJid.replace(/^(\d{6})\d+/, '$1***'), lidJid ? '(lid)' : '(pn)', 'id', String(sentOtp?.key?.id || '').slice(0, 8));
+      if (directSend) {
+        const sid = String(sentOtp?.key?.id || '');
+        const until = Date.now() + 8000;
+        while (Date.now() < until && Number(otpAckStatus.get(sid) || 0) < 3) await new Promise((r) => setTimeout(r, 400));
+        if (Number(otpAckStatus.get(sid) || 0) < 3) {
+          await ref.set({ status: 'failed', error: 'not_delivered', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          log('otp direct attempt not acked ->', waId);
+          return;
+        }
+      }
       await ref.set({ status: 'sent', text: '[otp]', sentAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-      log('otp sent ->', waId);
+      log('otp sent ->', waId, directSend ? '(direct, acked)' : '');
       return;
     }
     const target = await resolveJid(waId);
