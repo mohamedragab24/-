@@ -621,6 +621,7 @@ exports.createGroupUploadUrl = onCall({ secrets: R2_SECRETS }, async (request) =
 });
 
 // ---------------------------------------------------------------- الفوترة الأسبوعية
+const jobs = {}; // الدوال المجدولة، تُشغَّل من /api/cron/groups (Netlify مفيهوش scheduler)
 const cairoParts = (d = new Date()) => {
   const f = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false });
   const o = Object.fromEntries(f.formatToParts(d).map((p) => [p.type, p.value]));
@@ -628,13 +629,16 @@ const cairoParts = (d = new Date()) => {
 };
 
 /** عيّنة استخدام كل 6 ساعات: عدد الطلاب + حجم المحتوى. */
-exports.groupUsageSnapshot = onSchedule({ schedule: 'every 6 hours', timeZone: TZ }, async () => {
+exports.groupUsageSnapshot = onSchedule({ schedule: 'every 6 hours', timeZone: TZ }, jobs.usage = async () => {
   const { date, hour } = cairoParts();
   const groups = await db.collection('groups').where('status', '==', 'active').get();
+  let n = 0;
   for (const g of groups.docs) {
     const d = g.data();
+    n++;
     await g.ref.collection('usage').doc(`${date}_${hour}`).set({ students: Number(d.memberCount || 0), bytes: Number(d.storageBytes || 0), at: FV.serverTimestamp(), day: date });
   }
+  return { groups: n };
 });
 
 async function settleOwnerBills(ownerUid) {
@@ -648,9 +652,22 @@ async function settleOwnerBills(ownerUid) {
     const d = b.data();
     groups.add(d.groupId);
     if (balance >= d.fee) {
-      await chargeWallet(ownerUid, d.fee, `رسوم مجموعة «${d.groupName}» — أسبوع ${d.weekKey}`, { groupId: d.groupId, billId: b.id });
-      await b.ref.update({ status: 'paid', paidAt: FV.serverTimestamp() });
-      balance = round2(balance - d.fee); paid++;
+      // خصم + تعليم الفاتورة مدفوعة في معاملة واحدة: لو اشتغلت مرتين ما يتخصمش مرتين
+      const walletRef = db.collection('wallets').doc(ownerUid);
+      const txRef = db.collection('users').doc(ownerUid).collection('transactions').doc(`gbill_${b.id}`);
+      const done = await db.runTransaction(async (t) => {
+        const fresh = await t.get(b.ref);
+        if (!fresh.exists || fresh.data().status !== 'unpaid') return false;
+        const w = await t.get(walletRef);
+        const cur = Number(w.data()?.balance || 0);
+        if (cur < d.fee) return false;
+        const next = round2(cur - d.fee);
+        t.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
+        t.set(txRef, { type: 'group_fee', amount: round2(d.fee), status: 'completed', description: `رسوم مجموعة «${d.groupName}» — أسبوع ${d.weekKey}`, timestamp: FV.serverTimestamp(), balanceAfter: next, groupId: d.groupId, billId: b.id });
+        t.update(b.ref, { status: 'paid', paidAt: FV.serverTimestamp() });
+        return true;
+      });
+      if (done) { balance = round2(balance - d.fee); paid++; } else remaining++;
     } else remaining++;
   }
   return { paid, remaining, groups: [...groups] };
@@ -672,10 +689,14 @@ async function refreshGroupBillingState(groupId) {
   }
 }
 
-exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZone: TZ }, async () => {
+exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZone: TZ }, jobs.billing = async (opts = {}) => {
   const end = new Date();
   const since = new Date(end.getTime() - 7 * 24 * 3600 * 1000);
-  const weekKey = cairoParts(end).date;
+  // مفتاح الأسبوع = تاريخ يوم الاثنين (بتوقيت القاهرة)، عشان تشغيل في يوم تاني من نفس الأسبوع ما يعملش فاتورة تانية
+  const cp = cairoParts(end).date;
+  const cdow = new Date(`${cp}T12:00:00Z`).getUTCDay(); // 0=الأحد
+  const weekKey = new Date(new Date(`${cp}T12:00:00Z`).getTime() - ((cdow + 6) % 7) * 86400000).toISOString().slice(0, 10);
+  const plan = [];
   const groups = await db.collection('groups').where('status', '==', 'active').get();
   const owners = new Set();
   for (const g of groups.docs) {
@@ -688,6 +709,7 @@ exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZo
     const fee = round2(avgGB * PRICE_PER_GB_WEEK + avgStudents * PRICE_PER_STUDENT_WEEK);
     const billRef = db.collection('groupBills').doc(`${g.id}_${weekKey}`);
     if ((await billRef.get()).exists) continue;
+    if (opts.dry) { plan.push({ group: d.name, owner: d.ownerUid, fee, avgStudents: round2(avgStudents), avgGB: Math.round(avgGB * 1000) / 1000, samples: n }); continue; }
     await billRef.set({
       groupId: g.id, groupName: d.name, ownerUid: d.ownerUid, weekKey, samples: n,
       avgStudents: round2(avgStudents), avgGB: Math.round(avgGB * 1000) / 1000, fee,
@@ -696,6 +718,7 @@ exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZo
     });
     if (fee > 0) owners.add(d.ownerUid);
   }
+  if (opts.dry) return { dry: true, weekKey, bills: plan, total: round2(plan.reduce((a, b) => a + b.fee, 0)) };
   for (const ownerUid of owners) {
     const r = await settleOwnerBills(ownerUid);
     const mine = groups.docs.filter((g) => g.data().ownerUid === ownerUid);
@@ -708,12 +731,13 @@ exports.groupWeeklyBilling = onSchedule({ schedule: 'every monday 03:00', timeZo
     }
     if (!r.remaining) for (const gid of r.groups) await refreshGroupBillingState(gid);
   }
+  return { weekKey, owners: owners.size };
 });
 
 /** تنبيه مسبق (السبت والأحد) لو الرصيد لا يكفي تقدير رسوم الأسبوع. */
-exports.groupBalanceWarnings = onSchedule({ schedule: 'every day 12:00', timeZone: TZ }, async () => {
+exports.groupBalanceWarnings = onSchedule({ schedule: 'every day 12:00', timeZone: TZ }, jobs.warnings = async () => {
   const dow = new Date(new Date().toLocaleString('en-US', { timeZone: TZ })).getDay(); // 0=الأحد
-  if (dow !== 6 && dow !== 0) return;
+  if (dow !== 6 && dow !== 0) return { skipped: 'not weekend' };
   const { date } = cairoParts();
   const groups = await db.collection('groups').where('status', '==', 'active').get();
   const byOwner = {};
@@ -726,8 +750,9 @@ exports.groupBalanceWarnings = onSchedule({ schedule: 'every day 12:00', timeZon
 });
 
 /** كل ساعة: تسوية تلقائية بعد الشحن، ثم تجميد بعد 48 ساعة، ثم حذف نهائي بعد 7 أيام من التجميد. */
-exports.groupFreezeAndPurge = onSchedule({ schedule: 'every 1 hours', timeZone: TZ, secrets: R2_SECRETS, timeoutSeconds: 540 }, async () => {
+exports.groupFreezeAndPurge = onSchedule({ schedule: 'every 1 hours', timeZone: TZ, secrets: R2_SECRETS, timeoutSeconds: 540 }, jobs.freeze = async (opts = {}) => {
   const due = await db.collection('groups').where('freezeAt', '<=', TS.now()).get();
+  if (opts.dry) return { dry: true, due: due.docs.map((g) => ({ group: g.data().name, owner: g.data().ownerUid, status: g.data().status })) };
   for (const g of due.docs) {
     try {
       const d = g.data();
@@ -745,6 +770,7 @@ exports.groupFreezeAndPurge = onSchedule({ schedule: 'every 1 hours', timeZone: 
       }
     } catch (e) { console.error('freeze/purge', g.id, e); }
   }
+  return { due: due.size };
 });
 
 /** المُفهم يدفع الرسوم المستحقة بنفسه من رصيده (تسوية فورية + إعادة تفعيل). */
@@ -874,3 +900,13 @@ exports.respondJoinRequest = onCall(async (request) => {
   await notify(target, 'تم قبولك في المجموعة', `تم قبول انضمامك إلى «${g.name}»`, { type: 'group_joined', groupId: id });
   return { ok: true };
 });
+
+/** تشغيل دالة مجدولة من الـ cron. billing وfreeze (فيهم خصم فلوس/تجميد/حذف) متوقفين إلا لو GROUP_BILLING_ENABLED=1، والتشغيل التجريبي dry دايمًا مسموح. */
+exports._runGroupJob = async (job, opts = {}) => {
+  const fn = jobs[job];
+  if (!fn) throw new Error('unknown job');
+  if ((job === 'billing' || job === 'freeze') && !opts.dry && process.env.GROUP_BILLING_ENABLED !== '1') {
+    return { ok: false, disabled: true, job, note: 'billing/freeze disabled until approved (GROUP_BILLING_ENABLED)' };
+  }
+  return { ok: true, job, result: await fn(opts) };
+};
