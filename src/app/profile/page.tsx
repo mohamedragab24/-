@@ -103,7 +103,7 @@ export default function ProfilePage() {
       toast({ title: "اتبعت الكود", description: "شوف رسايل واتساب على الرقم ده." });
     } catch (e: any) {
       const unavailable = String(e?.code || "").includes("unavailable");
-      toast({ variant: "destructive", title: unavailable ? "واتساب مش متاح دلوقتي" : "مقدرناش نبعت الكود", description: unavailable ? "جرّب كمان شوية." : (e?.message || "جرّب تاني بعد شوية.") });
+      toast({ variant: "destructive", title: /مش عليه واتساب/.test(String(e?.message || "")) ? "الرقم مش عليه واتساب" : (unavailable ? "مشكلة في إرسال الكود" : "مقدرناش نبعت الكود"), description: String(e?.message || "").replace(/^مقدرناش نبعت الكود على واتساب:\s*/, "") || "جرّب كمان شوية." });
     } finally {
       setPvBusy(false);
     }
