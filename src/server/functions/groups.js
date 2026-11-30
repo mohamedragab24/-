@@ -146,12 +146,38 @@ async function chargeWallet(uid, amount, description, extra = {}) {
   });
 }
 
+/** push لأجهزة المستخدم (FCM). أي فشل لا يوقف العملية. */
+async function pushToUser(uid, title, body, extra = {}) {
+  try {
+    const toks = await db.collection('users').doc(uid).collection('fcmTokens').get();
+    const tokens = [...new Set(toks.docs.map((d) => d.data()?.token).filter(Boolean))];
+    if (!tokens.length) return;
+    const data = Object.fromEntries(Object.entries(extra || {}).map(([k, v]) => [k, String(v ?? '')]));
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens, notification: { title, body },
+      android: { priority: 'high', notification: { sound: 'default' } },
+      apns: { payload: { aps: { sound: 'default' } } }, data,
+    });
+    await Promise.all(res.responses.map(async (r, i) => {
+      if (r.success) return;
+      if (['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(r.error?.code)) {
+        const d = toks.docs.find((x) => x.data()?.token === tokens[i]);
+        if (d) await d.ref.delete().catch(() => {});
+      }
+    }));
+  } catch (e) { console.error('push failed', e?.message || e); }
+}
+
+// إشعار داخل التطبيق (subcollection للتطبيق + collection مسطّح للموقع) + push
 async function notify(uid, title, body, extra = {}, docId) {
   try {
     const col = db.collection('users').doc(uid).collection('notifications');
+    const id = docId || col.doc().id;
     const data = { title, body, read: false, createdAt: FV.serverTimestamp(), ...extra };
-    if (docId) await col.doc(docId).set(data, { merge: true }); else await col.add(data);
+    await col.doc(id).set(data, { merge: true });
+    await db.collection('notifications').doc(`${uid}_${id}`).set({ ...data, userId: uid }, { merge: true });
   } catch (e) { console.error('notify failed', e); }
+  await pushToUser(uid, title, body, extra);
 }
 
 async function collectR2Keys(groupRef) {
@@ -431,6 +457,14 @@ exports.startGroupSession = onCall(async (request) => {
   const title = String(request.data?.title || '').trim().slice(0, 120) || `جلسة ${new Date().toLocaleDateString('ar-EG', { timeZone: TZ })}`;
   const doc = ref.collection('sessions').doc();
   await doc.set({ title, record, status: 'live', startedAt: FV.serverTimestamp(), room: `Fahimni_group_${id}_${doc.id}` });
+  // إشعار كل الأعضاء ببدء الجلسة (لازم await: Netlify يوقف أي شغل بعد الرد)
+  try {
+    const members = await ref.collection('members').get();
+    const ids = members.docs.map((m) => m.id).filter((m) => m !== uid);
+    for (let i = 0; i < ids.length; i += 15) {
+      await Promise.all(ids.slice(i, i + 15).map((m) => notify(m, 'بدأت جلسة جديدة', `بدأ المُفهم جلسة في «${g.name}» — ادخل من التطبيق`, { type: 'group_session', groupId: id, sessionId: doc.id }, `gsession_${doc.id}`)));
+    }
+  } catch (e) { console.error('session notify failed', e); }
   // التسجيل يتم عبر «بوت فهمت» (ينضم للقناة كمشاهد خفي ويسجّل الجلسة كاملة ثم يرفعها إلى R2) — لا يحتاج أي إجراء من المدير أو الطلاب.
   let recordingWarning = '';
   try {
@@ -460,7 +494,7 @@ exports.endGroupSession = onCall(async (request) => {
     const members = await ref.collection('members').get();
     for (let i = 0; i < members.docs.length; i += 200) {
       const batch = db.batch();
-      for (const m of members.docs.slice(i, i + 200)) batch.delete(db.collection('users').doc(m.id).collection('notifications').doc(`gsession_${sid}`));
+      for (const m of members.docs.slice(i, i + 200)) { batch.delete(db.collection('users').doc(m.id).collection('notifications').doc(`gsession_${sid}`)); batch.delete(db.collection('notifications').doc(`${m.id}_gsession_${sid}`)); }
       await batch.commit();
     }
   } catch (e) { console.error('delete session notifications failed', e); }
