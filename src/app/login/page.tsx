@@ -144,7 +144,9 @@ function LoginContent() {
       toast({ title: "اتبعت الكود", description: "شوف رسايل واتساب على الرقم اللي كتبته." });
     } catch (e: any) {
       const code = String(e?.code || "");
-      if (/مش عليه واتساب/.test(String(e?.message || ""))) {
+      if (/ولم يصل/.test(String(e?.message || ""))) {
+        toast({ variant: "destructive", title: "تم الإرسال ولم يصل", description: "تأكد إن الرقم عليه واتساب وجرّب تاني." });
+      } else if (/مش عليه واتساب/.test(String(e?.message || ""))) {
         toast({ variant: "destructive", title: "الرقم مش عليه واتساب", description: "تأكد من الرقم وجرّب تاني." });
       } else if (code.includes("unavailable")) {
         setOtpBridgeDown(true);
