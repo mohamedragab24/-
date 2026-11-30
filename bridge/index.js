@@ -353,7 +353,7 @@ async function start() {
     sock.ev.on('messages.update', (updates) => {
       for (const u of updates || []) {
         if (u?.key?.fromMe && u?.update?.status !== undefined) {
-          { const k = String(u.key.id || ''); if (k) { otpAckStatus.set(k, Math.max(Number(otpAckStatus.get(k) || 0), Number(u.update.status) || 0)); if (otpAckStatus.size > 500) otpAckStatus.delete(otpAckStatus.keys().next().value); } }
+          { const k = String(u.key.id || ''); if (k) { otpAckStatus.set(k, Number(u.update.status) === 0 && Number(otpAckStatus.get(k) || 0) < 3 ? 0 : Math.max(Number(otpAckStatus.get(k) || 0), Number(u.update.status) || 0)); if (otpAckStatus.size > 500) otpAckStatus.delete(otpAckStatus.keys().next().value); } }
           log('ack', String(u.key.id || '').slice(0, 8), 'status', u.update.status, 'to', String(u.key.remoteJid || '').replace(/(\d{4})@/, '****@').slice(-24));
         }
       }
