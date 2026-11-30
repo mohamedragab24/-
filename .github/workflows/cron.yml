@@ -1,0 +1,24 @@
+name: Daily cron
+
+# بديل vercel.json crons. الوقت UTC (نفس جدول Vercel القديم).
+# يحتاج Secret باسم CRON_SECRET في GitHub -> Settings -> Secrets and variables -> Actions
+on:
+  schedule:
+    - cron: "0 3 * * *"
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cleanup recordings (03:00 UTC)
+        if: github.event.schedule == '0 3 * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/cleanup-recordings
+      - name: Check app release (06:00 UTC)
+        if: github.event.schedule == '0 6 * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/check-app-release
