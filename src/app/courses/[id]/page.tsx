@@ -43,6 +43,8 @@ import { useFirebase, useFirestore, useDoc, useMemoFirebase, useCollection } fro
 import { doc, collection } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
+import { CourseProgressPanel } from "@/components/courses/course-progress-panel";
+import { downloadCertificatePdf } from "@/lib/certificate";
 
 export default function CourseDetailPage() {
   const params = useParams();
@@ -103,6 +105,20 @@ export default function CourseDetailPage() {
 
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
+  // نسبة التقدم الرسمية من الخادم (نفس النسبة المستخدمة في قاعدة الاسترداد والشهادة)
+  const [serverProgress, setServerProgress] = useState<{ percent: number; completedLessons: number; totalLessons: number } | null>(null);
+  useEffect(() => {
+    if (!user?.uid || !courseId) return;
+    let alive = true;
+    (async () => {
+      try {
+        const { firebaseApp } = initializeFirebase();
+        const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "getMyCourseProgress")({ courseId });
+        if (alive && r?.data?.progress) setServerProgress(r.data.progress);
+      } catch (_) {}
+    })();
+    return () => { alive = false; };
+  }, [user?.uid, courseId]);
   useEffect(() => { if (user?.uid && followers) setIsFollowing(followers.some((f:any) => f.id === user.uid)); }, [user?.uid, followers]);
 
   useEffect(() => {
@@ -162,6 +178,7 @@ export default function CourseDetailPage() {
   }
 
   const isMufhem = profile?.role === "mufhem";
+  const isAdminUser = (profile as any)?.isAdmin === true || (profile as any)?.role === "admin";
   const isInstructor = Boolean(
     isMufhem && user?.uid && course.instructorId && course.instructorId === user.uid
   );
@@ -397,19 +414,34 @@ export default function CourseDetailPage() {
           {/* القسم الجانبي (1/3): قائمة الدروس والتقدم وشراء الكورس */}
           <div className="space-y-6">
 
+            {(isInstructor || isAdminUser) && <CourseProgressPanel courseId={courseId} />}
             {/* بطاقة التقدم (في حال المشترك) أو لوحة المفهم أو الشراء (في حال غير المشترك) */}
             {isEnrolled ? (
               <Card className="rounded-3xl border-2 bg-white shadow-sm p-6 text-right space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="font-black text-zinc-800 text-sm">نسبة تقدمك في الكورس</h4>
                   <span className="font-black font-mono text-primary text-base">
-                    {userEnrollment?.progressPercent || 0}%
+                    {serverProgress ? serverProgress.percent : (userEnrollment?.progressPercent || 0)}%
                   </span>
                 </div>
-                <Progress value={userEnrollment?.progressPercent || 0} className="h-2.5 bg-zinc-100" />
+                <Progress value={serverProgress ? serverProgress.percent : (userEnrollment?.progressPercent || 0)} className="h-2.5 bg-zinc-100" />
                 <p className="text-xs text-zinc-500 font-bold">
-                  أنهيت {userEnrollment?.completedLessonIds?.length || 0} من {safeLessons.length} دروس.
+                  أنهيت {serverProgress ? serverProgress.completedLessons : (userEnrollment?.completedLessonIds?.length || 0)} من {serverProgress && serverProgress.totalLessons ? serverProgress.totalLessons : safeLessons.length} دروس.
                 </p>
+                {serverProgress && serverProgress.percent >= 100 && (
+                  <Button
+                    className="w-full font-black rounded-xl h-11 gap-2"
+                    onClick={async () => {
+                      try {
+                        const { firebaseApp } = initializeFirebase();
+                        const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "claimCertificate")({ courseId });
+                        await downloadCertificatePdf(r.data.certificate);
+                      } catch (e: any) { toast({ variant: "destructive", title: "تعذر تحميل الشهادة", description: e?.message }); }
+                    }}
+                  >
+                    تحميل الشهادة
+                  </Button>
+                )}
                 <div className="pt-2 border-t text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-xl flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>أنت مشترك بالفعل ولديك وصول كامل لجميع الدروس.</span>
@@ -446,7 +478,7 @@ export default function CourseDetailPage() {
 
                 {isEnrolled && (
                   <Button variant="outline" className="w-full font-black text-red-600" onClick={async () => {
-                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 24 ساعة من الشراء). اكتب السبب (اختياري):");
+                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 14 يومًا من الشراء بشرط ألا يتجاوز تقدمك 25% وألا تكون أنهيت الكورس). اكتب السبب (اختياري):");
                     if (reason === null) return;
                     try {
                       const { firebaseApp } = initializeFirebase();
