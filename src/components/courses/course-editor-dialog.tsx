@@ -1,4 +1,5 @@
 "use client";
+import { useIdentityGate } from "@/components/identity/identity-gate";
 
 import React, { useState, useRef, useEffect } from "react";
 import { 
@@ -76,6 +77,7 @@ export function CourseEditorDialog({
   onSaved,
   canManagePublication = false
 }: CourseEditorDialogProps) {
+  const gate = useIdentityGate();
   const { toast } = useToast();
 
   const coverFileRef = useRef<HTMLInputElement>(null);
@@ -313,6 +315,7 @@ export function CourseEditorDialog({
   };
 
   const handleSaveCourse = async () => {
+    if (!gate.guard("upload_course")) return;
     if (isProcessingCover || isProcessingVideo) {
       toast({
         title: "انتظر اكتمال الرفع",
@@ -399,6 +402,7 @@ export function CourseEditorDialog({
 
   return (
     <>
+      {gate.dialog}
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-6 md:p-8 rounded-[2rem]" dir="rtl">
           <DialogHeader className="text-right space-y-2">
