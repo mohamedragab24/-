@@ -37,7 +37,7 @@ export function ProtectedVideoPlayer({
   lessonTitle,
   courseTitle,
   studentName = "مستفهم منصة فهمت",
-  studentEmail = "student@fahimt.com",
+  studentEmail = "student@fahemt.online",
   studentId = "ST-9982",
   isCompleted = false,
   onToggleComplete,
@@ -133,7 +133,7 @@ export function ProtectedVideoPlayer({
         setIsTabFocused(false);
         setSecurityAlert("🛑 المتصفح حظر طلب تسجيل أو مشاركة الشاشة لحماية الكورس.");
         if (videoRef.current) videoRef.current.pause();
-        throw new Error("Screen capture is prohibited by Fahimt platform DRM.");
+        throw new Error("Screen capture is prohibited by Fahemt platform DRM.");
       };
     }
 

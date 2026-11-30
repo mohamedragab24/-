@@ -55,7 +55,7 @@ export function CoursePurchaseDialog({
   course,
   studentId = "current-student-id",
   studentName = "مستفهم منصة فهمت",
-  studentEmail = "student@fahimt.com",
+  studentEmail = "student@fahemt.online",
   currentBalance,
   onPurchaseSuccess
 }: CoursePurchaseDialogProps) {
