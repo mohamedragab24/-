@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Layers, Filter, Activity, Target, Clock, BadgeCent, FileText, Sparkles, Loader2, ArrowRight, Ticket, Check, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useAppGate } from "@/components/app-gate";
 
 function CreateRequestContent() {
   const searchParams = useSearchParams();
@@ -50,7 +51,8 @@ function CreateRequestContent() {
   const subCategories = allCategories?.filter(c => c.type === 'sub' && c.parentId === allCategories?.find(m => m.name === formData.category)?.id) || [];
   const optCategories = allCategories?.filter(c => c.type === 'option' && c.parentId === allCategories?.find(s => s.name === formData.categorySub)?.id) || [];
 
-  const handleCreate = async () => {
+  const appGate = useAppGate();
+  const handleCreate = async (skipGate?: unknown) => {
     if (!formData.title || !formData.description || !formData.goal || !formData.category || !formData.meetingTime) {
       toast({ variant: "destructive", title: "بيانات ناقصة", description: "يرجى تعبئة كافة الحقول المطلوبة." });
       return;
@@ -68,6 +70,8 @@ function CreateRequestContent() {
       router.push("/login?mode=signup&returnTo=create-request");
       return;
     }
+
+    if (skipGate !== true && !appGate.guard("istifham", () => handleCreate(true))) return;
 
     setIsSubmitting(true);
     try {
@@ -92,6 +96,7 @@ function CreateRequestContent() {
 
   return (
     <div className="p-6 md:p-10 max-w-4xl mx-auto space-y-10 mb-20" dir="rtl">
+      {appGate.modal}
       <div className="flex items-center justify-between border-r-8 border-primary pr-6">
         <div className="space-y-2">
           <h1 className="text-4xl font-black font-headline text-zinc-900">طرح استفهام جديد</h1>
