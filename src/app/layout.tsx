@@ -10,7 +10,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'فهمت - منصة التعلم الذكي والشرح الفوري',
+  metadataBase: new URL('https://www.fahemt.online'),
+  title: { default: 'فهمت - منصة التعلم الذكي والشرح الفوري', template: '%s' },
   description: 'فهمت هي أول منصة عربية لخدمات الشرح الفوري والربط المباشر بين المفهمين والمستفهمين لتبادل المعرفة بأمان وجودة عالية.',
   keywords: 'تعلم, شرح فوري, دروس خصوصية, تعليم اونلاين, فهمت, منصة فهمت, خبير تعليمي',
   manifest: '/site.webmanifest', 
@@ -24,7 +25,6 @@ export const metadata: Metadata = {
     statusBarStyle: 'default',
     title: 'فهمت',
   },
-  alternates: { canonical: 'https://fahemt.online/' },
   robots: { index: true, follow: true },
   openGraph: {
     title: 'فهمت - منصة التعلم الذكي',
@@ -32,6 +32,8 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'ar_EG',
     siteName: 'فهمت',
+    url: '/',
+    images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'فهمت' }],
   },
   twitter: {
     card: 'summary_large_image',
@@ -54,6 +56,7 @@ export default function RootLayout({
         <link rel="manifest" href="/site.webmanifest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': [ { '@type': 'Organization', name: 'فهمت', url: 'https://www.fahemt.online', logo: 'https://www.fahemt.online/icon-512.png', email: 'support@fahemt.online' }, { '@type': 'WebSite', name: 'فهمت', url: 'https://www.fahemt.online', inLanguage: 'ar' } ] }) }} />
       </head>
       <body className="font-body antialiased">
         <ClientWrapper>
