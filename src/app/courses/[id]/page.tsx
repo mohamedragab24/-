@@ -76,7 +76,7 @@ export default function CourseDetailPage() {
 
   const currentUserId = user?.uid || "guest-user";
   const currentUserName = profile?.name || user?.displayName || "مستفهم منصة فهمت";
-  const currentUserEmail = user?.email || profile?.email || "student@fahimt.com";
+  const currentUserEmail = user?.email || profile?.email || "student@fahemt.online";
 
   const refreshCourseState = async () => {
     if (!courseId) return;
@@ -282,7 +282,7 @@ export default function CourseDetailPage() {
                 {!isEnrolled && <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between text-right gap-4">
                   <div className="space-y-0.5">
                     <h5 className="font-black text-amber-900 text-sm">معاينة مجانية لمدة دقيقتين</h5>
-                    <p className="text-xs text-amber-700 font-bold">المشاهدة الكاملة لجميع الحلقات متاحة داخل تطبيق Fahimt بعد تسجيل الدخول بالحساب المشتري.</p>
+                    <p className="text-xs text-amber-700 font-bold">المشاهدة الكاملة لجميع الحلقات متاحة داخل تطبيق فهمت بعد تسجيل الدخول بالحساب المشتري.</p>
                   </div>
                   <Button onClick={() => setPurchaseOpen(true)} disabled={course.purchaseEnabled === false} className="bg-primary text-white font-black text-xs h-10 px-5 rounded-xl shrink-0">{course.purchaseEnabled === false ? "شراء هذا الكورس متوقف حاليًا" : `شراء الكورس (${course.price} ج.م)`}</Button>
                 </div>}
@@ -293,7 +293,7 @@ export default function CourseDetailPage() {
                 <div className="space-y-2 max-w-md">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/20 text-primary-foreground font-black text-xs border border-primary/30">المشاهدة الكاملة داخل التطبيق فقط</div>
                   <h3 className="text-2xl font-black">{activeLesson?.title || "محتوى الكورس"}</h3>
-                  <p className="text-zinc-400 text-xs md:text-sm font-bold leading-relaxed">لا يتم تشغيل الحلقات الكاملة على المنصة. إذا كان حسابك مشتريًا للكورس، افتح الكورس من تطبيق Fahimt لمتابعة المشاهدة الكاملة.</p>
+                  <p className="text-zinc-400 text-xs md:text-sm font-bold leading-relaxed">لا يتم تشغيل الحلقات الكاملة على المنصة. إذا كان حسابك مشتريًا للكورس، افتح الكورس من تطبيق فهمت لمتابعة المشاهدة الكاملة.</p>
                 </div>
                 {!isEnrolled && <Button onClick={() => setPurchaseOpen(true)} disabled={course.purchaseEnabled === false} className="bg-primary hover:bg-primary/90 text-white font-black rounded-2xl h-14 px-8 text-base shadow-xl gap-2"><Lock className="w-5 h-5" /><span>{course.purchaseEnabled === false ? "شراء هذا الكورس متوقف حاليًا" : `شراء الكورس (${course.price} ج.م)`}</span></Button>}
                 {isEnrolled && <a href={`fahmny://course/${course.id}`} className="inline-flex items-center justify-center bg-primary hover:bg-primary/90 text-white font-black rounded-2xl h-14 px-8 text-base shadow-xl">فتح الكورس في التطبيق</a>}
