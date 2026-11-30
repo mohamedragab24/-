@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { WheelDatePicker } from "@/components/ui/wheel-date-picker";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useFirebase, useUser, useFirestore } from "@/firebase";
@@ -463,7 +464,7 @@ function LoginContent() {
 
               <div className="space-y-2">
                 <Label className="font-black">تاريخ الميلاد</Label>
-                <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} required className="h-14 rounded-xl border-2 font-black" />
+                <WheelDatePicker value={birthDate} onChange={setBirthDate} />
               </div>
 
               <div className="space-y-2">
