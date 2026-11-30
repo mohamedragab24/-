@@ -73,6 +73,7 @@ const NAV = [
     { label: 'توثيق الهوية', href: '/admin/verification', section: 'users' },
     { label: 'طلبات تغيير الجهاز', href: '/admin/device-requests', section: 'approvals' },
     { label: 'طلبات الاسترداد', href: '/admin/refunds', section: 'finance' },
+    { label: 'تقدم الطلاب في الكورسات', href: '/admin/course-progress', section: 'orders' },
     { label: 'مراجعة عمليات الدفع', href: '/admin/payment-review', section: 'finance' },
   ] },
   { id: 'complaints', title: 'الشكاوى والتسجيلات', items: [
