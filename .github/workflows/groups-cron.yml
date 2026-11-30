@@ -1,0 +1,35 @@
+name: Groups cron
+
+# بديل Cloud Scheduler للمجموعات. الوقت UTC. billing وfreeze بيرجعوا disabled لحد ما GROUP_BILLING_ENABLED=1 على Netlify.
+on:
+  schedule:
+    - cron: "5 */6 * * *"
+    - cron: "0 10 * * *"
+    - cron: "0 1 * * 1"
+    - cron: "20 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Usage snapshot
+        if: github.event.schedule == '5 */6 * * *'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=usage"
+      - name: Balance warnings
+        if: github.event.schedule == '0 10 * * *'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=warnings"
+      - name: Weekly billing
+        if: github.event.schedule == '0 1 * * 1'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=billing"
+      - name: Freeze and purge
+        if: github.event.schedule == '20 * * * *'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=freeze"
