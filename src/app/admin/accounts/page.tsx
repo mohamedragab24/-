@@ -2,6 +2,8 @@
 "use client";
 
 import { useState } from "react";
+import { DeleteUserButton, AdminUserSearch } from "@/components/admin/delete-user";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { useFirestore } from "@/firebase";
 import { collection, query, where, getDocs, doc, getDoc, limit, updateDoc, addDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -164,7 +166,7 @@ export default function AdminAccountManagement() {
               <div className="flex items-center gap-6 p-6 bg-white rounded-3xl shadow-sm border justify-end">
                 <div className="space-y-1 text-right">
                   <h4 className="text-3xl font-black flex items-center gap-2 justify-end">
-                    {targetUser.isVerified && <ShieldCheck className="text-blue-500" />}
+                    {targetUser.isVerified && <VerifiedBadge className="text-blue-500" />}
                     {targetUser.fullName}
                   </h4>
                   <Badge variant="secondary" className="px-4 py-1 text-sm font-black mr-auto block w-fit">
@@ -196,12 +198,14 @@ export default function AdminAccountManagement() {
                     {isUpdating ? <Loader2 className="animate-spin ml-2" /> : (targetUser.isVerified ? <UserX className="ml-2" /> : <UserCheck className="ml-2" />)}
                     {targetUser.isVerified ? "إلغاء توثيق الحساب" : "منح شارة التوثيق الزرقاء"}
                   </Button>
+                  <div className="mt-3"><DeleteUserButton uid={targetUser.id} name={targetUser.fullName} onDeleted={() => setTargetUser(null)} /></div>
                 </div>
               </div>
             </div>
           )}
         </CardContent>
       </Card>
+      <AdminUserSearch />
     </div>
   );
 }
