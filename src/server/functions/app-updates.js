@@ -143,7 +143,7 @@ async function checkGithubRelease() {
   const rel = await res.json();
   const m = /^build-(\d+)$/.exec(String(rel.tag_name || ''));
   if (!m) return { ok: true, created: false, reason: 'tag_not_build' };
-  const code = Number(m[1]);
+  const code = 100 + Number(m[1]); // نفس صيغة التطبيق: versionCode = 100 + N
   const docId = `gh_${rel.tag_name}`;
   if ((await db.collection('appUpdates').doc(docId).get()).exists) return { ok: true, created: false, reason: 'already_seen', code };
   const top = await db.collection('appUpdates').orderBy('versionCode', 'desc').limit(1).get();
