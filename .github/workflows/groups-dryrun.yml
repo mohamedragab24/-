@@ -11,8 +11,10 @@ jobs:
       - name: Billing dry run
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -sS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=billing&dry=1"
+        run: |
+          curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=billing&dry=1"
       - name: Freeze dry run
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -sS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=freeze&dry=1"
+        run: |
+          curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" "https://www.fahemt.online/api/cron/groups?job=freeze&dry=1"
