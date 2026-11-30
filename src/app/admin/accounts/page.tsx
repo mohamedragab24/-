@@ -1,10 +1,10 @@
 
 "use client";
 
-import { useState } from "react";
-import { DeleteUserButton, AdminUserSearch } from "@/components/admin/delete-user";
+import { useState, useMemo, useDeferredValue } from "react";
+import { DeleteUserButton } from "@/components/admin/delete-user";
 import { VerifiedBadge } from "@/components/verified-badge";
-import { useFirestore } from "@/firebase";
+import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, where, getDocs, doc, getDoc, limit, updateDoc, addDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,27 @@ export default function AdminAccountManagement() {
   const actor = useAdminActor();
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
+  const allUsersQuery = useMemoFirebase(() => (firestore ? query(collection(firestore, "users"), limit(3000)) : null), [firestore]);
+  const { data: allUsers } = useCollection(allUsersQuery as any);
+  const deferredQuery = useDeferredValue(searchQuery);
+  const liveResults = useMemo(() => {
+    const t = deferredQuery.trim().toLowerCase();
+    if (t.length < 2 || !allUsers) return [];
+    const digits = t.replace(/\D/g, "");
+    return (allUsers as any[]).filter((u) => {
+      if (u.accountDeleted === true || u.status === "deleted") return false;
+      if ((u.fullName || u.name || "").toLowerCase().includes(t)) return true;
+      if ((u.email || "").toLowerCase().includes(t)) return true;
+      if (String(u.publicId || "").toLowerCase().includes(t)) return true;
+      if (String(u.id || "").toLowerCase().startsWith(t)) return true;
+      if (digits.length >= 3) {
+        const ph = String(u.phoneNumber || u.phone || "").replace(/\D/g, "");
+        const d2 = digits.replace(/^0+/, "");
+        if (ph && (ph.includes(digits) || (d2 && ph.includes(d2)))) return true;
+      }
+      return false;
+    }).slice(0, 20);
+  }, [deferredQuery, allUsers]);
   const [isSearching, setIsSearching] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [targetUser, setTargetUser] = useState<any>(null);
@@ -149,6 +170,24 @@ export default function AdminAccountManagement() {
             </Button>
           </div>
 
+          {deferredQuery.trim().length >= 2 && (
+            <div className="space-y-3">
+              <p className="text-sm font-black text-muted-foreground">{liveResults.length ? `النتائج (${liveResults.length})` : (allUsers ? "مفيش نتائج مطابقة" : "جاري التحميل...")}</p>
+              {liveResults.map((u: any) => (
+                <div key={u.id} className="rounded-2xl border-2 p-4 space-y-2 bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-black flex items-center gap-1">{u.fullName || u.name || "(بدون اسم)"} {u.isVerified && <VerifiedBadge className="h-4 w-4 text-blue-500" />}
+                      <span className="text-xs text-muted-foreground font-bold">{u.role === "mufhem" ? "مُفهم" : u.role === "mustafhem" ? "مُستفهم" : u.role || ""}{u.publicId ? ` · #${u.publicId}` : ""}</span></p>
+                    <Button type="button" variant="outline" size="sm" className="rounded-xl font-black" onClick={() => setTargetUser(u)}>فتح</Button>
+                  </div>
+                  <p className="text-xs font-bold text-muted-foreground break-all">{u.email} {(u.phoneNumber || u.phone) ? `· ${u.phoneNumber || u.phone}` : ""}</p>
+                  {(u.isAdmin || u.role === "admin") ? <p className="text-xs font-black text-amber-700">حساب إدارة، لا يُحذف من هنا.</p>
+                    : <DeleteUserButton uid={u.id} name={u.fullName || u.name} compact onDeleted={() => { if (targetUser?.id === u.id) setTargetUser(null); }} />}
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed space-y-5">
             <h3 className="text-2xl font-black flex items-center gap-2 justify-end"><ShieldCheck className="text-primary"/> إضافة أدمن لحساب موجود</h3>
             <p className="text-sm text-muted-foreground font-bold text-right">لا يتم إنشاء حساب جديد ولا يتم طلب اسم أو كلمة مرور. استخدم UID أو البريد الإلكتروني أو رقم الهاتف لحساب موجود في Firebase Authentication.</p>
@@ -205,7 +244,6 @@ export default function AdminAccountManagement() {
           )}
         </CardContent>
       </Card>
-      <AdminUserSearch />
     </div>
   );
 }
