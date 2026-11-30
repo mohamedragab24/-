@@ -209,6 +209,9 @@ async function sendViaBridge(waNumber, code, minutes) {
       if (snap.exists && snap.data().status === 'pending') tx.set(ref, { status: 'cancelled', text: '[cancelled]' }, { merge: true });
     }).catch(() => {});
   }
+  if (error === 'not_delivered') {
+    throw httpError('unavailable', 'تم الإرسال ولم يصل. تأكد إن الرقم عليه واتساب وجرّب تاني.');
+  }
   if (error === 'not_on_whatsapp') {
     throw httpError('failed-precondition', 'الرقم ده مش عليه واتساب. تأكد من الرقم.');
   }
