@@ -56,7 +56,8 @@ service cloud.firestore {
     // منع التصعيد: لا يقدر مستخدم يمنح نفسه صلاحيات أدمن/موظف
     function noPrivCreate() {
       let d = request.resource.data;
-      return d.get('verificationStatus', 'none') == 'none' && d.get('isVerified', false) != true
+      return !('idCardFront' in d) && !('idCardBack' in d)
+        && d.get('verificationStatus', 'none') == 'none' && d.get('isVerified', false) != true
         && d.get('isAdmin', false) != true && d.get('role', '') != 'admin' && d.get('isStaff', false) != true
         && !('staffSections' in d) && !('adminPermissions' in d);
     }
@@ -90,7 +91,9 @@ service cloud.firestore {
     }
     // المستخدم لا يغيّر صورته المعتمدة بنفسه (تُرفع في pendingPhotoUrl وتعتمدها الإدارة)، ولا يغيّر جنسه بعد تحديده
     function userSafeUpdate() {
-      return request.resource.data.get('verificationStatus', 'none') == resource.data.get('verificationStatus', 'none')
+      return request.resource.data.get('idCardFront', null) == resource.data.get('idCardFront', null)
+        && request.resource.data.get('idCardBack', null) == resource.data.get('idCardBack', null)
+        && request.resource.data.get('verificationStatus', 'none') == resource.data.get('verificationStatus', 'none')
         && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
         && request.resource.data.get('profilePictureUrl', '') == resource.data.get('profilePictureUrl', '')
         && request.resource.data.get('photoUrl', '') == resource.data.get('photoUrl', '')
