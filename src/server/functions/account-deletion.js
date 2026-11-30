@@ -128,8 +128,28 @@ async function eraseUser(uid, via) {
     uid, at: FV.serverTimestamp(), via, role: u.role || '', hadIdentityDocs: u.verificationStatus === 'verified' || u.verificationStatus === 'pending',
     notifications, tokens, memberships,
   });
-  try { await admin.auth().deleteUser(uid); } catch (e) {
-    if (e?.code !== 'auth/user-not-found') throw new HttpsError('internal', 'اتمسحت بيانات الحساب لكن تعذّر حذف تسجيل الدخول. تواصل مع الدعم.');
+  // حذف تسجيل الدخول فعليًا: إبطال الجلسات ثم حذف الحساب (وأي سجل دخول تاني بنفس الإيميل/الموبايل)، وبعدين التأكد إنه اختفى.
+  const authIds = new Set([uid]);
+  const emailBefore = normEmail(u.email);
+  if (emailBefore) { try { authIds.add((await admin.auth().getUserByEmail(emailBefore)).uid); } catch (_) {} }
+  const phoneBefore = String(u.phoneNumber || u.phone || '').replace(/[^\d+]/g, '');
+  if (phoneBefore) {
+    const e164 = phoneBefore.startsWith('+') ? phoneBefore : (phoneBefore.startsWith('0') ? '+20' + phoneBefore.slice(1) : '+' + phoneBefore);
+    try { authIds.add((await admin.auth().getUserByPhoneNumber(e164)).uid); } catch (_) {}
+  }
+  for (const id of authIds) {
+    try { await admin.auth().revokeRefreshTokens(id); } catch (_) {}
+    try { await admin.auth().deleteUser(id); } catch (e) {
+      if (e?.code !== 'auth/user-not-found') {
+        console.error('auth deleteUser failed', id, e?.code, e?.message);
+        throw new HttpsError('internal', 'اتمسحت بيانات الحساب لكن تعذّر حذف تسجيل الدخول (' + String(e?.code || e?.message || '').slice(0, 80) + ').');
+      }
+    }
+  }
+  for (const id of authIds) {
+    let still = false;
+    try { await admin.auth().getUser(id); still = true; } catch (e) { still = e?.code !== 'auth/user-not-found'; }
+    if (still) throw new HttpsError('internal', 'تسجيل الدخول لسه موجود بعد الحذف. جرب تاني أو راجع Firebase Authentication.');
   }
   return { notifications, tokens, memberships };
 }
