@@ -83,9 +83,24 @@ async function deleteSubcollection(ref, max = 2000) {
   return n;
 }
 
+/** يمسح ملف صورة البروفايل من R2 (best-effort) لو الرابط/المفتاح تابع لحساب المستخدم. */
+async function removeProfilePictureFile(uid, u) {
+  try {
+    const { deleteObject } = require('./r2');
+    const urls = [u.profilePictureUrl, u.photoURL, u.pendingProfilePictureUrl].filter(Boolean).map(String);
+    const keys = new Set();
+    for (const url of urls) {
+      const m = url.match(/((?:pending\/)?profiles\/[^/?#]+\/[^?#]+)/);
+      if (m && m[1].includes('/' + uid + '/')) keys.add(decodeURIComponent(m[1]));
+    }
+    for (const k of keys) { try { await deleteObject(k); } catch (e) { console.error('r2 profile delete', e); } }
+  } catch (e) { console.error('profile picture cleanup', e); }
+}
+
 async function eraseUser(uid, via) {
   const uRef = db.collection('users').doc(uid);
   const u = (await uRef.get()).data() || {};
+  await removeProfilePictureFile(uid, u);
   const patch = {
     fullName: 'مستخدم محذوف', name: 'مستخدم محذوف', bio: '', profilePictureUrl: '', specialization: '',
     status: 'deleted', accountDeleted: true, deletedAt: FV.serverTimestamp(), deletedVia: via,
@@ -199,5 +214,69 @@ exports.adminProcessDeletionRequest = onCall(async (request) => {
   if (info.blockers.length) throw new HttpsError('failed-precondition', info.blockers[0].message, { code: 'deletion-blocked', blockers: info.blockers });
   await eraseUser(uid, 'admin_request');
   await ref.set({ status: 'done', handledBy: adminUid, handledAt: FV.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+
+/** بحث الأدمن عن حساب: { q } إيميل أو موبايل أو publicId أو الاسم بالكامل. بيرجع لحد 10 حسابات. */
+exports.adminSearchUsers = onCall(async (request) => {
+  await isAdminCaller(request);
+  const q = String((request.data || {}).q || '').trim();
+  if (q.length < 3 || q.length > 120) throw new HttpsError('invalid-argument', 'اكتب 3 حروف أو أرقام على الأقل');
+  const found = new Map();
+  const add = (snap) => { if (snap && snap.exists) found.set(snap.id, snap.data() || {}); };
+  if (q.includes('@')) {
+    try { add(await db.collection('users').doc((await admin.auth().getUserByEmail(normEmail(q))).uid).get()); } catch (_) {}
+    (await db.collection('users').where('email', '==', normEmail(q)).limit(5).get()).docs.forEach(add);
+  } else if (/^[\d+\s()-]{6,}$/.test(q)) {
+    const n = normPhone(q);
+    const digits = n.replace(/\D/g, '');
+    const variants = new Set([q, n, digits, '+' + digits]);
+    if (digits.startsWith('0')) { variants.add('+20' + digits.slice(1)); variants.add('20' + digits.slice(1)); }
+    if (digits.startsWith('20')) { variants.add('0' + digits.slice(2)); variants.add('+' + digits); }
+    for (const v of variants) {
+      for (const f of ['phone', 'phoneNumber']) {
+        try { (await db.collection('users').where(f, '==', v).limit(5).get()).docs.forEach(add); } catch (_) {}
+      }
+    }
+    if (!found.size) {
+      try { const a = await admin.auth().getUserByPhoneNumber('+' + (digits.startsWith('0') ? '20' + digits.slice(1) : digits)); add(await db.collection('users').doc(a.uid).get()); } catch (_) {}
+    }
+  }
+  if (!found.size) {
+    try { (await db.collection('users').where('publicId', '==', q).limit(5).get()).docs.forEach(add); } catch (_) {}
+    if (!found.size && /^\d+$/.test(q)) { try { (await db.collection('users').where('publicId', '==', Number(q)).limit(5).get()).docs.forEach(add); } catch (_) {} }
+  }
+  if (!found.size) { try { (await db.collection('users').where('fullName', '==', q).limit(10).get()).docs.forEach(add); } catch (_) {} }
+  const users = [...found.entries()].slice(0, 10).map(([uid, u]) => ({
+    uid, fullName: u.fullName || u.name || '', role: u.role || '', publicId: u.publicId || '', email: u.email || '', phone: u.phone || '',
+    isAdmin: isAdminData(u), deleted: u.accountDeleted === true,
+  }));
+  return { users };
+});
+
+/**
+ * حذف حساب من لوحة الأدمن (نفس eraseUser بتاع حذف الحساب الذاتي: بيانات شخصية + صور الهوية + صورة البروفايل + تسجيل الدخول).
+ * data: { uid, action: 'lookup'|'delete', confirmName } — الحذف بيتطلب كتابة اسم الحساب بالظبط، ومرفوض لحسابات الإدارة ولو في موانع.
+ */
+exports.adminDeleteUser = onCall(async (request) => {
+  const adminUid = await isAdminCaller(request);
+  const { uid, action } = request.data || {};
+  if (!uid || String(uid).includes('/')) throw new HttpsError('invalid-argument', 'uid مطلوب');
+  if (uid === adminUid) throw new HttpsError('failed-precondition', 'مينفعش تحذف حسابك من هنا.');
+  const snap = await db.collection('users').doc(String(uid)).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'الحساب غير موجود');
+  const me = snap.data() || {};
+  if (isAdminData(me)) throw new HttpsError('failed-precondition', 'ده حساب إدارة. بيتحذف من المالك فقط.');
+  if (me.accountDeleted === true) throw new HttpsError('failed-precondition', 'الحساب اتحذف قبل كده.');
+  const info = await inspect(String(uid), me);
+  const base = { uid: String(uid), name: me.fullName || me.name || '', role: me.role || '', publicId: me.publicId || '', ...info };
+  if (action !== 'delete') return { found: true, ...base };
+  const given = String((request.data || {}).confirmName || '').trim();
+  const expected = String(me.fullName || me.name || '').trim();
+  if (!expected || given !== expected) throw new HttpsError('invalid-argument', 'اكتب اسم الحساب بالظبط للتأكيد');
+  if (info.blockers.length) throw new HttpsError('failed-precondition', info.blockers[0].message, { code: 'deletion-blocked', blockers: info.blockers });
+  await eraseUser(String(uid), 'admin_direct');
+  await db.collection('accountDeletions').doc(String(uid)).set({ handledBy: adminUid }, { merge: true });
   return { ok: true };
 });
