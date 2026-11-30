@@ -2,7 +2,7 @@
 "use client";
 
 import { useState } from "react";
-import { DeleteUserButton, AdminUserSearch } from "@/components/admin/delete-user";
+import { DeleteUserButton } from "@/components/admin/delete-user";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, where, doc, updateDoc, addDoc } from "firebase/firestore";
@@ -33,11 +33,17 @@ export default function AdminMufahems() {
 
   const { data: mufahems, isLoading } = useCollection(usersQuery);
 
-  const filteredMufahems = mufahems?.filter(u => 
-    u.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    u.id?.includes(searchTerm)
-  );
+  const __t = searchTerm.trim().toLowerCase();
+  const __digits = __t.replace(/\D/g, "").replace(/^0+/, "");
+  const filteredMufahems = mufahems?.filter((u: any) => {
+    if (u.accountDeleted === true || u.status === "deleted") return false;
+    if (!__t) return true;
+    return (u.fullName || u.name || "").toLowerCase().includes(__t)
+      || (u.email || "").toLowerCase().includes(__t)
+      || String(u.publicId || "").toLowerCase().includes(__t)
+      || String(u.id || "").toLowerCase().includes(__t)
+      || (__digits.length >= 3 && String(u.phoneNumber || u.phone || "").replace(/\D/g, "").includes(__digits));
+  });
 
   const handleStatusChange = async (userId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'blocked' ? 'active' : 'blocked';
@@ -148,6 +154,7 @@ export default function AdminMufahems() {
                     >
                       {u.status === 'blocked' ? <UserCheck className="h-5 w-5" /> : <UserMinus className="h-5 w-5" />}
                     </Button>
+                    {!(u.isAdmin || u.role === "admin") && <DeleteUserButton uid={u.id} name={u.fullName} compact />}
                   </div>
                 </TableCell>
               </TableRow>
@@ -202,7 +209,6 @@ export default function AdminMufahems() {
           )}
         </DialogContent>
       </Dialog>
-      <AdminUserSearch />
     </div>
   );
 }
