@@ -14,7 +14,7 @@ const call = async (name: string, data: any) => {
 };
 
 /** زر حذف حساب نهائي من لوحة الأدمن: يعرض الموانع والتحذيرات ويطلب كتابة اسم الحساب بالظبط. */
-export function DeleteUserButton({ uid, name, onDeleted }: { uid: string; name?: string; onDeleted?: () => void }) {
+export function DeleteUserButton({ uid, name, onDeleted, compact }: { uid: string; name?: string; onDeleted?: () => void; compact?: boolean }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,7 +41,7 @@ export function DeleteUserButton({ uid, name, onDeleted }: { uid: string; name?:
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={start} className="w-full h-14 rounded-2xl font-black text-red-600 border-2 border-red-200 hover:bg-red-50">
+      <Button type="button" variant="outline" onClick={start} className={(compact ? "h-10 rounded-xl text-sm " : "w-full h-14 rounded-2xl ") + "font-black text-red-600 border-2 border-red-200 hover:bg-red-50"}>
         <Trash2 className="ml-2 h-5 w-5" /> حذف الحساب نهائيًا
       </Button>
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
