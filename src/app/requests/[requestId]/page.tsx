@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { useUser, useFirestore, useDoc, useMemoFirebase, useCollection, initializeFirebase } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { doc, collection, query, orderBy, addDoc, updateDoc, where } from "firebase/firestore";
@@ -220,7 +221,7 @@ export default function RequestDetailsPage() {
                                   <div className="flex items-center gap-2">
                                     <h4 className="font-black text-xl flex items-center gap-1">
                                       {offer.mufhemName}
-                                      {offerer?.isVerified && <ShieldCheck size={16} className="text-blue-500" />}
+                                      {offerer?.isVerified && <VerifiedBadge size={16} className="text-blue-500" />}
                                     </h4>
                                     <Badge className="bg-yellow-50 text-yellow-600 border-none font-black text-[10px]">5.0 <Star size={10} className="fill-yellow-500 mr-1"/></Badge>
                                   </div>
