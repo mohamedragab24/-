@@ -45,6 +45,9 @@ function Content() {
               <p>الاسم: <span className="font-black">{res.learnerName}</span></p>
               <p>الكورس: <span className="font-black">{res.courseTitle}</span></p>
               <p>تاريخ الإصدار: <span className="font-black">{date}</span></p>
+              {res.examPercent !== null && res.examPercent !== undefined && (
+                <p>نتيجة الاختبار النهائي: <span className="font-black">{res.examPercent}%</span>{res.examAttempt ? ` · المحاولة ${res.examAttempt}` : ""}</p>
+              )}
             </div>
             <p className="text-xs text-muted-foreground font-bold">شهادة إتمام كورس على منصة فهمت.</p>
           </div>
