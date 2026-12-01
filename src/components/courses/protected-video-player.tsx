@@ -12,7 +12,10 @@ import {
   RotateCcw, 
   CheckCircle2, 
   AlertTriangle,
-  Sparkles
+  Sparkles,
+  Captions,
+  CaptionsOff,
+  Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +30,8 @@ interface ProtectedVideoPlayerProps {
   studentEmail?: string;
   studentId?: string;
   isCompleted?: boolean;
+  /** لو الدرس فيه ترجمة: دالة بترجع نص VTT (أو null). بتتنادى أول مرة المستخدم يشغل الترجمة. */
+  loadCaptions?: () => Promise<string | null>;
   onToggleComplete?: () => void;
   onNextLesson?: () => void;
   hasNextLesson?: boolean;
@@ -41,6 +46,7 @@ export function ProtectedVideoPlayer({
   studentEmail = "student@fahemt.online",
   studentId = "ST-9982",
   isCompleted = false,
+  loadCaptions,
   onToggleComplete,
   onNextLesson,
   hasNextLesson = false,
@@ -48,6 +54,31 @@ export function ProtectedVideoPlayer({
 }: ProtectedVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [ccOn, setCcOn] = useState(false);
+  const [ccUrl, setCcUrl] = useState<string | null>(null);
+  const [ccState, setCcState] = useState<"idle" | "loading" | "ready" | "none">("idle");
+
+  const toggleCaptions = async () => {
+    if (ccState === "none") return;
+    if (!ccUrl) {
+      setCcState("loading");
+      try {
+        const vtt = loadCaptions ? await loadCaptions() : null;
+        if (!vtt) { setCcState("none"); return; }
+        setCcUrl(URL.createObjectURL(new Blob([vtt], { type: "text/vtt" })));
+        setCcState("ready"); setCcOn(true);
+      } catch (_) { setCcState("none"); }
+      return;
+    }
+    setCcOn((v) => !v);
+  };
+
+  useEffect(() => {
+    const t = videoRef.current?.querySelector("track");
+    if (t) (t as HTMLTrackElement).track.mode = ccOn ? "showing" : "hidden";
+  }, [ccOn, ccUrl]);
+
+  useEffect(() => () => { if (ccUrl) URL.revokeObjectURL(ccUrl); }, [ccUrl]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -258,7 +289,9 @@ export function ProtectedVideoPlayer({
               onToggleComplete();
             }
           }}
-        />
+        >
+          {ccUrl && <track kind="subtitles" src={ccUrl} srcLang="ar" label="العربية" default />}
+        </video>
 
         {/* واترمارك متحرك: كل عنصر لوحده، نص بحدود سوداء بدون خلفية */}
         <WatermarkOverlay data={{ name: studentName, publicId: studentId, email: studentEmail }} />
@@ -377,6 +410,18 @@ export function ProtectedVideoPlayer({
               <Button variant="ghost" size="icon" onClick={() => setSecurityAlert("جودة الفيديو الحالية هي جودة المصدر المتاحة للكورس.")} title="الجودة" className="text-white hover:bg-white/20 h-8 w-8 rounded-lg">
                 <span className="text-[9px] font-black">HD</span>
               </Button>
+              {loadCaptions && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleCaptions}
+                  title="الترجمة النصية"
+                  disabled={ccState === "loading"}
+                  className={`h-8 w-8 rounded-lg ${ccOn ? "text-primary bg-primary/20 hover:bg-primary/30" : "text-white hover:bg-white/20"} ${ccState === "none" ? "opacity-40" : ""}`}
+                >
+                  {ccState === "loading" ? <Loader2 className="w-4 h-4 animate-spin" /> : ccOn ? <CaptionsOff className="w-4 h-4" /> : <Captions className="w-4 h-4" />}
+                </Button>
+              )}
               <Button variant="ghost" size="icon" onClick={handleFullscreen} title="شاشة كاملة" className="text-white hover:bg-white/20 h-8 w-8 rounded-lg">
                 <Maximize className="w-4 h-4" />
               </Button>
