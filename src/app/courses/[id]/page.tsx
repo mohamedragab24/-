@@ -45,6 +45,7 @@ import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
 import { CourseProgressPanel } from "@/components/courses/course-progress-panel";
 import { downloadCertificatePdf } from "@/lib/certificate";
+import { CourseExtrasPanel } from "@/components/courses/course-extras-panel";
 
 export default function CourseDetailPage() {
   const params = useParams();
@@ -587,6 +588,9 @@ export default function CourseDetailPage() {
                 })}
               </div>
             </div>
+
+            {/* الاختبارات وملفات PDF */}
+            <CourseExtrasPanel courseId={courseId} lessons={safeLessons} canEdit={isInstructor || isAdminUser} />
 
           </div>
         </div>
