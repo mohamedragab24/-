@@ -294,6 +294,13 @@ export default function CourseDetailPage() {
                   studentName={currentUserName}
                   studentEmail={currentUserEmail}
                   studentId={currentUserId}
+                  loadCaptions={(activeLesson as any)?.captionsEnabled && (isEnrolled || isInstructor || isAdminUser) ? async () => {
+                    try {
+                      const { firebaseApp } = initializeFirebase();
+                      const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "getLessonCaptions")({ courseId, lessonId: activeLesson.id });
+                      return r?.data?.captions?.vtt || null;
+                    } catch { return null; }
+                  } : undefined}
                   isCompleted={false}
                   previewLimitSeconds={isEnrolled || isInstructor ? undefined : 120}
                 />
