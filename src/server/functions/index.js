@@ -1120,6 +1120,8 @@ Object.assign(exports, require('./istifham'));
 Object.assign(exports, require('./session'));
 Object.assign(exports, require('./refunds'));
 Object.assign(exports, require('./progress'));
+Object.assign(exports, require('./course-quizzes'));
+Object.assign(exports, require('./course-files'));
 Object.assign(exports, require('./receipts'));
 Object.assign(exports, require('./group-plans'));
 Object.assign(exports, require('./diagnose'));
