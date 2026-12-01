@@ -4,7 +4,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Cron المجموعات: ?job=usage|warnings|billing|freeze (&dry=1 تشغيل تجريبي بدون كتابة). billing/freeze متوقفين إلا بـ GROUP_BILLING_ENABLED=1. */
+/** Cron المجموعات: ?job=usage|warnings|billing|freeze|subscriptions (&dry=1 تشغيل تجريبي بدون كتابة). billing/freeze متوقفين إلا بـ GROUP_BILLING_ENABLED=1. */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   }
   const job = String(req.nextUrl.searchParams.get("job") || "");
   const dry = req.nextUrl.searchParams.get("dry") === "1";
-  if (!["usage", "warnings", "billing", "freeze"].includes(job)) {
+  if (!["usage", "warnings", "billing", "freeze", "subscriptions"].includes(job)) {
     return NextResponse.json({ error: "unknown job" }, { status: 400 });
   }
   try {
