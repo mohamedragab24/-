@@ -9,6 +9,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { presignedUrl, deleteObject } = require('./r2');
+const plans = require('./group-plans')._plans; // تسعيرة المجموعات (اشتراك شهري)
 
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
@@ -220,14 +221,14 @@ exports.createGroup = onCall(async (request) => {
   const description = String(request.data?.description || '').trim().slice(0, 500);
   if (name.length < 3 || name.length > 80) throw new HttpsError('invalid-argument', 'اسم المجموعة من 3 إلى 80 حرفًا');
   const ref = db.collection('groups').doc();
-  await ref.set({
+  const res = await plans.createGroupWithSubscription(uid, ref, {
     name, description, ownerUid: uid, ownerName: String(me.name || me.fullName || ''),
     status: 'active', memberCount: 0, storageBytes: 0, contentCount: 0,
     category: String(request.data?.category || '').slice(0, 80), categorySub: String(request.data?.categorySub || '').slice(0, 80),
     categoryOpt: String(request.data?.categoryOpt || '').slice(0, 80), categoryCustom: String(request.data?.categoryCustom || '').slice(0, 80),
     createdAt: FV.serverTimestamp(),
-  });
-  return { ok: true, groupId: ref.id };
+  }, String(request.data?.planId || ''));
+  return { ok: true, groupId: ref.id, trial: res.kind === 'trial', charged: res.amount, subscription: res.sub };
 });
 
 /** تعيين/تعديل/إلغاء محرر — لصاحب المجموعة فقط. data: { groupId, uid, editor: bool, permissions: {...} } */
@@ -262,13 +263,8 @@ exports.sendGroupInvite = onCall(async (request) => {
   if (toUid === g.ownerUid) throw new HttpsError('invalid-argument', 'لا يمكنك دعوة نفسك');
   if ((await ref.collection('members').doc(toUid).get()).exists) throw new HttpsError('already-exists', 'الطالب عضو بالفعل');
 
-  // بعد رفع محتوى: لازم رصيد 100 جنيه على الأقل لإضافة طلاب.
-  if (Number(g.contentCount || 0) > 0 || Number(g.storageBytes || 0) > 0) {
-    const balance = await walletBalance(g.ownerUid);
-    if (balance < MIN_PREPAID) {
-      throw new HttpsError('failed-precondition', `لإضافة طلاب بعد رفع المحتوى اشحن رصيدك ${MIN_PREPAID} جنيه على الأقل (رصيدك ${balance} جنيه)`);
-    }
-  }
+  // حدود الشريحة (عدد الطلاب) وحالة الاشتراك
+  plans.assertCanAddStudents(g, await plans.getPricing());
   const toUser = (await db.collection('users').doc(toUid).get()).data() || {};
   const inviteRef = db.collection('groupInvites').doc(`${id}_${toUid}`);
   await inviteRef.set({
@@ -294,10 +290,12 @@ exports.respondGroupInvite = onCall(async (request) => {
 
   const groupRef = db.collection('groups').doc(inv.groupId);
   const me = (await db.collection('users').doc(uid).get()).data() || {};
+  const pricing = await plans.getPricing();
   await db.runTransaction(async (t) => {
     const gs = await t.get(groupRef);
     if (!gs.exists) throw new HttpsError('not-found', 'المجموعة لم تعد موجودة');
     if (gs.data().status === 'frozen') throw new HttpsError('failed-precondition', 'المجموعة متوقفة مؤقتًا');
+    plans.assertCanAddStudents(gs.data(), pricing);
     const memberRef = groupRef.collection('members').doc(uid);
     const ms = await t.get(memberRef);
     if (!ms.exists) {
@@ -338,6 +336,7 @@ exports.deleteGroup = onCall({ secrets: R2_SECRETS, timeoutSeconds: 540 }, async
     throw new HttpsError('invalid-argument', 'اكتب اسم المجموعة بالضبط لتأكيد الحذف');
   }
   await purgeGroup(id);
+  await plans.logEvent('delete', id, g, { actorUid: uid, details: 'حذف من المالك' });
   return { ok: true };
 });
 
@@ -346,11 +345,12 @@ exports.registerGroupContent = onCall(async (request) => {
   const uid = reqUid(request);
   const kind = String(request.data?.kind || '');
   if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { ref, id } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
+  const { ref, id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
   const title = String(request.data?.title || '').trim().slice(0, 120);
   const r2Key = String(request.data?.r2Key || '').trim();
   const size = Math.max(0, Math.floor(Number(request.data?.size || 0)));
   if (!title) throw new HttpsError('invalid-argument', 'اكتب عنوانًا للمحتوى');
+  plans.assertCanAddBytes(g, await plans.getPricing(), size);
   if (!r2Key.startsWith(`groups/${id}/`) || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
   const doc = ref.collection(kind).doc();
   await db.runTransaction(async (t) => {
@@ -611,12 +611,13 @@ exports.createGroupUploadUrl = onCall({ secrets: R2_SECRETS }, async (request) =
   const uid = reqUid(request);
   const kind = String(request.data?.kind || '');
   if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { id } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
+  const { id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
   const contentType = String(request.data?.contentType || 'application/octet-stream');
   if (kind === 'files' && contentType !== 'application/pdf') throw new HttpsError('invalid-argument', 'الملفات يجب أن تكون PDF');
   if (kind === 'videos' && !contentType.startsWith('video/')) throw new HttpsError('invalid-argument', 'الملف يجب أن يكون فيديو');
   const size = Number(request.data?.size || 0);
   if (size > 5 * GB) throw new HttpsError('invalid-argument', 'الحد الأقصى للملف 5 جيجا');
+  plans.assertCanAddBytes(g, await plans.getPricing(), size);
   const safe = String(request.data?.fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'file';
   const key = `groups/${id}/${kind}/${Date.now()}_${crypto.randomBytes(3).toString('hex')}_${safe}`;
   const signed = presignedUrl({ method: 'PUT', key, expiresSeconds: 3600, contentType });
@@ -790,10 +791,7 @@ const cleanIds = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) =>
 const JOIN_BASE = 'https://www.fahemt.online';
 
 async function assertCanAddStudents(g) {
-  if (Number(g.contentCount || 0) > 0 || Number(g.storageBytes || 0) > 0) {
-    const balance = await walletBalance(g.ownerUid);
-    if (balance < MIN_PREPAID) throw new HttpsError('failed-precondition', `لإضافة طلاب بعد رفع المحتوى اشحن رصيدك ${MIN_PREPAID} جنيه على الأقل (رصيدك ${balance} جنيه)`);
-  }
+  plans.assertCanAddStudents(g, await plans.getPricing());
 }
 
 /** يحوّل أرقام تعريفية إلى أسماء ليؤكدها منشئ المجموعة قبل الإرسال. */
@@ -906,6 +904,12 @@ exports.respondJoinRequest = onCall(async (request) => {
 
 /** تشغيل دالة مجدولة من الـ cron. billing وfreeze (فيهم خصم فلوس/تجميد/حذف) متوقفين إلا لو GROUP_BILLING_ENABLED=1، والتشغيل التجريبي dry دايمًا مسموح. */
 exports._runGroupJob = async (job, opts = {}) => {
+  // الفوترة الأسبوعية القديمة (billing/warnings) اتبدلت بنظام الاشتراك الشهري ولا تُشغَّل
+  if (job === 'billing' || job === 'warnings') return { ok: true, job, skipped: 'replaced by monthly subscription model' };
+  if (job === 'subscriptions') {
+    if (!opts.dry && process.env.GROUP_BILLING_ENABLED !== '1') return { ok: false, disabled: true, job, note: 'subscriptions sweep disabled until approved (GROUP_BILLING_ENABLED)' };
+    return { ok: true, job, result: await plans.sweep({ dry: !!opts.dry, notify, purgeGroup }) };
+  }
   const fn = jobs[job];
   if (!fn) throw new Error('unknown job');
   if ((job === 'billing' || job === 'freeze') && !opts.dry && process.env.GROUP_BILLING_ENABLED !== '1') {
