@@ -53,6 +53,8 @@ exports.reportLessonProgress = onCall(async (request) => {
   const ids = await lessonIds(courseId);
   if (!ids.length) throw new HttpsError('failed-precondition', 'الكورس مفيهوش دروس');
   if (!ids.includes(lessonId)) throw new HttpsError('invalid-argument', 'الدرس مش تابع للكورس ده');
+  // اختبار نصفي قبله؟ لازم يكون اتحل بنجاح قبل إكمال الدرس
+  if (completed) await require('./course-quizzes')._quizzes.assertCanCompleteLesson(courseId, uid, lessonId);
 
   const ref = db.collection('courseProgress').doc(`${uid}_${courseId}`);
   const out = await db.runTransaction(async (tx) => {
@@ -72,8 +74,20 @@ exports.reportLessonProgress = onCall(async (request) => {
     return next;
   });
   let certNo = null;
-  if (out.percent >= 100) { try { certNo = (await issueCertificate(uid, courseId, out)).certNo; } catch (e) { console.warn('issueCertificate failed', e?.message); } }
-  return { ok: true, ...view(out), certificateId: certNo };
+  let finalExam = null;
+  if (out.percent >= 100) {
+    try { finalExam = await require('./course-quizzes')._quizzes.finalExamStatus(courseId, uid); } catch (e) { console.warn('finalExamStatus failed', e?.message); }
+    const examBlocked = !!(finalExam && finalExam.required && !finalExam.passed);
+    if (!examBlocked) {
+      try { certNo = (await issueCertificate(uid, courseId, out)).certNo; } catch (e) { console.warn('issueCertificate failed', e?.message); }
+    }
+  }
+  return {
+    ok: true, ...view(out), certificateId: certNo,
+    finalExamRequired: !!(finalExam && finalExam.required && !finalExam.passed),
+    finalQuizId: (finalExam && finalExam.quizId) || null,
+    finalExamPassPercent: (finalExam && finalExam.passPercent) || null,
+  };
 });
 
 /** تقدمي: كورس واحد (courseId) أو كل كورساتي. */
@@ -133,6 +147,9 @@ const certView = (c, st = {}) => ({
   instructorName: c.instructorName || '', description: c.description || '', days: c.days, hours: c.hours,
   issuedAtMs: c.issuedAtMs, startedAtMs: c.startedAtMs || null, completedAtMs: c.completedAtMs || null,
   signatureUrl: c.signatureUrl || st.signatureUrl || '', sealUrl: c.sealUrl || st.sealUrl || '',
+  examPercent: c.examPercent === undefined ? null : c.examPercent,
+  examAttempt: c.examAttempt === undefined ? null : c.examAttempt,
+  examPassPercent: c.examPassPercent === undefined ? null : c.examPassPercent,
 });
 
 /** تصدر الشهادة مرة واحدة فقط لو الطالب أتم 100% فعلاً (من courseProgress)، وتفضل ثابتة. */
@@ -142,6 +159,11 @@ async function issueCertificate(uid, courseId, prog) {
   if (ex.exists) return ex.data();
   const pg = prog || (await db.collection('courseProgress').doc(`${uid}_${courseId}`).get()).data() || {};
   if (Number(pg.percent || 0) < 100 || !pg.completedAtMs) throw new HttpsError('failed-precondition', 'الشهادة بتصدر بعد إتمام الكورس 100%');
+  // لو الكورس فيه اختبار نهائي: لازم النجاح فيه الأول
+  const fx = await require('./course-quizzes')._quizzes.finalExamStatus(courseId, uid);
+  if (fx.required && !fx.passed) {
+    throw new HttpsError('failed-precondition', `الشهادة بتصدر بعد النجاح في الاختبار النهائي (نسبة النجاح ${fx.passPercent || 60}%).`);
+  }
   const [courseSnap, userSnap, lessonsSnap] = await Promise.all([
     db.collection('courses').doc(courseId).get(), db.collection('users').doc(uid).get(),
     db.collection('courses').doc(courseId).collection('lessons').get(),
@@ -158,6 +180,9 @@ async function issueCertificate(uid, courseId, prog) {
     courseTitle: String(c.title || ''), instructorName: String(c.instructorName || ''),
     description: String(c.description || '').replace(/\s+/g, ' ').slice(0, 220), signatureUrl: String(c.certSignatureUrl || ''),
     days, hours, startedAtMs, completedAtMs: Number(pg.completedAtMs), issuedAtMs: Date.now(), createdAt: FV.serverTimestamp(),
+    examPercent: fx.required ? (fx.percent === null ? null : Number(fx.percent)) : null,
+    examAttempt: fx.required ? (fx.attempt === null ? null : Number(fx.attempt)) : null,
+    examPassPercent: fx.required ? Number(fx.passPercent || 60) : null,
   };
   return db.runTransaction(async (tx) => {
     const again = await tx.get(ref);
@@ -222,7 +247,11 @@ exports.verifyCertificate = onCall(async (request) => {
   if (!c) return { ok: true, found: false };
   const p = (await db.collection('purchases').doc(`${idx.uid}_${idx.courseId}`).get()).data() || {};
   const revoked = c.revoked === true || ['refunded', 'refunding'].includes(String(p.status || ''));
-  return { ok: true, found: true, status: revoked ? 'revoked' : 'valid', learnerName: c.learnerName, courseTitle: c.courseTitle, issuedAtMs: c.issuedAtMs };
+  return {
+    ok: true, found: true, status: revoked ? 'revoked' : 'valid', learnerName: c.learnerName, courseTitle: c.courseTitle, issuedAtMs: c.issuedAtMs,
+    examPercent: c.examPercent === undefined ? null : c.examPercent,
+    examAttempt: c.examAttempt === undefined ? null : c.examAttempt,
+  };
 });
 
 // ------------------------------------------------------------------ إدارة الشهادات (للأدمن)
