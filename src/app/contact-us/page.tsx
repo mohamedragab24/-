@@ -16,15 +16,11 @@ export default function ContactUsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
         {/* العناوين والاتصال */}
         <div className="space-y-8">
-          <h2 className="text-3xl font-black text-zinc-800 border-r-8 border-primary pr-4">مقراتنا الرسمية</h2>
+          <h2 className="text-3xl font-black text-zinc-800 border-r-8 border-primary pr-4">المقر</h2>
           <div className="grid gap-6">
             <AddressCard 
-              city="الجيزة" 
-              address="15 شارع التحرير، الدقي، مصر" 
-            />
-            <AddressCard 
-              city="القاهرة" 
-              address="22 شارع 9، المعادي، مصر" 
+              city="المقر" 
+              address="مصر" 
             />
           </div>
 
@@ -32,7 +28,7 @@ export default function ContactUsPage() {
             <h2 className="text-3xl font-black text-zinc-800 border-r-8 border-accent pr-4">بيانات التواصل</h2>
             <div className="space-y-4">
               <ContactItem icon={Mail} label="البريد الإلكتروني" value="support@fahemt.online" />
-              <ContactItem icon={Phone} label="الهاتف الموحد" value="+20 10 1234 5678" />
+              <ContactItem icon={MessageSquare} label="واتساب" value="@fahemt.online" />
               <ContactItem icon={Clock} label="مواعيد العمل" value="الأحد - الخميس (10 ص - 6 م)" />
             </div>
           </div>
