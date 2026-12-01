@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { resolveMediaUrl } from "@/lib/video-storage";
+import { WatermarkOverlay } from "@/components/watermark-overlay";
 
 interface ProtectedVideoPlayerProps {
   videoUrl: string;
@@ -54,9 +55,6 @@ export function ProtectedVideoPlayer({
   const [duration, setDuration] = useState(0);
   const [isTabFocused, setIsTabFocused] = useState(true);
   const [securityAlert, setSecurityAlert] = useState<string | null>(null);
-  const [watermarkPos, setWatermarkPos] = useState({ top: 20, left: 20 });
-  const [watermarkSecondaryPos, setWatermarkSecondaryPos] = useState({ top: 70, left: 60 });
-  const [currentTimeFormatted, setCurrentTimeFormatted] = useState("");
   const [resolvedSrc, setResolvedSrc] = useState(videoUrl);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [previewEnded, setPreviewEnded] = useState(false);
@@ -72,33 +70,6 @@ export function ProtectedVideoPlayer({
       isMounted = false;
     };
   }, [videoUrl]);
-
-  // Update dynamic timestamp for watermark
-  useEffect(() => {
-    const updateTime = () => {
-      const now = new Date();
-      setCurrentTimeFormatted(now.toLocaleTimeString("ar-EG", { hour12: false }));
-    };
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Float watermarks to random positions every 8 seconds to prevent masking
-  useEffect(() => {
-    const moveWatermark = () => {
-      const randomTop = Math.floor(Math.random() * 70) + 10;
-      const randomLeft = Math.floor(Math.random() * 70) + 10;
-      setWatermarkPos({ top: randomTop, left: randomLeft });
-
-      const randomTop2 = Math.floor(Math.random() * 70) + 10;
-      const randomLeft2 = Math.floor(Math.random() * 70) + 10;
-      setWatermarkSecondaryPos({ top: randomTop2, left: randomLeft2 });
-    };
-
-    const interval = setInterval(moveWatermark, 8000);
-    return () => clearInterval(interval);
-  }, []);
 
   // Anti-Screen Capture & Anti-Inspect Security Listeners
   useEffect(() => {
@@ -289,24 +260,8 @@ export function ProtectedVideoPlayer({
           }}
         />
 
-        {/* Dynamic Watermark 1: Moving around the player with student name and id */}
-        <div 
-          className="absolute pointer-events-none transition-all duration-1000 ease-in-out opacity-45 z-20 flex flex-col items-center select-none text-[11px] md:text-xs text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] font-mono tracking-wider"
-          style={{ top: `${watermarkPos.top}%`, left: `${watermarkPos.left}%` }}
-        >
-          <span className="font-black bg-black/60 border border-white/20 px-2 py-0.5 rounded-md backdrop-blur-sm text-yellow-300">
-            {studentName} • {studentId}
-          </span>
-          <span className="text-[10px] text-zinc-200 font-bold bg-black/40 px-1.5 rounded mt-0.5">{studentEmail} • {currentTimeFormatted}</span>
-        </div>
-
-        {/* Dynamic Watermark 2: Secondary subtle diagonal ID */}
-        <div 
-          className="absolute pointer-events-none transition-all duration-1000 ease-in-out opacity-30 z-20 select-none text-[11px] text-white font-mono bg-black/50 px-2 py-0.5 rounded border border-white/10"
-          style={{ top: `${watermarkSecondaryPos.top}%`, left: `${watermarkSecondaryPos.left}%` }}
-        >
-          فهمت • {studentId} • محمي ضد التسريب
-        </div>
+        {/* واترمارك متحرك: كل عنصر لوحده، نص بحدود سوداء بدون خلفية */}
+        <WatermarkOverlay data={{ name: studentName, publicId: studentId, email: studentEmail }} />
 
         {/* Permanent Top Security Badge */}
         <div className="absolute top-4 right-4 z-20 flex items-center gap-2 bg-black/70 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 text-white text-xs font-bold pointer-events-none">
