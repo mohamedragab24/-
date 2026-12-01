@@ -11,7 +11,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
-import { FileText, ListChecks, Loader2, Lock, Plus, Trash2, Upload, CheckCircle2, Download } from "lucide-react";
+import { FileText, ListChecks, Loader2, Lock, Plus, Trash2, Upload, CheckCircle2, Download, Captions } from "lucide-react";
 
 type Lesson = { id: string; title: string; order?: number };
 type Question = { type: "mcq" | "essay"; text: string; points: number; options?: string[]; correct?: number };
@@ -62,6 +62,8 @@ export function CourseExtrasPanel({ courseId, lessons, canEdit }: { courseId: st
   const [questions, setQuestions] = useState<Question[]>([emptyQuestion()]);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const vttRef = useRef<HTMLInputElement>(null);
+  const [captionLessonId, setCaptionLessonId] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -171,6 +173,26 @@ export function CourseExtrasPanel({ courseId, lessons, canEdit }: { courseId: st
     } finally { setBusy(null); }
   };
 
+  const uploadVtt = async (file: File) => {
+    if (!captionLessonId) return toast({ variant: "destructive", title: "اختار الدرس الأول" });
+    setBusy("vtt");
+    try {
+      const vtt = await file.text();
+      await call("setLessonCaptions", { courseId, lessonId: captionLessonId, vtt });
+      toast({ title: "تم حفظ الترجمة", description: "الترجمة هتظهر في مشغل الفيديو (زمّيله إعادة فتح الصفحة)." });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر حفظ الترجمة", description: e?.message });
+    } finally { setBusy(null); if (vttRef.current) vttRef.current.value = ""; }
+  };
+
+  const removeVtt = async () => {
+    if (!captionLessonId) return;
+    setBusy("vtt-del");
+    try { await call("removeLessonCaptions", { courseId, lessonId: captionLessonId }); toast({ title: "تم حذف الترجمة" }); }
+    catch (e: any) { toast({ variant: "destructive", title: "تعذر الحذف", description: e?.message }); }
+    finally { setBusy(null); }
+  };
+
   if (loading) return null;
   if (!canEdit && !quizzes.length && !files.length) return null;
 
@@ -187,9 +209,10 @@ export function CourseExtrasPanel({ courseId, lessons, canEdit }: { courseId: st
     <Card className="rounded-3xl border-2 bg-white shadow-sm" dir="rtl">
       <CardContent className="p-5 space-y-4">
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="grid grid-cols-2 w-full">
+          <TabsList className="grid grid-cols-3 w-full">
             <TabsTrigger value="quizzes" className="font-black gap-2"><ListChecks className="w-4 h-4" /> الاختبارات ({quizzes.length})</TabsTrigger>
             <TabsTrigger value="files" className="font-black gap-2"><FileText className="w-4 h-4" /> ملفات PDF ({files.length})</TabsTrigger>
+            <TabsTrigger value="captions" className="font-black gap-2"><Captions className="w-4 h-4" /> الترجمة</TabsTrigger>
           </TabsList>
 
           <TabsContent value="quizzes" className="space-y-3 pt-4">
@@ -259,6 +282,32 @@ export function CourseExtrasPanel({ courseId, lessons, canEdit }: { courseId: st
                 </div>
               </div>
             ))}
+          </TabsContent>
+
+          <TabsContent value="captions" className="space-y-3 pt-4">
+            {canEdit ? (
+              <>
+                <p className="text-xs font-bold text-zinc-500 leading-relaxed">
+                  الترجمة ملف نصي بصيغة WebVTT (امتداد .vtt). ارفعه لأي درس وهيظهر زر الترجمة في مشغل الفيديو.
+                  التوليد التلقائي من الصوت غير مفعّل حاليًا لأنه بيكلف فلوس.
+                </p>
+                <select value={captionLessonId} onChange={(e) => setCaptionLessonId(e.target.value)} className="w-full h-10 rounded-xl border-2 px-3 font-bold text-sm bg-white">
+                  <option value="">اختر الدرس</option>
+                  {lessons.map((l) => <option key={l.id} value={l.id}>{l.title}{(l as any).captionsEnabled ? " (فيه ترجمة)" : ""}</option>)}
+                </select>
+                <input ref={vttRef} type="file" accept=".vtt,text/vtt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadVtt(f); }} />
+                <Button onClick={() => vttRef.current?.click()} disabled={!captionLessonId || busy === "vtt"} className="w-full font-black rounded-xl h-10 gap-2">
+                  {busy === "vtt" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} رفع ملف ترجمة VTT
+                </Button>
+                {(lessons as any[]).find((l) => l.id === captionLessonId)?.captionsEnabled && (
+                  <Button variant="outline" onClick={removeVtt} disabled={busy === "vtt-del"} className="w-full font-black rounded-xl h-9 text-red-600 text-xs">
+                    {busy === "vtt-del" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />} حذف ترجمة هذا الدرس
+                  </Button>
+                )}
+              </>
+            ) : (
+              <p className="text-xs font-bold text-zinc-500 text-center py-3 leading-relaxed">الترجمة (لو متوفرة) بتظهر من زر CC في مشغل الفيديو، وأفضل تجربة كاملة في التطبيق.</p>
+            )}
           </TabsContent>
         </Tabs>
       </CardContent>
