@@ -13,6 +13,10 @@ export type CertData = {
   issuedAtMs: number;
   signatureUrl?: string;
   sealUrl?: string;
+  /** نتيجة الاختبار النهائي (لو الكورس فيه اختبار نهائي) */
+  examPercent?: number | null;
+  examAttempt?: number | null;
+  examPassPercent?: number | null;
 };
 
 export const SITE_ORIGIN = "https://www.fahemt.online";
@@ -166,6 +170,24 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
     const lines = wrap(ctx, d.description, 2300, 3);
     lines.forEach((l, i) => ctx.fillText(l, cx, y + 80 + i * 62));
     y += 80 + lines.length * 62;
+  }
+
+  // نتيجة الاختبار النهائي (شارة صغيرة تحت اسم الكورس)
+  if (d.examPercent !== null && d.examPercent !== undefined) {
+    const label = `نتيجة الاختبار النهائي: ${d.examPercent}%${d.examAttempt ? ` · المحاولة ${d.examAttempt}` : ""}`;
+    ctx.direction = "rtl"; ctx.font = `700 40px ${AR}`;
+    const tw = ctx.measureText(label).width;
+    const pw = Math.min(2200, tw + 110), ph = 64, bx = cx - pw / 2, by = 1594;
+    ctx.fillStyle = "rgba(30,155,215,0.10)";
+    ctx.beginPath();
+    const r = 18;
+    ctx.moveTo(bx + r, by); ctx.lineTo(bx + pw - r, by); ctx.quadraticCurveTo(bx + pw, by, bx + pw, by + r);
+    ctx.lineTo(bx + pw, by + ph - r); ctx.quadraticCurveTo(bx + pw, by + ph, bx + pw - r, by + ph);
+    ctx.lineTo(bx + r, by + ph); ctx.quadraticCurveTo(bx, by + ph, bx, by + ph - r);
+    ctx.lineTo(bx, by + r); ctx.quadraticCurveTo(bx, by, bx + r, by);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = BRAND_DARK; ctx.textAlign = "center";
+    ctx.fillText(label, cx, by + 45);
   }
 
   // المدة
