@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Video, FileText, ClipboardList, Radio, Users, Loader2, Trash2, Upload, Snowflake, Smartphone, ShieldCheck, Plus, UserMinus, Send, AlertTriangle, ArrowRight, UserPlus, ShieldPlus, Pencil } from "lucide-react";
+import { SubscriptionPanel } from "@/components/groups/subscription";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee, uploadGroupFile, GROUP_MIN_PREPAID } from "@/lib/groups";
 
 const AppOnlyNotice = ({ what }: { what: string }) => (
@@ -190,18 +191,12 @@ export default function GroupDetailPage() {
       {!active && (
         <div className="bg-red-50 border-2 border-red-200 rounded-3xl p-6 text-right space-y-2">
           <p className="font-black text-red-700 flex items-center gap-2 justify-end"><Snowflake size={20} /> المجموعة مجمّدة</p>
-          <p className="text-sm font-bold text-red-700">{owner ? "تم تجميد المجموعة لعدم سداد الرسوم. محتواها مخفي مؤقتًا عنك وعن الطلاب. ادفع الرسوم خلال 7 أيام من التجميد لاسترجاعها وإلا سيُحذف محتواها نهائيًا." : "هذه المجموعة متوقفة مؤقتًا."}</p>
-          {owner && <Button asChild className="rounded-xl font-black bg-red-600 hover:bg-red-700"><Link href="/groups">سداد الرسوم</Link></Button>}
+          <p className="text-sm font-bold text-red-700">{owner ? "تم إيقاف المجموعة لانتهاء الاشتراك. محتواها محفوظ ومخفي مؤقتًا عنك وعن الطلاب. جدّد الاشتراك من اللوحة أدناه لاسترجاعها وإلا سيُحذف محتواها نهائيًا بعد مدة الاحتفاظ." : "هذه المجموعة متوقفة مؤقتًا."}</p>
+          {owner && <Button asChild className="rounded-xl font-black bg-red-600 hover:bg-red-700"><Link href="/wallet">شحن الرصيد</Link></Button>}
         </div>
       )}
 
-      {owner && active && (
-        <Card className="rounded-3xl border-2"><CardContent className="p-5 text-right space-y-1">
-          <p className="font-black">رسوم هذه المجموعة (تظهر لك وللإدارة فقط)</p>
-          <p className="text-sm text-zinc-600 font-bold">التقدير الحالي: <b>{weeklyEstimate} ج.م</b> أسبوعيًا (5 ج.م لكل جيجا + 10 ج.م لكل طالب، بمتوسط الأسبوع).</p>
-          <p className="text-xs text-zinc-500 font-bold">لإضافة طلاب بعد رفع المحتوى يجب أن يكون رصيدك {GROUP_MIN_PREPAID} ج.م على الأقل.</p>
-        </CardContent></Card>
-      )}
+      {owner && <SubscriptionPanel key={`${g.subscription?.planId}_${g.subscription?.periodEnd}_${g.status}`} groupId={id} />}
 
       {active && (liveSessions || []).length > 0 && (
         <div className="bg-emerald-50 border-2 border-emerald-200 rounded-3xl p-5 text-right space-y-2">
