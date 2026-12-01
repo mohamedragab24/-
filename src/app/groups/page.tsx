@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAppGate } from "@/components/app-gate";
 import { Users, Plus, Copy, Loader2, Snowflake, MailPlus, Check, X, IdCard, Wallet } from "lucide-react";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee } from "@/lib/groups";
+import { PricingInfoCard, PlanPicker, usePricing } from "@/components/groups/subscription";
 
 function daysLeft(ts: any): number | null {
   const ms = ts?.toMillis?.();
@@ -63,6 +64,8 @@ export default function GroupsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+  const [planId, setPlanId] = useState("");
+  const { data: pricingInfo } = usePricing(createOpen);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => { if (!isUserLoading && !user) router.push("/login"); }, [user, isUserLoading, router]);
@@ -95,7 +98,7 @@ export default function GroupsPage() {
     if (skipGate !== true && !appGate.guard("group", () => create(true))) return;
     setBusy("create");
     try {
-      const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc });
+      const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc, planId: planId || undefined });
       setCreateOpen(false); setName(""); setDesc("");
       router.push(`/groups/${r.groupId}`);
     } catch (e: any) { toast({ variant: "destructive", title: "تعذر إنشاء المجموعة", description: fnErrorMessage(e) }); }
@@ -145,22 +148,8 @@ export default function GroupsPage() {
         </CardContent>
       </Card>
 
-      {/* فواتير المُفهم (تظهر له فقط) */}
-      {(owned?.length || 0) > 0 && (
-        <Card className="rounded-[2rem] border-2">
-          <CardContent className="p-5 space-y-3 text-right">
-            <p className="font-black flex items-center gap-2 justify-end"><Wallet size={18} /> رسوم المجموعات الأسبوعية</p>
-            <p className="text-xs text-zinc-500 font-bold">5 جنيه أسبوعيًا لكل جيجا و10 جنيه أسبوعيًا لكل طالب، بمتوسط الأسبوع. التقدير الحالي: <b>{estimate} ج.م</b> أسبوعيًا.</p>
-            {unpaid.length > 0 && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-3">
-                <Button onClick={payBills} disabled={busy === "pay"} className="rounded-xl font-black bg-red-600 hover:bg-red-700">{busy === "pay" ? <Loader2 className="animate-spin" /> : `سداد ${Math.round(unpaidTotal * 100) / 100} ج.م`}</Button>
-                <p className="text-sm font-black text-red-700">لديك رسوم غير مدفوعة. اشحن محفظتك ثم اضغط سداد، وإلا ستُجمَّد المجموعة بعد يومين.</p>
-              </div>
-            )}
-            <Link href="/wallet" className="text-primary font-black text-sm underline">فتح محفظتي لشحن الرصيد</Link>
-          </CardContent>
-        </Card>
-      )}
+      {/* اشتراك المجموعات (يظهر للمُفهم فقط) */}
+      {(owned?.length || 0) > 0 && <PricingInfoCard />}
 
       {/* دعوات الانضمام */}
       {pending.length > 0 && (
@@ -204,10 +193,19 @@ export default function GroupsPage() {
           <div className="space-y-4">
             <div className="space-y-2"><Label className="font-black">اسم المجموعة</Label><Input value={name} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border-2" maxLength={80} /></div>
             <div className="space-y-2"><Label className="font-black">وصف (اختياري)</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} className="rounded-xl border-2" maxLength={500} /></div>
+            {pricingInfo && (pricingInfo.trialUsed ? (
+              <div className="space-y-2">
+                <Label className="font-black">اختر شريحة الاشتراك الشهري (تُدفع الآن من رصيدك)</Label>
+                <PlanPicker tiers={pricingInfo.pricing.tiers} value={planId} onChange={setPlanId} pct={pricingInfo.nextGroupDiscountPct} />
+                {pricingInfo.nextGroupDiscountPct > 0 && <p className="text-xs font-black text-emerald-700">خصم تعدد المجموعات {pricingInfo.nextGroupDiscountPct}% مطبق على السعر.</p>}
+              </div>
+            ) : (
+              <p className="text-sm font-black text-emerald-700 bg-emerald-50 rounded-xl p-3">أول مجموعة لك بأسبوع مجاني (حتى {pricingInfo.pricing.trial.students} طالب و{pricingInfo.pricing.trial.gb} جيجا). بعدها تختار شريحة شهرية وتجدد بنفسك.</p>
+            ))}
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setCreateOpen(false)} className="rounded-xl font-black">إلغاء</Button>
-            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
+            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3 || (!!pricingInfo?.trialUsed && !planId)} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
