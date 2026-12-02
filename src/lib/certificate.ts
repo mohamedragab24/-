@@ -35,7 +35,7 @@ async function loadFonts() {
     const l = document.createElement("link");
     l.id = "cert-fonts";
     l.rel = "stylesheet";
-    l.href = "https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&family=Playfair+Display:wght@500;700&display=swap";
+    l.href = "https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&family=Playfair+Display:wght@500;700&family=Dancing+Script:wght@600;700&family=Aref+Ruqaa:wght@400;700&display=swap";
     document.head.appendChild(l);
   }
   try {
@@ -43,6 +43,7 @@ async function loadFonts() {
       Promise.all([
         document.fonts.load("900 100px Cairo"), document.fonts.load("600 50px Cairo"), document.fonts.load("400 40px Cairo"),
         document.fonts.load("700 60px 'Playfair Display'"), document.fonts.load("500 40px 'Playfair Display'"),
+        document.fonts.load("700 80px 'Dancing Script'"), document.fonts.load("700 80px 'Aref Ruqaa'"),
       ]),
       new Promise((r) => setTimeout(r, 4000)),
     ]);
@@ -210,6 +211,17 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
   // توقيع المفهم (اختياري)
   const sx = W - 360 - 300;
   if (sig) { const sh = 130; const sw = Math.min(420, (sig.width / sig.height) * sh); ctx.drawImage(sig, sx + 150 - sw / 2, 2150 - sh, sw, sh); }
+  else if (d.instructorName) {
+    // لا توجد صورة توقيع: نكتب اسم المفهم بخط توقيع تلقائيًا
+    const nm = String(d.instructorName).trim();
+    const arabic = /[\u0600-\u06FF]/.test(nm);
+    ctx.save(); ctx.fillStyle = BRAND_DARK; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.direction = arabic ? "rtl" : "ltr";
+    let size = 96; const fam = arabic ? "'Aref Ruqaa', Cairo, serif" : "'Dancing Script', cursive";
+    ctx.font = `700 ${size}px ${fam}`;
+    while (size > 40 && ctx.measureText(nm).width > 400) { size -= 4; ctx.font = `700 ${size}px ${fam}`; }
+    ctx.translate(sx + 150, 2145); ctx.rotate(-0.03); ctx.fillText(nm, 0, 0); ctx.restore();
+  }
   ctx.strokeStyle = MUTED; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx - 20, 2160); ctx.lineTo(sx + 320, 2160); ctx.stroke();
   ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.fillStyle = MUTED; ctx.font = `600 34px ${AR}`; ctx.fillText("توقيع المفهم", sx + 150, 2210);
   ctx.direction = "ltr"; ctx.font = `500 26px ${EN_SERIF}`; ctx.fillText("Instructor signature", sx + 150, 2250);
