@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
+  keywords: 'تطبيق فهمت, تحميل تطبيق فهمت, فهمت APK, Fahemt app Android, تطبيق تعلم أندرويد',
   title: 'تحميل تطبيق فهمت للأندرويد',
   description: 'حمّل تطبيق فهمت لأندرويد (APK) وتابع كورساتك وجلساتك ومجموعاتك بأمان من جوالك.',
   alternates: { canonical: '/app' },

@@ -11,11 +11,11 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.fahemt.online'),
-  title: { default: 'فهمت | منصة فهمت للتعلم الذكي والشرح الفوري', template: '%s' },
+  title: { default: 'فهمت | منصة فهمت للتعلم الذكي والشرح الفوري والكورسات أونلاين', template: '%s' },
   alternates: { canonical: './' },
   applicationName: 'فهمت',
-  description: 'فهمت هي أول منصة عربية لخدمات الشرح الفوري والربط المباشر بين المفهمين والمستفهمين لتبادل المعرفة بأمان وجودة عالية.',
-  keywords: 'فهمت, منصة فهمت, موقع فهمت, fahemt, تعلم, شرح فوري, دروس خصوصية, تعليم اونلاين, كورسات اونلاين, خبير تعليمي',
+  description: 'فهمت (Fahemt) منصة عربية للتعلم الذكي: شرح فوري في جلسات مباشرة مع مفهّمين موثقين، كورسات أونلاين بالعربي، مجموعات دراسة وشهادات إتمام، وتطبيق فهمت للأندرويد.',
+  keywords: 'فهمت, منصة فهمت, موقع فهمت, تطبيق فهمت, fahemt, Fahemt platform, fahemt.online, تعلم ذكي, شرح فوري, الشرح الفوري, مفهّم, مفهم, استفهام, مستفهم, كورسات أونلاين, كورسات اونلاين بالعربي, دروس خصوصية أونلاين, دروس خصوصية, مجموعات دراسة, شهادات إتمام, شهادة إتمام كورس, تعليم أونلاين, منصة تعليمية عربية, online learning Egypt, Arabic online courses, live tutoring Arabic, online tutoring Egypt, instant explanation',
   manifest: '/site.webmanifest', 
   icons: {
     icon: [{ url: '/favicon.ico', sizes: 'any' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { url: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
@@ -59,7 +59,7 @@ export default function RootLayout({
         <link rel="manifest" href="/site.webmanifest" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': [ { '@type': 'Organization', name: 'فهمت', alternateName: ['منصة فهمت', 'Fahemt', 'fahemt.online'], sameAs: ['https://t.me/FAHEMNY', 'https://www.facebook.com/profile.php?id=61581756573184', 'https://www.linkedin.com/company/111977425/', 'https://youtube.com/channel/UCd5XJWKfw-bOBpvjlW-ML2w'], url: 'https://www.fahemt.online', logo: 'https://www.fahemt.online/icon-512.png', email: 'support@fahemt.online' }, { '@type': 'WebSite', name: 'فهمت', alternateName: ['منصة فهمت', 'Fahemt'], url: 'https://www.fahemt.online', inLanguage: 'ar' } ] }) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': [ { '@type': 'Organization', '@id': 'https://www.fahemt.online/#org', name: 'فهمت', legalName: 'منصة فهمت', alternateName: ['منصة فهمت', 'موقع فهمت', 'Fahemt', 'Fahemt platform', 'fahemt.online'], description: 'منصة عربية للتعلم الذكي والشرح الفوري والكورسات أونلاين ومجموعات الدراسة.', knowsAbout: ['التعلم الذكي', 'الشرح الفوري', 'الدروس الخصوصية أونلاين', 'الكورسات أونلاين بالعربي', 'مجموعات الدراسة', 'شهادات إتمام الكورسات', 'Online learning', 'Online tutoring', 'Arabic e-learning'], areaServed: ['EG', 'Arab world'], sameAs: ['https://t.me/FAHEMNY', 'https://www.facebook.com/profile.php?id=61581756573184', 'https://www.linkedin.com/company/111977425/', 'https://youtube.com/channel/UCd5XJWKfw-bOBpvjlW-ML2w'], url: 'https://www.fahemt.online', logo: 'https://www.fahemt.online/icon-512.png', email: 'support@fahemt.online', contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: 'support@fahemt.online', availableLanguage: ['ar', 'en'] } }, { '@type': 'WebSite', '@id': 'https://www.fahemt.online/#website', name: 'فهمت', alternateName: ['منصة فهمت', 'Fahemt'], url: 'https://www.fahemt.online', inLanguage: 'ar', publisher: { '@id': 'https://www.fahemt.online/#org' } }, { '@type': 'MobileApplication', name: 'تطبيق فهمت', alternateName: 'Fahemt app', operatingSystem: 'Android', applicationCategory: 'EducationalApplication', url: 'https://www.fahemt.online/app', downloadUrl: 'https://www.fahemt.online/app', inLanguage: 'ar', publisher: { '@id': 'https://www.fahemt.online/#org' }, offers: { '@type': 'Offer', price: '0', priceCurrency: 'EGP' } } ] }) }} />
       </head>
       <body className="font-body antialiased">
         <ClientWrapper>

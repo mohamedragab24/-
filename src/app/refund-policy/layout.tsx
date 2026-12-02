@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
+  keywords: 'استرداد كورس, سياسة الاسترداد فهمت, Fahemt refund',
   title: 'سياسة الاسترداد | منصة فهمت',
   description: 'سياسة الاسترداد في منصة فهمت: استرداد الكورسات خلال 14 يومًا بشروط التقدم، وضوابط الجلسات.',
   alternates: { canonical: '/refund-policy' },

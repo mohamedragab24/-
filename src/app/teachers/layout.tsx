@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
+  keywords: 'مفهمون, مدرسين أونلاين, دروس خصوصية أونلاين, معلمين عرب, online tutors Arabic',
   title: 'المفهمون | منصة فهمت',
   description: 'تعرف على المفهمين المعتمدين على منصة فهمت واختر الأنسب لشرح ما تحتاجه.',
   alternates: { canonical: '/teachers' },

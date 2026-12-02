@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
+  keywords: 'ضمانات فهمت, حماية الأموال, وساطة مالية, Fahemt guarantees',
   title: 'ضمانات منصة فهمت',
   description: 'تعرف على ضمانات منصة فهمت لحماية أموالك وجودة الشرح وخصوصيتك.',
   alternates: { canonical: '/guarantees' },
