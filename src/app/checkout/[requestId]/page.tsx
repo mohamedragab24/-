@@ -79,6 +79,14 @@ function CheckoutContent() {
   }, [firestore, user?.uid]);
 
   const amountToPay = request?.amount || 0;
+  const [commPct, setCommPct] = useState(0);
+  useEffect(() => {
+    if (!user?.uid) return;
+    const { firebaseApp } = initializeFirebase();
+    httpsCallable(getFunctions(firebaseApp, "us-central1"), "getPlatformCommission")({}).then((r: any) => setCommPct(Number(r?.data?.studentPct || 0))).catch(() => {});
+  }, [user?.uid]);
+  const studentFee = Math.round(amountToPay * commPct) / 100;
+  const totalToPay = Math.round((amountToPay + studentFee) * 100) / 100;
 
   const handlePayment = async () => {
     if (!firestore || !user || !request) return;
@@ -102,7 +110,7 @@ function CheckoutContent() {
         customerName: user.displayName || "عميل فهمت",
         customerEmail: user.email,
         productName: request.title,
-        price: amountToPay,
+        price: totalToPay,
         status: 'مدفوع'
       });
 
@@ -191,9 +199,15 @@ function CheckoutContent() {
             <h4 className="font-black text-xl text-zinc-800 leading-tight">{request.title}</h4>
           </div>
           <div className="pt-6 border-t border-dashed flex justify-between items-center">
-            <span className="text-zinc-400 font-black">المبلغ</span>
+            <span className="text-zinc-400 font-black">{studentFee > 0 ? "السعر" : "المبلغ"}</span>
             <span className="text-3xl font-black text-primary">{amountToPay} <span className="text-sm">ج.م</span></span>
           </div>
+          {studentFee > 0 && (
+            <>
+              <div className="flex justify-between items-center text-sm font-black text-zinc-500"><span>رسوم المنصة ({commPct}%)</span><span>{studentFee} ج.م</span></div>
+              <div className="pt-4 border-t border-dashed flex justify-between items-center"><span className="text-zinc-400 font-black">الإجمالي</span><span className="text-3xl font-black text-primary">{totalToPay} <span className="text-sm">ج.م</span></span></div>
+            </>
+          )}
         </Card>
 
         <div className="lg:col-span-2 space-y-8">

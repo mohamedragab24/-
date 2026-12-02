@@ -227,7 +227,7 @@ exports.createGroup = onCall(async (request) => {
     category: String(request.data?.category || '').slice(0, 80), categorySub: String(request.data?.categorySub || '').slice(0, 80),
     categoryOpt: String(request.data?.categoryOpt || '').slice(0, 80), categoryCustom: String(request.data?.categoryCustom || '').slice(0, 80),
     createdAt: FV.serverTimestamp(),
-  }, String(request.data?.planId || ''));
+  }, String(request.data?.planId || ''), { autoRenew: request.data?.autoRenew === true, renewPlanId: String(request.data?.renewPlanId || request.data?.planId || '') });
   return { ok: true, groupId: ref.id, trial: res.kind === 'trial', charged: res.amount, subscription: res.sub };
 });
 

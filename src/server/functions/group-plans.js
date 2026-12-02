@@ -3,7 +3,8 @@
  * - التسعيرة قابلة للتعديل من لوحة الأدمن (settings/groupPricing) وإلا تُستخدم القيم الافتراضية هنا.
  * - الاشتراك على groups/{id}.subscription، والحالة بتتحسب من الوقت (trial/active/grace/readonly/suspended) فالحدود شغالة بدون cron.
  * - المجموعات القديمة بدون subscription = legacy: بلا حدود وبلا تعليق لحد ما الأدمن يربطها بشريحة.
- * - مفيش خصم تلقائي أبدًا: المستخدم هو اللي يجدد بنفسه من رصيد المحفظة.
+ * - التجديد: يدوي من رصيد المحفظة، أو تلقائي لو المالك اختار autoRenew (عند الإنشاء أو بعده). التجديد التلقائي يتنفذ من الـcron (sweep) وبيتوقف بتفعيل GROUP_BILLING_ENABLED.
+ * - لو مش تلقائي: إشعار يومي في آخر 3 أيام قبل الإغلاق بالمبلغ المطلوب.
  * - سجل كل الأحداث في groupBillingEvents (للأدمن).
  */
 const { onCall, HttpsError } = require('./shim').https;
@@ -132,18 +133,20 @@ function assertCanAddBytes(g, pricing, bytes) {
 
 // ---------------------------------------------------------------- إنشاء مجموعة مع اشتراكها
 /** يُنشئ مستند المجموعة مع الاشتراك: أول مجموعة للمستخدم = أسبوع تجربة مجاني، وأي مجموعة بعدها تُدفع مقدمًا من الرصيد. */
-async function createGroupWithSubscription(uid, ref, data, planId) {
+async function createGroupWithSubscription(uid, ref, data, planId, opts = {}) {
   const pricing = await getPricing(true);
   const userRef = db.collection('users').doc(uid);
   const walletRef = db.collection('wallets').doc(uid);
   const now = Date.now();
   let used = null;
   const count = await ownerActiveGroupCount(uid, pricing);
+  const wantAuto = opts.autoRenew === true;
+  const renewTier = wantAuto ? findTier(pricing, String(opts.renewPlanId || planId || '')) : null;
   const res = await db.runTransaction(async (t) => {
     const u = (await t.get(userRef)).data() || {};
     if (u.groupTrialUsed !== true) {
       const tr = pricing.trial;
-      const sub = { planId: 'trial', students: Number(tr.students), gb: Number(tr.gb), basePrice: 0, discountPct: 0, price: 0, trial: true, periodStart: now, periodEnd: now + Number(tr.days) * DAY, cancelRequested: false, suspendedByAdmin: false };
+      const sub = { planId: 'trial', students: Number(tr.students), gb: Number(tr.gb), basePrice: 0, discountPct: 0, price: 0, trial: true, periodStart: now, periodEnd: now + Number(tr.days) * DAY, cancelRequested: false, suspendedByAdmin: false, autoRenew: wantAuto, renewPlanId: wantAuto ? renewTier.id : '' };
       t.set(ref, { ...data, subscription: sub });
       t.set(userRef, { groupTrialUsed: true }, { merge: true });
       return { kind: 'trial', sub, amount: 0 };
@@ -157,6 +160,7 @@ async function createGroupWithSubscription(uid, ref, data, planId) {
     if (cur < price) throw new HttpsError('failed-precondition', `رصيد المحفظة غير كافٍ. سعر الشهر الأول ${price} جنيه ورصيدك ${round2(cur)} جنيه.`);
     const next = round2(cur - price);
     const sub = subFromTier(tier, pct, price, now, now + Number(pricing.periodDays) * DAY);
+    sub.autoRenew = wantAuto; sub.renewPlanId = wantAuto ? tier.id : '';
     t.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
     t.set(userRef.collection('transactions').doc(`gsub_${ref.id}_${now}`), { type: 'group_subscription', amount: price, status: 'completed', description: `اشتراك مجموعة «${data.name}» (${tier.students} طالب / ${tier.gb} جيجا)`, timestamp: FV.serverTimestamp(), balanceAfter: next, groupId: ref.id });
     t.set(ref, { ...data, subscription: sub });
@@ -227,6 +231,7 @@ exports.subscribeGroup = onCall(async (request) => {
     const start = stillPaid ? Number(old.periodEnd) : now;
     const sub = subFromTier(tier, pct, price, start, start + Number(pricing.periodDays) * DAY);
     sub.renewals = Number(old?.renewals || 0) + (old && !old.trial ? 1 : 0);
+    if (old?.autoRenew) { sub.autoRenew = true; sub.renewPlanId = tier.id; }
     t.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
     t.set(db.collection('users').doc(uid).collection('transactions').doc(`gsub_${id}_${now}`), { type: 'group_subscription', amount: price, status: 'completed', description: `${old && !old.trial ? 'تجديد' : 'اشتراك'} مجموعة «${g.name}» (${tier.students} طالب / ${tier.gb} جيجا)`, timestamp: FV.serverTimestamp(), balanceAfter: next, groupId: id });
     const upd = { subscription: sub };
@@ -277,6 +282,25 @@ exports.cancelGroupSubscription = onCall(async (request) => {
   await ref.update({ 'subscription.cancelRequested': cancel });
   await logEvent(cancel ? 'cancel' : 'cancel_undo', id, g, { actorUid: uid, details: cancel ? 'إلغاء التجديد، المجموعة تفضل شغالة لحد نهاية الفترة المدفوعة' : 'تراجع عن الإلغاء' });
   return { ok: true, cancelRequested: cancel, periodEnd: Number(g.subscription.periodEnd || 0) };
+});
+
+/** تفعيل/إيقاف التجديد التلقائي من المحفظة. data: { groupId, autoRenew: bool, planId? } (planId مطلوب لو المجموعة في الأسبوع المجاني أو قديمة) */
+exports.setGroupAutoRenew = onCall(async (request) => {
+  const uid = reqUid(request);
+  const { ref, id, g } = await loadOwned(uid, request.data?.groupId);
+  if (!g.subscription) throw new HttpsError('failed-precondition', 'اشترك في شريحة أولًا');
+  const on = request.data?.autoRenew === true;
+  const upd = { 'subscription.autoRenew': on };
+  if (on) {
+    const pricing = await getPricing();
+    const pid = String(request.data?.planId || (g.subscription.trial ? '' : g.subscription.planId) || '');
+    const tier = findTier(pricing, pid);
+    upd['subscription.renewPlanId'] = tier.id;
+    upd['subscription.cancelRequested'] = false;
+  }
+  await ref.update(upd);
+  await logEvent(on ? 'autorenew_on' : 'autorenew_off', id, g, { actorUid: uid, details: on ? `تجديد تلقائي من المحفظة (${upd['subscription.renewPlanId']})` : 'إيقاف التجديد التلقائي' });
+  return { ok: true, autoRenew: on, planId: on ? upd['subscription.renewPlanId'] : null };
 });
 
 /** حالة اشتراك مجموعة للمالك (الحدود والاستخدام). data: { groupId } */
@@ -406,29 +430,93 @@ async function sweep({ dry = false, notify, purgeGroup } = {}) {
   const pricing = await getPricing(true);
   const now = Date.now();
   const snap = await db.collection('groups').get();
-  const plan = { remind: [], expire: [], suspend: [], purge: [] };
+  const plan = { remind: [], auto: [], expire: [], suspend: [], purge: [] };
   for (const d of snap.docs) {
     const g = d.data();
     if (!g.subscription) continue;
     const st = effectiveState(g, pricing);
     const end = Number(g.subscription.periodEnd || 0);
     const daysLeft = (end - now) / DAY;
-    if (st !== 'suspended' && daysLeft > 0 && daysLeft <= 3 && g.subscription.remindedFor !== end && !g.subscription.cancelRequested) plan.remind.push({ id: d.id, g });
+    const dayN = Math.ceil(daysLeft);
+    if (st !== 'suspended' && daysLeft > 0 && daysLeft <= 3 && g.subscription.remindedDay !== `${end}_${dayN}` && !g.subscription.cancelRequested && !g.subscription.suspendedByAdmin) plan.remind.push({ id: d.id, g, dayN });
+    if (g.subscription.autoRenew === true && !g.subscription.cancelRequested && !g.subscription.suspendedByAdmin && now >= end && (st === 'grace' || st === 'readonly' || st === 'active' || st === 'trial')) plan.auto.push({ id: d.id, g, st });
     if ((st === 'grace' || st === 'readonly') && g.subscription.stateNotified !== st) plan.expire.push({ id: d.id, g, st });
     if (st === 'suspended' && g.status !== 'frozen') plan.suspend.push({ id: d.id, g });
     if (g.status === 'frozen' && g.purgeAt?.toMillis?.() && g.purgeAt.toMillis() <= now && !g.subscription.suspendedByAdmin) plan.purge.push({ id: d.id, g });
   }
-  if (dry) return { dry: true, remind: plan.remind.length, expire: plan.expire.length, suspend: plan.suspend.length, purge: plan.purge.length };
-  for (const { id, g } of plan.remind) {
-    await notify(g.ownerUid, 'اشتراك مجموعتك ينتهي قريبًا', `ينتهي اشتراك «${g.name}» خلال أيام. جدّد من رصيدك لتفضل المجموعة شغالة (لا يتم أي خصم تلقائي).`, { type: 'group_sub_expiring', groupId: id }, `gsubrem_${id}_${g.subscription.periodEnd}`);
-    await db.collection('groups').doc(id).update({ 'subscription.remindedFor': g.subscription.periodEnd });
+  if (dry) return { dry: true, remind: plan.remind.length, auto: plan.auto.length, expire: plan.expire.length, suspend: plan.suspend.length, purge: plan.purge.length };
+  const owners = {};
+  const ownerInfo = async (uid) => {
+    if (!owners[uid]) { const n = await ownerActiveGroupCount(uid, pricing); const w = (await db.collection('wallets').doc(uid).get()).data() || {}; owners[uid] = { n, bal: Number(w.balance || 0) }; }
+    return owners[uid];
+  };
+  const tierOf = (g) => (pricing.tiers || []).find((x) => x.id === (g.subscription.renewPlanId || (g.subscription.trial ? '' : g.subscription.planId))) || null;
+  const failedAuto = new Set();
+  // التجديد التلقائي من المحفظة (لو الرصيد كافي)، وإلا بيكمل مسار الإشعارات
+  for (const { id, g } of plan.auto) {
+    const tier = tierOf(g);
+    if (!tier) { failedAuto.add(id); continue; }
+    try {
+      const ref = db.collection('groups').doc(id);
+      const walletRef = db.collection('wallets').doc(g.ownerUid);
+      const info = await ownerInfo(g.ownerUid);
+      const r = await db.runTransaction(async (t) => {
+        const cur0 = (await t.get(ref)).data();
+        const old = cur0.subscription;
+        if (!old || old.autoRenew !== true || old.cancelRequested || old.suspendedByAdmin || Number(old.periodEnd) !== Number(g.subscription.periodEnd) || Date.now() < Number(old.periodEnd)) return { skipped: true };
+        const pct = discountPct(pricing, Math.max(info.n, 1));
+        const price = priceFor(tier, pct);
+        const w = await t.get(walletRef);
+        const cur = Number(w.data()?.balance || 0);
+        if (cur < price) return { short: true, price, cur };
+        const nowT = Date.now();
+        const next = round2(cur - price);
+        const sub = subFromTier(tier, pct, price, nowT, nowT + Number(pricing.periodDays) * DAY);
+        sub.renewals = Number(old.renewals || 0) + (old.trial ? 0 : 1);
+        sub.autoRenew = true; sub.renewPlanId = tier.id;
+        t.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
+        t.set(db.collection('users').doc(g.ownerUid).collection('transactions').doc(`gsub_${id}_${nowT}`), { type: 'group_subscription', amount: price, status: 'completed', description: `تجديد تلقائي لمجموعة «${cur0.name}» (${tier.students} طالب / ${tier.gb} جيجا)`, timestamp: FV.serverTimestamp(), balanceAfter: next, groupId: id });
+        const upd = { subscription: sub };
+        if (cur0.status === 'frozen' || cur0.freezeAt) { upd.status = 'active'; upd.freezeAt = FV.delete(); upd.frozenAt = FV.delete(); upd.purgeAt = FV.delete(); }
+        t.update(ref, upd);
+        return { ok: true, price, next };
+      });
+      if (r.ok) {
+        owners[g.ownerUid].bal = r.next;
+        await logEvent('renew', id, g, { planId: tier.id, amount: r.price, details: 'تجديد تلقائي من المحفظة' });
+        await notify(g.ownerUid, 'تم تجديد اشتراك مجموعتك', `تم تجديد اشتراك «${g.name}» تلقائيًا بمبلغ ${r.price} جنيه من محفظتك.`, { type: 'group_sub_renewed', groupId: id }, `gsubauto_${id}_${g.subscription.periodEnd}`);
+      } else if (r.short) {
+        failedAuto.add(id);
+        const day = new Date(now + 2 * 3600 * 1000).toISOString().slice(0, 10);
+        await notify(g.ownerUid, 'تعذر التجديد التلقائي', `رصيد محفظتك لا يكفي لتجديد «${g.name}» تلقائيًا. المبلغ المطلوب ${r.price} جنيه ورصيدك ${round2(r.cur)} جنيه. اشحن رصيدك وسيتم التجديد تلقائيًا.`, { type: 'group_sub_autofail', groupId: id }, `gsubautofail_${id}_${g.subscription.periodEnd}_${day}`);
+      }
+    } catch (e) { failedAuto.add(id); console.error('auto-renew', id, e); }
   }
+  // إشعار يومي في آخر 3 أيام بالمبلغ المطلوب (لو التجديد التلقائي مفعّل نبلّغ فقط لو الرصيد ناقص)
+  for (const { id, g, dayN } of plan.remind) {
+    const info = await ownerInfo(g.ownerUid);
+    const tier = tierOf(g) || [...(pricing.tiers || [])].sort((a, b) => a.price - b.price)[0];
+    const exact = !!tierOf(g);
+    const price = tier ? priceFor(tier, discountPct(pricing, Math.max(info.n, 1))) : 0;
+    const short = Math.max(0, round2(price - info.bal));
+    if (g.subscription.autoRenew === true && short <= 0) {
+      await db.collection('groups').doc(id).update({ 'subscription.remindedDay': `${g.subscription.periodEnd}_${dayN}` });
+      continue;
+    }
+    const left = dayN === 1 ? 'أقل من يوم' : `${dayN} أيام`;
+    const body = `ينتهي اشتراك «${g.name}» خلال ${left}. المبلغ المطلوب للتجديد ${exact ? '' : 'ابتداءً من '}${price} جنيه، رصيدك ${round2(info.bal)} جنيه${short > 0 ? ` (ناقص ${short} جنيه، اشحن رصيدك)` : ''}. ${g.subscription.autoRenew === true ? 'التجديد التلقائي مفعّل وسيُخصم من محفظتك عند الانتهاء.' : 'جدّد من صفحة المجموعة أو فعّل التجديد التلقائي.'}`;
+    await notify(g.ownerUid, 'اشتراك مجموعتك ينتهي قريبًا', body, { type: 'group_sub_expiring', groupId: id }, `gsubrem_${id}_${g.subscription.periodEnd}_${dayN}`);
+    await db.collection('groups').doc(id).update({ 'subscription.remindedDay': `${g.subscription.periodEnd}_${dayN}` });
+  }
+  const renewedOk = (id) => plan.auto.some((x) => x.id === id) && !failedAuto.has(id);
   for (const { id, g, st } of plan.expire) {
+    if (renewedOk(id)) continue;
     await notify(g.ownerUid, st === 'grace' ? 'انتهى اشتراك مجموعتك' : 'مجموعتك بوضع القراءة فقط', st === 'grace' ? `انتهى اشتراك «${g.name}». عندك فترة سماح ${pricing.graceDays} أيام بوصول كامل ثم تتحول للقراءة فقط.` : `«${g.name}» بوضع القراءة فقط الآن (لا إضافة طلاب أو محتوى). جدّد لإعادة التفعيل.`, { type: 'group_sub_expired', groupId: id }, `gsubexp_${id}_${st}_${g.subscription.periodEnd}`);
     await db.collection('groups').doc(id).update({ 'subscription.stateNotified': st });
     await logEvent(st === 'grace' ? 'expired' : 'readonly', id, g, { details: 'تلقائي' });
   }
   for (const { id, g } of plan.suspend) {
+    if (renewedOk(id)) continue;
     await db.collection('groups').doc(id).update({ status: 'frozen', frozenAt: FV.serverTimestamp(), purgeAt: admin.firestore.Timestamp.fromMillis(now + Number(pricing.retentionDays) * DAY) });
     await notify(g.ownerUid, 'تم إيقاف مجموعتك', `تم إيقاف «${g.name}» لانتهاء الاشتراك. المحتوى محفوظ ${pricing.retentionDays} يومًا، جدّد خلالها لاسترجاعها وإلا ستُحذف نهائيًا.`, { type: 'group_suspended', groupId: id }, `gsubsusp_${id}`);
     await logEvent('suspend', id, g, { details: 'انتهاء الاشتراك وفترات السماح' });
@@ -436,7 +524,7 @@ async function sweep({ dry = false, notify, purgeGroup } = {}) {
   for (const { id, g } of plan.purge) {
     try { await purgeGroup(id); await logEvent('purge', id, g, { details: 'حذف نهائي بعد مدة الاحتفاظ' }); } catch (e) { console.error('purge', id, e); }
   }
-  return { remind: plan.remind.length, expire: plan.expire.length, suspend: plan.suspend.length, purge: plan.purge.length };
+  return { remind: plan.remind.length, auto: plan.auto.length - failedAuto.size, expire: plan.expire.length, suspend: plan.suspend.length, purge: plan.purge.length };
 }
 
 module.exports = Object.assign(exports, { _plans: { getPricing, effectiveState, assertCanAddStudents, assertCanAddBytes, createGroupWithSubscription, logEvent, sweep, DEFAULT_PRICING } });

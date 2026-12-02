@@ -104,6 +104,12 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
             {sub.trial ? `الأسبوع المجاني ينتهي ${dateAr(sub.periodEnd)}` : `الشريحة: ${sub.students} طالب / ${sub.gb} جيجا بسعر ${egp(sub.price)} شهريًا${sub.discountPct ? ` (بعد خصم ${sub.discountPct}%)` : ""}. ${s.state === "active" ? "ينتهي" : "انتهى"} ${dateAr(sub.periodEnd)}`}
             {sub.cancelRequested && " · تم إلغاء التجديد، المجموعة تعمل حتى نهاية المدة المدفوعة."}
           </p>
+          <label className="flex items-center gap-2 text-sm font-black cursor-pointer">
+            <input type="checkbox" className="h-4 w-4" checked={!!sub.autoRenew && !sub.cancelRequested} disabled={busy !== null || (!sub.autoRenew && !(plan || (!sub.trial && sub.planId)))}
+              onChange={(e) => run("ar", "setGroupAutoRenew", { autoRenew: e.target.checked, planId: plan || undefined }, e.target.checked ? "تم تفعيل التجديد التلقائي" : "تم إيقاف التجديد التلقائي")} />
+            تجديد تلقائي من رصيد المحفظة{sub.autoRenew && !sub.cancelRequested ? ` (الشريحة: ${tiers.find((t) => t.id === (sub.renewPlanId || sub.planId))?.students ?? ""} طالب)` : ""}
+          </label>
+          {!sub.autoRenew && <p className="text-[11px] text-zinc-500 font-bold">بدون التجديد التلقائي سنرسل لك إشعارًا يوميًا في آخر 3 أيام قبل الإغلاق بالمبلغ المطلوب.</p>}
           <div className="grid sm:grid-cols-2 gap-3 text-xs font-black text-zinc-600">
             <div>الطلاب: {s.usage.students} من {s.limits?.students}<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.students, s.limits?.students)}%` }} /></div></div>
             <div>المساحة: {(s.usage.storageBytes / 1073741824).toFixed(2)} من {s.limits?.gb} جيجا<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.storageBytes / 1073741824, s.limits?.gb)}%` }} /></div></div>
@@ -126,7 +132,7 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
           )}
           <Button asChild variant="ghost" className="rounded-xl font-black"><Link href="/wallet">شحن الرصيد</Link></Button>
         </div>
-        <p className="text-[11px] text-zinc-500 font-bold">الاشتراك الشهري يُدفع مقدمًا من رصيدك، ولا يُسترد الشهر المدفوع بعد بدء سريانه، ولا يوجد أي خصم تلقائي.</p>
+        <p className="text-[11px] text-zinc-500 font-bold">الاشتراك الشهري يُدفع مقدمًا من رصيدك، ولا يُسترد الشهر المدفوع بعد بدء سريانه، ولا يُخصم شيء تلقائيًا إلا لو فعّلت التجديد التلقائي.</p>
       </div>
     </CardContent></Card>
   );

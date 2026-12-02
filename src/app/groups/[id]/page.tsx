@@ -181,8 +181,9 @@ export default function GroupDetailPage() {
         <h1 className="text-3xl md:text-4xl font-black">{g.name}</h1>
         {g.description && <p className="text-zinc-500 font-bold">{g.description}</p>}
         <div className="flex flex-wrap gap-2 pt-2">
-          <Badge variant="outline" className="font-black">{g.memberCount || 0} طالب</Badge>
-          <Badge variant="outline" className="font-black">{formatBytes(g.storageBytes || 0)}</Badge>
+          <Badge variant="outline" className="font-black">{g.memberCount || 0}{g.subscription?.students ? ` من ${g.subscription.students}` : ""} طالب</Badge>
+          <Badge variant="outline" className="font-black">{formatBytes(g.storageBytes || 0)}{g.subscription?.gb ? ` من ${g.subscription.gb} جيجا` : ""}</Badge>
+          {owner && g.subscription && <Badge variant="outline" className="font-black">{g.subscription.autoRenew && !g.subscription.cancelRequested ? "تجديد تلقائي" : "تجديد يدوي"}</Badge>}
           {!owner && g.ownerName && <Badge variant="outline" className="font-black">المُفهم: {g.ownerName}</Badge>}
           {myMember?.role === "editor" && <Badge className="font-black bg-primary/10 text-primary hover:bg-primary/10">أنت محرر في هذه المجموعة</Badge>}
         </div>
