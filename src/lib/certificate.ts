@@ -216,7 +216,7 @@ export async function renderCertificate(canvas: HTMLCanvasElement, d: CertData):
 
   // تذييل: تاريخ الإصدار + المعرّفات + توضيح
   txt(`تاريخ الإصدار: ${certDate(d.issuedAtMs)}  ·  Issued: ${certDate(d.issuedAtMs)}`, 2272, `600 38px ${AR}`, INK);
-  const ids = `Learner ID: ${d.learnerId || "-"}   |   Certification ID: ${d.certNo}`;
+  const ids = `Learner ID: ${d.learnerId || "-"}   |   Certificate ID: ${d.certNo}`;
   txt(ids, 2314, `500 34px 'Courier New', monospace`, BRAND_DARK, "ltr");
   txt("هذه شهادة إتمام كورس على منصة فهمت. للتحقق: امسح الرمز أو ادخل fahemt.online/verify-certificate", 2346, `400 26px ${AR}`, MUTED);
 }

@@ -6,7 +6,7 @@ const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
 const db = admin.firestore();
 
-const PUBLIC_FIELDS = ['fullName', 'profilePictureUrl', 'gender', 'specialization', 'isVerified', 'bio', 'createdAt', 'role', 'status', 'isBanned', 'publicId', 'mode', 'rating', 'followersCount'];
+const PUBLIC_FIELDS = ['fullName', 'profilePictureUrl', 'gender', 'specialization', 'isVerified', 'bio', 'createdAt', 'role', 'status', 'isBanned', 'publicId', 'mode', 'rating', 'ratingCount', 'followersCount'];
 
 function pick(id, d) {
   const o = { id };
@@ -59,9 +59,11 @@ exports.getPublicProfile = onCall(async (request) => {
     throw new HttpsError('not-found', 'الحساب غير موجود');
   }
   const id = snap.id;
-  const [ws, cs] = await Promise.all([
+  const [ws, cs, rs] = await Promise.all([
     db.collection('portfolio').where('mufhemId', '==', id).where('status', '==', 'approved').limit(300).get(),
     db.collection('courses').where('instructorId', '==', id).where('isPublished', '==', true).limit(300).get(),
+    // تقييمات المستفهمين على المفهم (من sessionRatings) — بيانات عامة فقط: النجوم والتعليق والتاريخ.
+    db.collection('sessionRatings').where('mufhemId', '==', id).limit(300).get().catch(() => null),
   ]);
   const ms = (v) => (v && typeof v.toDate === 'function' ? v.toDate().getTime() : new Date(v || 0).getTime() || 0);
   const iso = (v) => { const t = ms(v); return t ? new Date(t).toISOString() : null; };
@@ -70,9 +72,13 @@ exports.getPublicProfile = onCall(async (request) => {
   const allCourses = cs.docs.map((x) => { const c = x.data() || {}; return { id: x.id, title: c.title || '', coverUrl: c.coverUrl || '', price: Number(c.price || 0), promotionalPrice: c.promotionalPrice != null ? Number(c.promotionalPrice) : null, studentsCount: Number(c.totalEnrollments || 0), rating: c.rating != null ? Number(c.rating) : null, createdAt: iso(c.createdAt), _t: ms(c.createdAt) }; })
     .sort((a, b) => b._t - a._t);
   const strip = (a) => a.map(({ _t, ...r }) => r);
+  const allReviews = !rs ? [] : rs.docs.map((x) => { const r = x.data() || {}; return { rating: Number(r.mufhemRating || 0), comment: String(r.comment || '').slice(0, 300), createdAt: iso(r.createdAt), _t: ms(r.createdAt) }; })
+    .filter((r) => r.rating > 0)
+    .sort((a, b) => b._t - a._t);
   return {
     profile: pick(id, d),
     works: strip(allWorks.slice(0, wl)), worksTotal: allWorks.length,
     courses: strip(allCourses.slice(0, cl)), coursesTotal: allCourses.length,
+    reviews: strip(allReviews.slice(0, 20)), reviewsTotal: allReviews.length,
   };
 });
