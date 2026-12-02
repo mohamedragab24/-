@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   keywords: 'فهمت, منصة فهمت, موقع فهمت, تطبيق فهمت, fahemt, Fahemt platform, fahemt.online, تعلم ذكي, شرح فوري, الشرح الفوري, مفهّم, مفهم, استفهام, مستفهم, كورسات أونلاين, كورسات اونلاين بالعربي, دروس خصوصية أونلاين, دروس خصوصية, مجموعات دراسة, شهادات إتمام, شهادة إتمام كورس, تعليم أونلاين, منصة تعليمية عربية, online learning Egypt, Arabic online courses, live tutoring Arabic, online tutoring Egypt, instant explanation',
   manifest: '/site.webmanifest', 
   icons: {
-    icon: [{ url: '/favicon.ico', sizes: 'any' }, { url: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { url: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
+    icon: [{ url: '/favicon.ico', sizes: 'any' }, { url: '/favicon-48x48.png', sizes: '48x48', type: 'image/png' }, { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' }, { url: '/favicon-192x192.png', sizes: '192x192', type: 'image/png' }, { url: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
     shortcut: '/favicon.ico',
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
   },
