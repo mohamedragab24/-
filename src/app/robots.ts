@@ -11,7 +11,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           '/api/', '/admin', '/profile', '/wallet', '/messages', '/notifications', '/login',
           '/checkout', '/order-complete', '/order-success', '/meeting', '/sessions', '/verify-identity',
-          '/forgot-password', '/create-request', '/offers', '/join', '/rec', '/download',
+          '/forgot-password', '/welcome', '/create-request', '/offers', '/join', '/rec', '/download',
         ],
       },
     ],
