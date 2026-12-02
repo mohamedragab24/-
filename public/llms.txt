@@ -1,0 +1,38 @@
+# فهمت (Fahemt)
+
+> Fahemt (فهمت, منصة فهمت) is an Arabic online learning platform. It connects people who want to understand something (mustafhim, "المُستفهِم") with experts who explain it (mufahhim, "المُفهِّم") in live, recorded sessions. It also offers pre-recorded online courses, teacher-run study groups, and completion certificates. Official site: https://www.fahemt.online
+
+## Names and entity details
+- Name: فهمت. Also written: منصة فهمت, موقع فهمت, Fahemt, Fahemt platform, fahemt.online.
+- Website: https://www.fahemt.online (Arabic, right-to-left).
+- Android app: APK download at https://www.fahemt.online/app (iOS and Play Store listings are not claimed).
+- Contact: support@fahemt.online
+- Official channels: Telegram https://t.me/FAHEMNY , Facebook, LinkedIn, YouTube (linked from the site footer).
+- Audience: Arabic-speaking students, learners and teachers, with a focus on Egypt.
+
+## What it offers
+- Live explanation sessions: a learner posts a question ("استفهام") with budget and time, experts send offers, the learner picks one and joins a session.
+- Online courses in Arabic, sold by verified teachers, with progress tracking and completion certificates (verifiable online).
+- Study groups run by teachers (monthly subscription by group size; first group has a one-week free trial).
+- Payments go through the platform as an escrow-style intermediary; sessions are recorded temporarily for dispute review.
+
+## Facts (as of December 2026)
+- Platform fees on live sessions: 10% deducted from the expert's earnings plus a 10% platform fee added on top for the learner. Ready-made courses: 10% for a limited period.
+- Course refund requests: within 14 days, subject to progress conditions (see refund policy).
+- Minimum question price: 50 EGP or equivalent. Minimum top-up/withdrawal: 5 USD or 200 EGP.
+- Identity verification is required for experts before first offer, first course upload, first group, and before withdrawals.
+- Not allowed: politics, religious rulings, medical or legal advice with treatment or action consequences, and off-platform contact exchange.
+
+## Key pages
+- [Home](https://www.fahemt.online/): overview
+- [FAQ](https://www.fahemt.online/faq): common questions with direct answers
+- [About](https://www.fahemt.online/about): what Fahemt is
+- [Courses](https://www.fahemt.online/courses): online courses in Arabic
+- [Teachers](https://www.fahemt.online/teachers): verified experts
+- [Browse questions](https://www.fahemt.online/browse): open explanation requests
+- [Guide](https://www.fahemt.online/guide): how to use the platform
+- [Guarantees](https://www.fahemt.online/guarantees)
+- [Support](https://www.fahemt.online/support)
+- [App download](https://www.fahemt.online/app)
+- [Verify a certificate](https://www.fahemt.online/verify-certificate)
+- [Terms](https://www.fahemt.online/terms), [Privacy](https://www.fahemt.online/privacy-policy), [Refunds](https://www.fahemt.online/refund-policy)

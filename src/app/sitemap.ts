@@ -12,6 +12,7 @@ const STATIC_PAGES: { path: string; priority: number; freq: 'daily' | 'weekly' |
   { path: '/teachers', priority: 0.7, freq: 'weekly' },
   { path: '/about', priority: 0.6, freq: 'monthly' },
   { path: '/app', priority: 0.6, freq: 'monthly' },
+  { path: '/faq', priority: 0.7, freq: 'monthly' },
   { path: '/guide', priority: 0.6, freq: 'monthly' },
   { path: '/guarantees', priority: 0.5, freq: 'monthly' },
   { path: '/support', priority: 0.5, freq: 'monthly' },
