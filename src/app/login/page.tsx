@@ -289,7 +289,7 @@ function LoginContent() {
         }
 
         toast({ title: "تم إنشاء الحساب بنجاح!" });
-        router.push("/profile");
+        router.push("/welcome");
       }
     } catch (err: any) {
       toast({ variant: "destructive", title: "فشل التسجيل", description: "البريد قد يكون مستخدماً بالفعل." });

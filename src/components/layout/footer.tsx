@@ -20,7 +20,8 @@ import {
   Phone,
   Instagram,
   Twitter,
-  Linkedin
+  Linkedin,
+  Download
 } from "lucide-react";
 
 const ICON_MAP: Record<string, any> = {
@@ -66,6 +67,7 @@ export function Footer() {
             <ul className="space-y-4">
               <FooterLink href="/about" icon={Info} label="عن فهمت" />
               <FooterLink href="/guide" icon={BookOpen} label="الدليل الإرشادي" />
+              <li><a href="/apk" className="text-white/90 hover:text-white font-bold text-md flex items-center gap-3 transition-colors group"><Download size={18} className="text-white/70 group-hover:text-white transition-colors" />تحميل تطبيق الأندرويد (APK)</a></li>
             </ul>
           </div>
           <div className="space-y-6">
