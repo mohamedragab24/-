@@ -9,6 +9,45 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 /**
+ * يبعت إشعار تليجرام لأول معرّف في TELEGRAM_ALLOWED_CHAT_IDS بعد أي دفعة تصل من التطبيق.
+ * أي فشل هنا (توكن/شبكة/تليجرام) بيتكتب في اللوج وبيتجاهل — نتيجة الـingest وردّها مايتأثروش.
+ */
+async function notifyPayment(pv: any, result: any) {
+  try {
+    const ids = String(process.env.TELEGRAM_ALLOWED_CHAT_IDS || "8848955240")
+      .split(",").map((s) => s.trim()).filter(Boolean);
+    const chatId = ids[0];
+    if (!chatId || !process.env.TELEGRAM_BOT_TOKEN) return;
+
+    const p = result?.parsed || {};
+    const lines: string[] = ["💳 دفعة وصلت من التطبيق"];
+    if (p.amount != null && p.amount !== "") lines.push(`المبلغ: ${p.amount}`);
+    if (p.phone) lines.push(`الرقم: ${p.phone}`);
+    if (p.txId) lines.push(`رقم العملية: ${p.txId}`);
+    if (result?.provider) lines.push(`المزود: ${result.provider}`);
+
+    if (Array.isArray(result?.confirmed) && result.confirmed.length) {
+      const orders = Array.isArray(result?.orders) ? result.orders.filter(Boolean) : [];
+      lines.push(`✅ اتأكد طلب${orders.length ? `: ${orders.join(", ")}` : ""}`);
+    } else if (result?.providerMismatchRejected) {
+      lines.push("⚠️ مرفوضة: طريقة الدفع مش مطابقة للطلب");
+    } else if (result?.rejectedDuplicate) {
+      lines.push("🔁 العملية مستخدمة قبل كده — مش هتتأكد تاني");
+    } else if (result?.ignored) {
+      lines.push(`⚠️ مرفوضة: ${result.reason || "غير مقبولة"}`);
+    } else if (result?.parseOk === false) {
+      lines.push("⚠️ مش قادر أقرا المبلغ/الرقم/الوقت من الرسالة");
+    } else {
+      lines.push("⏳ مستنية طلب مطابق");
+    }
+
+    await pv.telegramReply(chatId, lines.join("\n"));
+  } catch (e: any) {
+    console.error("ingest notify failed", e);
+  }
+}
+
+/**
  * مدخل بديل مباشر: لو تطبيق قراءة الرسائل (sms-payment) يستطيع إرسال POST مباشرة بدل تليجرام.
  * POST /api/payments/ingest   Header: x-ingest-secret: <PAYMENT_INGEST_SECRET>
  * Body: { "text": "نص رسالة التحويل", "id": "معرّف فريد اختياري" }
@@ -33,6 +72,8 @@ export async function POST(req: NextRequest) {
     const pv = require("../../../../server/functions/payment-verify.js");
     const id = String(body?.id || crypto.createHash("sha256").update(text).digest("hex").slice(0, 32));
     const result = await pv.ingestPaymentMessage({ text, docId: `ing_${id}`, dateMs: Date.now(), source: "ingest" });
+    // نفس الرسالة لو وصلت مرتين، ingestPaymentMessage بيرجع duplicate — فمفيش إشعار مكرر.
+    if (!result?.duplicate) await notifyPayment(pv, result);
     return NextResponse.json({ ok: true, ...result });
   } catch (e: any) {
     console.error("ingest failed", e);
