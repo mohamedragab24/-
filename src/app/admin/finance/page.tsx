@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useAdminClaims } from "@/lib/admin-claims";
+import { FinanceOverview } from "@/components/admin/finance-overview";
 
 export default function AdminFinance() {
   const { user } = useUser();
@@ -96,32 +97,7 @@ export default function AdminFinance() {
     }
   };
 
-  const handleManualAction = async () => {
-    if (!firestore || !targetUser || !amount || !reason.trim() || (actionType === 'deposit' && !paymentMethod)) {
-      toast({ variant: 'destructive', title: 'بيانات ناقصة', description: 'اكتب السبب واختر وسيلة الدفع عند الإضافة.' });
-      return;
-    }
-    try {
-      const numAmount = Number(amount);
-      if (!Number.isFinite(numAmount) || numAmount <= 0) throw new Error("invalid_amount");
-      const { firebaseApp } = initializeFirebase();
-      const fn = httpsCallable(getFunctions(firebaseApp, "us-central1"), "adminAdjustWallet");
-      await fn({
-        userId: targetUser.id,
-        amount: numAmount,
-        action: actionType,
-        details: reason.trim(), paymentMethod: actionType === 'deposit' ? paymentMethod : 'admin_adjustment',
-      });
-      toast({ title: "تمت العملية!", description: `تم تحديث رصيد ${targetUser.fullName || targetUser.name || targetUser.email} بنجاح.` });
-      setAmount("");
-      setReason("");
-      setPaymentMethod("");
-      setTargetUser(null);
-      setSearchId("");
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تنفيذ العملية المالية." });
-    }
-  };
+  // WEB-17: تعديل الرصيد اليدوي اتشال — مفيش محفظة ولا رصيد داخلي، والتصحيح المالي بسطر في الدفتر
 
   const [receiptPayout, setReceiptPayout] = useState<any>(null);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -193,7 +169,7 @@ export default function AdminFinance() {
       <Tabs defaultValue="payouts" className="w-full">
         <TabsList className="grid w-full grid-cols-2 h-16 p-1 bg-muted rounded-2xl mb-8">
           <TabsTrigger value="actions" className="rounded-xl text-lg font-bold">
-            <Wallet className="h-5 w-5 ml-2" /> شحن/خصم يدوي
+            <Wallet className="h-5 w-5 ml-2" /> نظرة مالية
           </TabsTrigger>
           <TabsTrigger value="payouts" className="rounded-xl text-lg font-bold">
             <Download className="h-5 w-5 ml-2" /> طلبات السحب
@@ -201,99 +177,7 @@ export default function AdminFinance() {
         </TabsList>
 
         <TabsContent value="actions">
-          <Card className="max-w-3xl mx-auto shadow-xl rounded-[2.5rem] overflow-hidden border-2">
-            <CardHeader className="bg-purple-600 text-white p-8">
-              <CardTitle className="text-2xl font-black flex items-center gap-3">
-                <BadgeCent className="h-8 w-8" /> التحكم في الرصيد
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-8 space-y-8">
-              <div className="flex gap-4">
-                <div className="flex-1">
-                  <Label className="font-bold mb-2 block">البريد الإلكتروني أو المعرف</Label>
-                  <Input 
-                    placeholder="مثال: name@example.com" 
-                    className="h-14 rounded-xl text-lg"
-                    value={searchId}
-                    onChange={(e) => setSearchId(e.target.value)}
-                  />
-                </div>
-                <Button onClick={handleSearch} className="h-14 px-8 rounded-xl bg-purple-600 mt-8">
-                  <Search className="h-6 w-6" />
-                </Button>
-              </div>
-
-              {targetUser && (
-                <div className="p-6 bg-zinc-50 rounded-2xl border-2 border-dashed space-y-6 animate-in fade-in">
-                  <div className="flex items-center gap-4">
-                    <Avatar className="h-16 w-16">
-                      <AvatarImage src={targetUser?.profilePictureUrl || (targetUser?.gender === "female" ? "/avatars/avatar_female.jpg" : "/avatars/avatar_male.jpg")} />
-                      <AvatarFallback>{targetUser.fullName?.charAt(0)}</AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <h4 className="text-xl font-black">{targetUser.fullName}</h4>
-                      <p className="text-sm text-muted-foreground font-bold">{targetUser.email}</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label className="font-black">سبب العملية *</Label>
-                      <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="مثال: شحن بناءً على تحويل بنكي رقم ..." className="rounded-xl font-bold" />
-                    </div>
-                    {actionType === 'deposit' && (
-                      <div className="space-y-2">
-                        <Label className="font-black">وسيلة الدفع *</Label>
-                        <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="w-full h-12 rounded-xl border bg-white px-3 font-bold">
-                          <option value="">اختر وسيلة الدفع</option>
-                          <option value="vodafone_cash">فودافون كاش</option>
-                          <option value="orange_cash">أورنج كاش</option>
-                          <option value="etisalat_cash">اتصالات كاش</option>
-                          <option value="we_pay">وي باي</option>
-                          <option value="instapay">إنستا باي</option>
-                          <option value="bank_transfer">تحويل بنكي</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <Button 
-                      variant={actionType === 'deposit' ? 'default' : 'outline'}
-                      onClick={() => setActionType('deposit')}
-                      className={`h-14 text-lg font-bold rounded-xl ${actionType === 'deposit' ? 'bg-green-600 hover:bg-green-700' : ''}`}
-                    >
-                      <Plus className="ml-2 h-5 w-5" /> شحن
-                    </Button>
-                    <Button 
-                      variant={actionType === 'withdrawal' ? 'destructive' : 'outline'}
-                      onClick={() => setActionType('withdrawal')}
-                      className="h-14 text-lg font-bold rounded-xl"
-                    >
-                      <MinusCircle className="ml-2 h-5 w-5" /> خصم
-                    </Button>
-                  </div>
-
-                  <div className="space-y-4 pt-4 border-t">
-                    <Label className="font-bold">المبلغ (ج.م)</Label>
-                    <Input 
-                      type="number" 
-                      placeholder="0.00" 
-                      className="h-16 text-3xl font-black text-center rounded-2xl"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
-                    <Button 
-                      onClick={handleManualAction} 
-                      className={`w-full h-14 text-xl font-black rounded-xl ${actionType === 'deposit' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'}`}
-                    >
-                      تأكيد العملية
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <FinanceOverview />
         </TabsContent>
 
         <TabsContent value="payouts">
