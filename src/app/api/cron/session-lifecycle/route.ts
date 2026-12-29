@@ -9,6 +9,7 @@ export const maxDuration = 60;
  *  - حذف تسجيلات الاستفهام بعد 35 يومًا من ended_at (تسجيلات المجموعات مستثناة — SHR-31).
  *  - تحرير حصص المفهمين المستحقة (14 يومًا من ended_at، وبسقف 35 يومًا لو فيه شكوى مفتوحة).
  *  - تنبيه الإدارة على أي استرداد عدّى مهلة 7 أيام.
+ *  - تعبئة offersCount المخزّن لصفحة /browse (SHR-03) — بحد أقصى 50 مستند لكل تشغيل.
  */
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -18,12 +19,14 @@ export async function GET(req: NextRequest) {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const fns = require("../../../../server/functions/index.js");
-    const [cleanup, earnings, refunds] = await Promise.all([
+    const [cleanup, earnings, refunds, offers] = await Promise.all([
       fns._cleanupExpiredRecordings().catch((e: any) => ({ error: String(e?.message || e) })),
       fns._releaseDueEarnings().catch((e: any) => ({ error: String(e?.message || e) })),
       fns._sweepRefundSla().catch((e: any) => ({ error: String(e?.message || e) })),
+      // SHR-03: تعبئة offersCount المخزّن عشان /browse ما يعملش count لكل صف
+      fns._backfillOffersCounts(50).catch((e: any) => ({ error: String(e?.message || e) })),
     ]);
-    return NextResponse.json({ ok: true, cleanup, earnings, refunds });
+    return NextResponse.json({ ok: true, cleanup, earnings, refunds, offers });
   } catch (e: any) {
     console.error("session-lifecycle cron failed", e);
     return NextResponse.json({ ok: false, error: String(e?.message || e) }, { status: 500 });
