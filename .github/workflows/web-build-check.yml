@@ -1,0 +1,49 @@
+name: Web build check
+
+# فحص بناء مؤقت لفرع الدمج: بيعمل نفس اللي بيعمله Vercel (src/app هو اللي يتبني) وبعدها build.
+# مش للنشر. بيتشال بعد ما الدمج يتأكد.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fahemt/integration-v9
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      # نفس خطوات Vercel: انقل راوت meta لـ src/app وامسح app/ من الروت
+      - name: Mirror Vercel build prep
+        run: |
+          mkdir -p src/app/api/webhooks/meta
+          if [ -f app/api/webhooks/meta/route.ts ] && [ ! -f src/app/api/webhooks/meta/route.ts ]; then
+            cp app/api/webhooks/meta/route.ts src/app/api/webhooks/meta/route.ts
+          fi
+          rm -rf app
+          ls src/app | head -5
+
+      - name: Install
+        run: npm ci
+
+      # معلومة بس: مش بيفشل الـjob
+      - name: Typecheck (informational)
+        continue-on-error: true
+        run: |
+          npx tsc --noEmit > /tmp/tsc.log 2>&1
+          code=$?
+          echo "tsc exit: $code"
+          echo "tsc error lines: $(grep -c 'error TS' /tmp/tsc.log || true)"
+          echo "===== first 30 lines ====="
+          head -30 /tmp/tsc.log
+
+      - name: Build
+        run: npm run build
