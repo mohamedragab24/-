@@ -243,7 +243,7 @@ service cloud.firestore {
     // الإعدادات العامة والأصول
     // settings/payments فيه مفاتيح الدفع (مشفّرة) — قراءته للأدمن فقط
     match /settings/{id} {
-      allow read: if id != 'payments' || isAdmin();
+      allow read: if (id != 'payments' && id != 'email') || isAdmin();
       allow write: if isAdmin();
     }
 

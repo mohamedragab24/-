@@ -52,7 +52,7 @@ const SECTIONS = {
   jobs: { label: 'التوظيف', functions: [] },
   system: {
     label: 'النظام والفحص والذكاء الاصطناعي',
-    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds', 'syncAdminClaims', 'getMyClaims'],
+    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds', 'syncAdminClaims', 'getMyClaims', 'saveEmailSettings', 'getEmailSettingsStatus'],
   },
 };
 
@@ -87,6 +87,7 @@ const NAV = [
     { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
     { label: 'رسائل اتصل بنا', href: '/admin/support-messages', section: 'support' },
     { label: 'ملفات التطبيقات (APK/exe)', href: '/admin/app-binaries', section: 'admin' },
+    { label: 'إعدادات البريد', href: '/admin/email-settings', section: 'admin' },
     { label: 'مركز الطعون', href: '/admin/appeals', section: 'complaints' },
   ] },
   { id: 'orders', title: 'الاستفهامات والجلسات', items: [

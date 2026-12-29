@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import * as mailCrypto from "@/server/payments/crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,6 @@ export const maxDuration = 30;
  */
 
 const MASTER_UID = "ee87e6bwIbaSb5JoVLl4dcrHAjn2";
-const FROM = process.env.SUPPORT_MAIL_FROM || "Fahemt <onboarding@resend.dev>";
 
 async function alertOwner(reason: string) {
   try {
@@ -44,19 +44,33 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const key = process.env.RESEND_API_KEY || "";
+  // المفتاح بيتقرا من settings/email (مشفّر) الأول، وبعدين من البيئة لو موجود
+  let key = process.env.RESEND_API_KEY || "";
+  let from = process.env.SUPPORT_MAIL_FROM || "Fahemt <onboarding@resend.dev>";
+  let keySource = key ? "env" : "none";
+  try {
+    const { getFirestore } = await import("firebase-admin/firestore");
+    const cfg = (await getFirestore().collection("settings").doc("email").get()).data() || {};
+    const sealed = String(cfg.apiKeySealed || "");
+    if (sealed) {
+      const opened = String((mailCrypto as any).open(sealed) || "");
+      if (opened) { key = opened; keySource = "settings"; }
+    }
+    if (cfg.from) from = String(cfg.from);
+  } catch (_) {}
+
   const startedAt = new Date().toISOString();
   let status: "ok" | "failed" | "not_configured" = "failed";
   let detail = "";
 
   if (!key) {
     status = "not_configured";
-    detail = "RESEND_API_KEY مش مضبوط — الاختبار مش هيبعت رسالة لحد ما المفتاح يتحط في إعدادات Vercel.";
+    detail = "مفيش مفتاح بريد مضبوط — افتح /admin/email-settings واحفظ مفتاح Resend.";
   } else {
     try {
       const resend = new Resend(key);
       const r: any = await resend.emails.send({
-        from: FROM,
+        from,
         to: SUPPORT_EMAIL,
         subject: `اختبار بريد الدعم — ${startedAt}`,
         text: `رسالة اختبار تلقائية من منصة فهمت.\nالوقت: ${startedAt}\nلو وصلتك الرسالة دي، بريد الدعم بيستقبل فعلاً.`,
@@ -80,6 +94,7 @@ export async function GET(req: NextRequest) {
     detail,
     to: SUPPORT_EMAIL,
     provider: "resend",
+    keySource,
     checkedAt: startedAt,
     createdAt: new Date(),
   };
