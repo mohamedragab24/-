@@ -145,6 +145,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // سجل إصدارات التطبيقات (APK/exe): السيرفر بس — التحميل بيمر على /api/app-download
+    match /appReleases/{id} {
+      allow read, write: if false;
+    }
+
     // رسائل صفحة «اتصل بنا»: يكتبها السيرفر بس، ويقراها الأدمن
     match /supportMessages/{id} {
       allow read: if isAdmin();

@@ -35,7 +35,7 @@ const SECTIONS = {
     label: 'الإشعارات وتحديثات التطبيق',
     functions: [
       'scheduleNotification', 'sendNotificationCampaign',
-      'createAppUpdateUploadUrl', 'deleteAppUpdate', 'publishAppUpdate',
+      'createAppUpdateUploadUrl', 'deleteAppUpdate', 'publishAppUpdate', 'adminPublishAppRelease', 'getAppReleases',
       'adminCheckAppRelease', 'adminDecideAppRelease',
     ],
   },
@@ -86,6 +86,7 @@ const NAV = [
     { label: 'تسجيلات المحاضرات والميتنجات', href: '/admin/lecture-recordings', section: 'complaints' },
     { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
     { label: 'رسائل اتصل بنا', href: '/admin/support-messages', section: 'support' },
+    { label: 'ملفات التطبيقات (APK/exe)', href: '/admin/app-binaries', section: 'admin' },
     { label: 'مركز الطعون', href: '/admin/appeals', section: 'complaints' },
   ] },
   { id: 'orders', title: 'الاستفهامات والجلسات', items: [

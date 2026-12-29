@@ -1,0 +1,68 @@
+name: Publish app binary to the platform
+
+# WEB-05 / قرار محمد: التوزيع من المنصة بس.
+# الـCI بيسحب الملف الناتج من بناء التطبيق ويبعته للمنصة، والمنصة بتخزنه في R2 بتاعها
+# وتحدّث سجل الإصدارات (appReleases). المستخدم مبيسحبش من GitHub خالص.
+#
+# الاستخدام (من ريبو التطبيقات بعد ما يخلص البناء):
+#   gh workflow run publish-app-binary.yml \
+#     -f platform=android -f version=1.1.116 -f version_code=116 \
+#     -f source_url=https://.../app-arm64-v8a-release.apk
+#
+# السيكرتس المطلوبة في الريبو:
+#   PLATFORM_BASE_URL   مثل https://www.fahemt.online
+#   APP_RELEASE_SECRET  نفس قيمة APP_RELEASE_SECRET في Vercel
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "android أو windows"
+        required: true
+        default: "android"
+      version:
+        description: "رقم الإصدار الظاهر (مثال 1.1.116)"
+        required: true
+      version_code:
+        description: "versionCode (اختياري — يحدد إن كان أحدث)"
+        required: false
+        default: "0"
+      source_url:
+        description: "رابط https لملف الـAPK أو الـexe الناتج من البناء"
+        required: true
+      notes:
+        description: "ملاحظات الإصدار (اختياري)"
+        required: false
+        default: ""
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Send release to the platform
+        env:
+          BASE: ${{ secrets.PLATFORM_BASE_URL }}
+          SECRET: ${{ secrets.APP_RELEASE_SECRET }}
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          SOURCE_URL: ${{ inputs.source_url }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || [ -z "${SECRET:-}" ]; then
+            echo "PLATFORM_BASE_URL أو APP_RELEASE_SECRET غير مضبوطين في الريبو"; exit 1
+          fi
+          body=$(jq -n \
+            --arg platform "$PLATFORM" \
+            --arg version "$VERSION" \
+            --argjson versionCode "${VERSION_CODE:-0}" \
+            --arg sourceUrl "$SOURCE_URL" \
+            --arg notes "$NOTES" \
+            '{platform:$platform, version:$version, versionCode:$versionCode, sourceUrl:$sourceUrl, notes:$notes}')
+          echo "POST $BASE/api/releases/app"
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' -X POST "$BASE/api/releases/app" \
+            -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' -d "$body")
+          echo "HTTP $code"; cat /tmp/resp.json; echo
+          if [ "$code" != "200" ]; then echo "فشل نشر الإصدار"; exit 1; fi
