@@ -6,7 +6,7 @@ import { collection, query, orderBy, limit, deleteDoc, doc, getDoc } from "fireb
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Video, Calendar, User, BadgeCent, Clock, Search, Trash2, Eye, FileText, CreditCard, Hash, Zap, Ticket } from "lucide-react";
+import { Video, Calendar, User, BadgeCent, Clock, Search, Trash2, Eye, FileText, CreditCard, Hash, Zap, Ticket, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

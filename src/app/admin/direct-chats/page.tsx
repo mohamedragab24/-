@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, orderBy, limit } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
  * تؤكد الواجهة أن التواصل مباشر وتلقائي بين العملاء.
  */
 export default function AdminDirectChats() {
+  const router = useRouter();
   const firestore = useFirestore();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedChat, setSelectedChat] = useState<any>(null);

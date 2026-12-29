@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useUser, useFirestore, useCollection, useMemoFirebase, initializeFirebase } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { collection, query, where, addDoc, orderBy } from "firebase/firestore";
