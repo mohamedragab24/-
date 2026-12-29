@@ -4,7 +4,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { 
-import { LegalVersionBadge } from "@/lib/legal";
   BookOpen, 
   GraduationCap, 
   User, 
@@ -29,6 +28,7 @@ import { LegalVersionBadge } from "@/lib/legal";
   Video,
   Star
 } from "lucide-react";
+import { LegalVersionBadge } from "@/lib/legal";
 
 export default function GuidePage() {
   const teacherPoints = [
