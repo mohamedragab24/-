@@ -98,3 +98,11 @@
 
 ### نقطة الاستكمال (بعد القرارات)
 - الترتيب: الدفتر (`getMyLedger`/`getMyLedgers` + `requestPayout`) → المحفظة والإزالة من الويب → `reportWatchTime`/`getLessonPlayback`/`playbackPolicy` → `computeCourseContent`/`getCoursePricing`/`capacityTier` → `getGroupPlanUsage` + توسيع `deleteGroupContent`/`claimDeviceSession`/`fileSessionComplaint` → SHR-40 قواعد ثم نشر الباك إند.
+
+## تصحيح بوابة الدفع (29 ديسمبر 2026، 2:21 م)
+
+- **مفيش Paymob ولا Kashier.** الدفع بيتم على «فهمت بايمنت»: بوت تليجرام مسجل بحساب جوجل في Firebase، وبيوصل عبر `/api/payments/ingest` مع `PAYMENT_INGEST_SECRET` (تحويل + إيصال + ingest + تأكيد يدوي/آلي من لوحة الأدمن).
+- كل بنود الدفع (SHR-08/18/19/20/36/43 وقسم 6 في الملف الأول) تتنفذ على المسار ده، وأي بند بيفترض بوابة خارجية يتفسّر على الموجود.
+- لينك خزنة Paymob اتلغى. R2 وGitHub شغالين من الجلسة. Firebase Service Account في الطريق.
+- **أمن:** `PAYMENT_INGEST_SECRET` اتكشف في APK عام → لازم تدوير السر وتحديثه في Vercel وفي البوت، مع توثيق الخطوات.
+- متغيرات البيئة: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `PAYMENT_INGEST_SECRET`, `FIREBASE_SERVICE_ACCOUNT_JSON`.
