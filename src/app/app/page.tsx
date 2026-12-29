@@ -2,46 +2,32 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Download, ShieldCheck, Settings, Smartphone, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Download, ShieldCheck, Settings, Smartphone, CheckCircle2 } from "lucide-react";
 
-const REPO = "minostore/mp42";
-// نسخة احتياطية لو تعذر قراءة آخر إصدار من GitHub (1.1.48 / build-48)
-const FALLBACK = {
-  version: "1.1.48",
-  arm64: { url: `https://github.com/${REPO}/releases/download/build-48/app-arm64-v8a-release.apk`, size: 70187691 },
-  arm32: { url: `https://github.com/${REPO}/releases/download/build-48/app-armeabi-v7a-release.apk`, size: 57419947 },
-};
+/**
+ * WEB-05 — صفحة تحميل تطبيق أندرويد.
+ * الملف من R2 بتاع المنصة عبر /api/app-download (رابط موقّع ١٥ دقيقة)،
+ * ومفيش أي قراءة من GitHub ولا أي متجر خارجي.
+ */
 
-type Apk = { url: string; size: number };
-type Info = { version: string; arm64: Apk | null; arm32: Apk | null };
+type Release = { available: boolean; version?: string; size?: number };
 
-const mb = (n: number) => (n ? `${(n / 1048576).toFixed(0)} م.ب` : "");
+const mb = (n?: number) => (n ? `${(n / 1048576).toFixed(0)} م.ب` : "");
 
 export default function AppDownloadPage() {
-  const [info, setInfo] = useState<Info>(FALLBACK);
-  const [isAndroid, setIsAndroid] = useState(true);
+  const [rel, setRel] = useState<Release | null>(null);
 
   useEffect(() => {
-    setIsAndroid(/android/i.test(navigator.userAgent));
-    (async () => {
-      try {
-        const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
-        if (!r.ok) return;
-        const rel = await r.json();
-        const find = (re: RegExp): Apk | null => {
-          const a = (rel.assets || []).find((x: any) => re.test(String(x.name)));
-          return a ? { url: String(a.browser_download_url), size: Number(a.size || 0) } : null;
-        };
-        const arm64 = find(/^app-arm64-v8a-release\.apk$/);
-        const arm32 = find(/^app-armeabi-v7a-release\.apk$/);
-        const v = /(\d+(?:\.\d+){1,3})/.exec(String(rel.name || ""));
-        if (arm64 || arm32) setInfo({ version: v ? v[1] : String(rel.tag_name || ""), arm64: arm64 || FALLBACK.arm64, arm32: arm32 || FALLBACK.arm32 });
-      } catch (_) {}
-    })();
+    let ok = true;
+    fetch("/api/app-download?platform=android&meta=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { available: false }))
+      .then((d) => { if (ok) setRel(d); })
+      .catch(() => { if (ok) setRel({ available: false }); });
+    return () => { ok = false; };
   }, []);
 
   const steps = [
-    { icon: Download, title: "نزّل الملف", desc: "اضغط زر التحميل الأخضر. لو جوالك حديث (أغلب الأجهزة) اختر النسخة الأساسية." },
+    { icon: Download, title: "نزّل الملف", desc: "اضغط زر التحميل. الملف بيتنزّل من سيرفرات فهمت مباشرة." },
     { icon: Settings, title: "اسمح بالتثبيت", desc: "لو ظهرت رسالة أمان، اضغط «الإعدادات» وفعّل «السماح من هذا المصدر» للمتصفح." },
     { icon: Smartphone, title: "افتح الملف وثبّت", desc: "افتح ملف الـ APK من الإشعارات أو من مجلد التنزيلات واضغط «تثبيت»." },
     { icon: CheckCircle2, title: "سجّل الدخول", desc: "افتح تطبيق فهمت وادخل بنفس حسابك على الموقع." },
@@ -60,25 +46,17 @@ export default function AppDownloadPage() {
         </div>
 
         <div className="bg-white rounded-3xl border-2 border-primary/20 shadow-xl p-6 space-y-4 text-center">
-          <p className="font-black text-lg">الإصدار {info.version} لأندرويد</p>
-          {info.arm64 && (
-            <a href={info.arm64.url} download>
-              <Button className="w-full h-16 rounded-2xl text-xl font-black gap-2 shadow-lg">
-                <Download size={24} /> تحميل التطبيق (APK) {info.arm64.size ? `· ${mb(info.arm64.size)}` : ""}
+          <p className="font-black text-lg">
+            {rel?.available ? `الإصدار ${rel.version || "—"} لأندرويد` : "جارٍ التحقق من الإصدار…"}
+          </p>
+          {rel && !rel.available ? (
+            <p className="text-sm font-black text-amber-700 bg-amber-50 rounded-xl p-3">الإصدار مش متاح للتحميل حاليًا.</p>
+          ) : (
+            <a href="/api/app-download?platform=android" download>
+              <Button className="w-full h-16 rounded-2xl text-xl font-black gap-2 shadow-lg" disabled={!rel?.available}>
+                <Download size={24} /> تحميل التطبيق (APK) {rel?.size ? `· ${mb(rel.size)}` : ""}
               </Button>
             </a>
-          )}
-          {info.arm32 && (
-            <a href={info.arm32.url} download className="block">
-              <Button variant="outline" className="w-full h-12 rounded-xl font-black">
-                جوال قديم (32 بت) {info.arm32.size ? `· ${mb(info.arm32.size)}` : ""}
-              </Button>
-            </a>
-          )}
-          {!isAndroid && (
-            <p className="flex items-center justify-center gap-2 text-sm font-bold text-amber-700 bg-amber-50 rounded-xl p-3">
-              <AlertTriangle size={18} /> ملف التحميل المباشر بيشتغل على أندرويد فقط. افتح الصفحة دي من جوال أندرويد.
-            </p>
           )}
         </div>
 
@@ -98,7 +76,7 @@ export default function AppDownloadPage() {
         </div>
 
         <p className="flex items-center justify-center gap-2 text-xs font-bold text-muted-foreground">
-          <ShieldCheck size={16} /> الملف رسمي من فهمت. حمّله من هذه الصفحة فقط.
+          <ShieldCheck size={16} /> الملف رسمي من فهمت وبيتنزّل من سيرفرات المنصة فقط.
         </p>
       </div>
     </div>

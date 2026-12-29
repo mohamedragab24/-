@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const fns = require("../../../../server/functions/index.js");
-    const result = await fns._checkGithubRelease();
+    const result = await fns._checkRegistryRelease();
     return NextResponse.json(result);
   } catch (e: any) {
     console.error("release check failed", e);
