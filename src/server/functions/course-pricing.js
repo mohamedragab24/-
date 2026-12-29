@@ -1,0 +1,152 @@
+/**
+ * سعر الكورس وشريحة السعة — SHR-28 / SHR-29.
+ *
+ * القاعدة: حجم الكورس ودقايقه بيتحسبوا على السيرفر من المحتوى الفعلي (دروس + ملفات + اختبارات)،
+ * والسعر الأدنى بيتحدد من شريحة السعة اللي المحتوى محتاجها، مش من رقم يكتبه العميل.
+ *   - عدّادات: عدد فيديوهات، ملفات، اختبارات، بايتات، دقايق، ودروس بدون مدة.
+ *   - شريحة السعة: أصغر شريحة بتغطي الحجم المطلوب؛ الحد الأقصى 5 جيجا للكورس.
+ *   - الحد الأدنى للسعر: سعر الشريحة (قابل للتعديل من settings/coursePricing).
+ */
+const { onCall, HttpsError } = require('./shim').https;
+const admin = require('firebase-admin');
+
+const db = admin.firestore();
+const GB = 1024 * 1024 * 1024;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+const DEFAULT_COURSE_PRICING = {
+  tiers: [
+    { id: 'c1', gb: 1, price: 300 },
+    { id: 'c2', gb: 2, price: 500 },
+    { id: 'c3', gb: 3, price: 700 },
+    { id: 'c5', gb: 5, price: 1300 },
+  ],
+  maxGb: 5,
+};
+
+const reqUid = (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
+  return uid;
+};
+async function isAdminUid(uid) {
+  const p = (await db.collection('users').doc(uid).get()).data() || {};
+  return p.isAdmin === true || p.role === 'admin';
+}
+
+let _cache = { at: 0, v: null };
+async function getSettings(force = false) {
+  if (!force && _cache.v && Date.now() - _cache.at < 30000) return _cache.v;
+  const s = (await db.collection('settings').doc('coursePricing').get().catch(() => null))?.data() || {};
+  const tiers = (Array.isArray(s.tiers) && s.tiers.length ? s.tiers : DEFAULT_COURSE_PRICING.tiers)
+    .map((t) => ({ id: String(t.id || `c${t.gb}`), gb: Number(t.gb), price: Number(t.price) }))
+    .filter((t) => t.gb > 0 && t.price > 0)
+    .sort((a, b) => a.gb - b.gb);
+  const v = { tiers: tiers.length ? tiers : DEFAULT_COURSE_PRICING.tiers, maxGb: Number(s.maxGb || DEFAULT_COURSE_PRICING.maxGb) };
+  _cache = { at: Date.now(), v };
+  return v;
+}
+
+/** أصغر شريحة بتغطي الحجم المطلوب (أو أكبر شريحة لو المحتوى أكبر منها). */
+function capacityTier(bytes, settings) {
+  const need = Math.max(0, Number(bytes) || 0);
+  const tiers = settings.tiers || [];
+  const fit = tiers.find((t) => Number(t.gb) * GB >= need);
+  const tier = fit || tiers[tiers.length - 1];
+  return { ...tier, bytes: Number(tier.gb) * GB, over: !fit && need > Number(tier.gb) * GB, floorPrice: Number(tier.price) };
+}
+
+/** SHR-28: عدّادات محتوى الكورس من المستندات الفعلية. */
+async function computeCourseContent(courseId) {
+  const id = String(courseId || '').trim();
+  if (!id) throw new HttpsError('invalid-argument', 'معرّف الكورس غير صحيح');
+  const ref = db.collection('courses').doc(id);
+  const course = (await ref.get()).data() || {};
+  const [lessonsSnap, filesSnap, quizzesSnap] = await Promise.all([
+    ref.collection('lessons').get(), ref.collection('files').get(), ref.collection('quizzes').get(),
+  ]);
+  let videoCount = 0, bytes = 0, minutes = 0, lessonsWithoutDuration = 0;
+  lessonsSnap.forEach((d) => {
+    const l = d.data() || {};
+    const size = Number(l.videoFileSize || l.fileSize || l.size || 0);
+    if (l.videoUrl || l.r2Key || l.videoStoragePath || size > 0) videoCount++;
+    bytes += Math.max(0, size);
+    const mins = Number(l.durationMinutes || 0) + Number(l.durationSeconds || 0) / 60;
+    if (mins > 0) minutes += mins; else lessonsWithoutDuration++;
+  });
+  filesSnap.forEach((d) => { bytes += Math.max(0, Number(d.data()?.size || 0)); });
+  const lessonCount = lessonsSnap.size;
+  return {
+    courseId: id, title: String(course.title || ''),
+    videoCount, fileCount: filesSnap.size, quizCount: quizzesSnap.size, lessonCount,
+    lessonsWithoutDuration, bytes, minutes: round2(minutes),
+    price: Number(course.price || 0), currency: 'EGP',
+  };
+}
+
+/** SHR-28/29: التسعير الكامل لكورس (عدّادات + شريحة سعة + حد أدنى للسعر). */
+exports.getCoursePricing = onCall(async (request) => {
+  const uid = reqUid(request);
+  const courseId = String(request.data?.courseId || '').trim();
+  const content = await computeCourseContent(courseId);
+  const settings = await getSettings();
+  const tier = capacityTier(content.bytes, settings);
+  const course = (await db.collection('courses').doc(courseId).get()).data() || {};
+  const mine = [course.instructorId, course.ownerUid, course.instructorUid, course.createdBy].includes(uid);
+  if (!mine && !(await isAdminUid(uid)) && course.isPublished !== true && course.status !== 'published') {
+    throw new HttpsError('permission-denied', 'هذا الكورس ليس لك');
+  }
+  return {
+    ok: true, ...content,
+    capacityTier: { id: tier.id, gb: tier.gb, price: tier.price },
+    maxBytes: Number(settings.maxGb) * GB, overCapacity: !!tier.over,
+    minPrice: Number(tier.price), priceOk: Number(content.price) >= Number(tier.price),
+    tiers: settings.tiers,
+  };
+});
+
+/** الحد الأدنى للسعر لكورس (للاستخدام الداخلي قبل النشر/الشراء). */
+async function assertCoursePriceAtLeastFloor(courseId) {
+  const content = await computeCourseContent(courseId);
+  const settings = await getSettings();
+  const tier = capacityTier(content.bytes, settings);
+  const floor = Number(tier.price);
+  const price = Number(content.price || 0);
+  if (price < floor) {
+    throw new HttpsError('failed-precondition', `سعر الكورس (${round2(price)} جنيه) أقل من الحد الأدنى لشريحة السعة (${floor} جنيه لـ${tier.gb} جيجا). ارفع السعر أو قلّل حجم المحتوى.`);
+  }
+  if (tier.over) {
+    throw new HttpsError('failed-precondition', `حجم الكورس (${round2(content.bytes / GB)} جيجا) أكبر من أقصى شريحة (${settings.maxGb} جيجا). احذف جزء من المحتوى أو اضغط الملفات.`);
+  }
+  return { ok: true, floor, tier, content };
+}
+
+/** يزامن عدّادات الكورس على المستند (كاش للواجهة) — يتنادى عند المراجعة/النشر. */
+async function syncCourseContentStats(courseId) {
+  const content = await computeCourseContent(courseId);
+  const settings = await getSettings();
+  const tier = capacityTier(content.bytes, settings);
+  await db.collection('courses').doc(String(courseId)).set({
+    contentBytes: content.bytes, contentMinutes: content.minutes,
+    contentVideoCount: content.videoCount, contentFileCount: content.fileCount, contentQuizCount: content.quizCount,
+    capacityTier: tier.id, capacityGb: tier.gb, minPrice: Number(tier.price), statsUpdatedAtMs: Date.now(),
+  }, { merge: true });
+  return { ...content, capacityTier: tier.id, minPrice: Number(tier.price) };
+}
+
+/** تعديل شرائح السعة (أدمن). data: { tiers?, maxGb? } */
+exports.adminSetCoursePricing = onCall(async (request) => {
+  const uid = reqUid(request);
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  const d = request.data || {};
+  const tiers = (Array.isArray(d.tiers) ? d.tiers : []).map((t) => ({ id: String(t.id || `c${t.gb}`).slice(0, 20), gb: Number(t.gb), price: Number(t.price) })).filter((t) => t.gb > 0 && t.price > 0);
+  if (!tiers.length) throw new HttpsError('invalid-argument', 'شرائح السعة غير صحيحة');
+  const maxGb = Number(d.maxGb || Math.max(...tiers.map((t) => t.gb)));
+  await db.collection('settings').doc('coursePricing').set({ tiers, maxGb, updatedAtMs: Date.now(), updatedBy: uid }, { merge: true });
+  _cache = { at: 0, v: null };
+  return { ok: true, ...(await getSettings(true)) };
+});
+
+module.exports = Object.assign(exports, {
+  _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
+});

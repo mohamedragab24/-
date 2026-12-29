@@ -407,6 +407,11 @@ exports.getGroupMediaUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   }
   const item = await gs.ref.collection(kind).doc(String(request.data?.id || '')).get();
   if (!item.exists || !item.data()?.r2Key) throw new HttpsError('not-found', 'المحتوى غير موجود');
+  // SHR-27: مفتاح التشغيل للمجموعة بيتفحص على السيرفر (الفيديوهات والتسجيلات فقط، مش ملفات PDF)
+  if (kind === 'videos' || kind === 'recordings') {
+    const video = require('./video-access')._video;
+    video.assertPlaybackAllowed(video.policyOf(g), video.deviceClassFrom(request));
+  }
   const signed = presignedUrl({ method: 'GET', key: String(item.data().r2Key), expiresSeconds: 600 });
   const me = (await db.collection('users').doc(uid).get()).data() || {};
   return { ...signed, watermark: { uid, name: String(me.name || me.fullName || ''), publicId: String(me.publicId || '') } };
