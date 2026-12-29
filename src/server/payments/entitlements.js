@@ -188,11 +188,13 @@ const REGISTRY = {
     }),
     fallback: groupFallback,
   },
-  // لسه ملهاش دالة مصدّرة من وكيل الفيديو — التنفيذ الاحتياطي شغال عليها مؤقتًا.
   group_students: {
     modulePath: '../functions/payments-activation',
-    fnName: 'activateGroupStudentsPayment',
-    build: (p) => ({ paymentId: p.id, groupId: p.refId, students: Number(p.meta?.students || 1), userId: p.uid, amount: p.amount }),
+    fnName: 'activateGroupStudents',
+    build: (p) => ({
+      paymentId: p.id, groupId: p.refId, studentsAdded: Math.max(1, Number(p.meta?.students || 1)),
+      amount: p.amount, userId: p.uid,
+    }),
     fallback: groupFallback,
   },
   storage_addon: {

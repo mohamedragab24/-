@@ -296,6 +296,9 @@ async function approvePayment({ paymentId, providerTxId, amount, actorUid, note 
 async function rejectPayment({ paymentId, actorUid, reason }) {
   const id = String(paymentId || '').trim();
   if (!String(reason || '').trim()) throw new PaymentError('invalid/reason', 'اكتب سبب الرفض');
+  const cur = await db().collection('payments').doc(id).get();
+  if (!cur.exists) throw new PaymentError('not-found', 'عملية الدفع غير موجودة');
+  if (cur.data()?.status === 'completed') throw new PaymentError('failed-precondition', 'العملية مدفوعة ومتفعّلة — استخدم الاسترداد بدل الرفض');
   await db().collection('payments').doc(id).set({
     status: 'rejected', rejectReason: 'admin_rejected', rejectNote: String(reason).slice(0, 300),
     rejectedAt: FV().serverTimestamp(), rejectedBy: String(actorUid || ''),

@@ -19,8 +19,9 @@ const LABELS: Record<Status, string> = {
 export default function CheckoutResultPage() {
   const params = useSearchParams();
   const paymentId = useMemo(() => String(params.get("paymentId") || ""), [params]);
-  const initial = (String(params.get("status") || "pending") as Status);
-  const [status, setStatus] = useState<Status>(initial === "unverified" || initial === "error" ? "pending" : initial);
+  const rawStatus = String(params.get("status") || "pending");
+  const initial: Status = rawStatus === "unverified" || rawStatus === "error" ? "pending" : (rawStatus as Status);
+  const [status, setStatus] = useState<Status>(initial);
   const [tries, setTries] = useState(0);
 
   useEffect(() => {
