@@ -142,4 +142,37 @@ async function activateGroupSubscription({ paymentId, groupId, planId, months, u
   return { ok: true, already: !!out.already, periodEndMs: out.periodEnd, price: out.price };
 }
 
-module.exports = { activateCoursePurchase, activateIstifhamPayment, activateGroupSubscription };
+/**
+ * ترقية عدد الطلاب في خطة المجموعة. activateGroupStudents({ paymentId, groupId, studentsAdded, amount, userId })
+ * → { ok, studentsLimit, expiresAtMs } — idempotent بنفس paymentId.
+ */
+async function activateGroupStudents({ paymentId, groupId, studentsAdded, amount, userId } = {}) {
+  const pid = String(paymentId || '').trim();
+  const gid = String(groupId || '').trim();
+  const n = Math.floor(Number(studentsAdded) || 0);
+  if (!pid || !gid) throw new Error('activateGroupStudents: paymentId/groupId مطلوبة');
+  if (!(n > 0)) throw new Error('activateGroupStudents: studentsAdded لازم يكون رقم موجب');
+  const gRef = db.collection('groups').doc(gid);
+  const out = await db.runTransaction(async (t) => {
+    const gs = await t.get(gRef);
+    if (!gs.exists) throw new Error('المجموعة غير موجودة');
+    const g = gs.data() || {};
+    if (userId && g.ownerUid !== String(userId)) throw new Error('المجموعة ليست ملك هذا المستخدم');
+    const old = g.subscription || null;
+    if (!old) throw new Error('المجموعة بدون اشتراك. اشترك في شريحة أولاً');
+    const applied = old.studentsPayments && old.studentsPayments[pid];
+    if (applied) return { already: true, studentsLimit: Number(old.students || 0), periodEnd: Number(old.periodEnd || 0) };
+    const studentsLimit = Number(old.students || 0) + n;
+    const payments = { ...(old.studentsPayments || {}) };
+    payments[pid] = { studentsAdded: n, amount: round2(amount), atMs: Date.now() };
+    t.update(gRef, { 'subscription.students': studentsLimit, 'subscription.studentsPayments': payments });
+    return { already: false, studentsLimit, periodEnd: Number(old.periodEnd || 0), ownerUid: String(g.ownerUid || ''), name: String(g.name || '') };
+  });
+  if (!out.already && out.ownerUid) {
+    await plans.logEvent('students_added', gid, { name: out.name, ownerUid: out.ownerUid }, { amount: round2(amount), details: `+${n} طالب عبر البوابة (الحد ${out.studentsLimit})` });
+    await notify(out.ownerUid, 'تمت زيادة عدد الطلاب', `تمت إضافة ${n} طالب لمجموعة «${out.name}». الحد الجديد ${out.studentsLimit} طالب.`, { type: 'group_students_added', groupId: gid }, `gstudents_${pid}`);
+  }
+  return { ok: true, already: !!out.already, studentsLimit: out.studentsLimit, expiresAtMs: out.periodEnd };
+}
+
+module.exports = { activateCoursePurchase, activateIstifhamPayment, activateGroupSubscription, activateGroupStudents };
