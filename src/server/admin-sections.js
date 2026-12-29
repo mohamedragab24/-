@@ -11,8 +11,8 @@ const SECTIONS = {
   complaints: {
     label: 'الشكاوى والتسجيلات',
     functions: [
-      'adminAgoraRecordingCheck', 'adminBotRecordingDiag', 'adminDeleteLectureRecording',
-      'adminResolveSessionComplaint', 'adminRetrySessionRecording', 'adminSetBotRecordingMode',
+      'adminAgoraRecordingCheck', 'adminBotRecordingDiag',
+      'adminDecideComplaint', 'adminListComplaints', 'adminRetrySessionRecording', 'adminSetBotRecordingMode', 'getRecordingNotice',
       'getLectureRecordingUrl', 'getSessionRecordingUrl',
       'adminListWaComplaints', 'adminLookupLecturer', 'adminMarkWaComplaint', 'adminWarnFromComplaint',
     ],

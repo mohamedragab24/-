@@ -2,7 +2,8 @@
 "use client";
 
 import { useState } from "react";
-import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
+import { useUser, useFirestore, useCollection, useMemoFirebase, initializeFirebase } from "@/firebase";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { collection, query, where, addDoc, orderBy } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import {
   GraduationCap
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { ActionButton } from "@/components/ui/action-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
@@ -106,6 +108,35 @@ export default function SupportPage() {
     }
   };
 
+  // SHR-05 / SHR-10: شكوى على جلسة من صفحة الدعم — نفس دالة fileSessionComplaint اللي في التطبيق
+  const [complaint, setComplaint] = useState({ sessionRef: "", type: "quality", text: "" });
+  const [myComplaints, setMyComplaints] = useState<any[]>([]);
+  const [sendingComplaint, setSendingComplaint] = useState(false);
+  const loadComplaints = async () => {
+    try {
+      const r: any = await httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "getMyComplaints")({});
+      setMyComplaints(r.data?.rows || []);
+    } catch (_) {}
+  };
+  useEffect(() => { if (user) loadComplaints(); }, [user]);
+  const submitComplaint = async () => {
+    const ref = complaint.sessionRef.trim();
+    if (!ref) { toast({ variant: "destructive", title: "اكتب رقم الجلسة" }); return; }
+    if (!complaint.text.trim()) { toast({ variant: "destructive", title: "اكتب تفاصيل الشكوى" }); return; }
+    setSendingComplaint(true);
+    try {
+      const payload: any = { type: complaint.type, text: complaint.text.trim() };
+      if (ref.includes("_")) { const [gid, sid] = ref.split("_"); payload.groupId = gid; payload.sessionId = sid; }
+      else payload.requestId = ref;
+      const r: any = await httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "fileSessionComplaint")(payload);
+      toast({ title: `تم تسجيل الشكوى ${r.data?.referenceNumber || ""}`, description: r.data?.status === "auto_approved" ? "تم الاسترداد الكامل تلقائيًا" : "هيظهر قرارها في نفس المكان" });
+      setComplaint({ sessionRef: "", type: "quality", text: "" });
+      loadComplaints();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر تسجيل الشكوى", description: e?.message });
+    } finally { setSendingComplaint(false); }
+  };
+
   return (
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-16 mb-24 text-right" dir="rtl">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border-r-8 border-primary pr-6">
@@ -180,6 +211,44 @@ export default function SupportPage() {
             ))}
           </Accordion>
         </div>
+      </section>
+
+      <section className="space-y-6 pt-10 border-t">
+        <h3 className="text-3xl font-black flex items-center gap-3"><MessageSquare className="text-primary"/> شكوى على جلسة</h3>
+        <p className="text-sm font-bold text-muted-foreground">الشكوى على الجودة أو غياب المفهم تُقدَّم خلال 24 ساعة من انتهاء الجلسة، والشكوى على عطل تقني خلال 30 يومًا. اكتب رقم الاستفهام، أو رقم المجموعة والجلسة بالشكل groupId_sessionId.</p>
+        <Card className="rounded-3xl border-2 p-6 bg-white space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label className="font-black">رقم الجلسة</Label>
+              <Input value={complaint.sessionRef} onChange={(e) => setComplaint({ ...complaint, sessionRef: e.target.value })} className="h-14 rounded-xl border-2 font-bold" placeholder="رقم الاستفهام أو groupId_sessionId" />
+            </div>
+            <div className="space-y-2">
+              <Label className="font-black">نوع الشكوى</Label>
+              <select value={complaint.type} onChange={(e) => setComplaint({ ...complaint, type: e.target.value })} className="h-14 w-full rounded-xl border-2 font-bold px-3 bg-white">
+                <option value="quality">جودة الشرح</option>
+                <option value="absence">غياب المفهم</option>
+                <option value="technical">عطل تقني</option>
+              </select>
+            </div>
+          </div>
+          <Textarea value={complaint.text} onChange={(e) => setComplaint({ ...complaint, text: e.target.value })} className="h-32 rounded-xl border-2 font-bold" placeholder="اكتب تفاصيل الشكوى" />
+          <ActionButton label="قدّم الشكوى" detail="هيظهر لك رقم مرجعي وحالة الشكوى" onClick={submitComplaint} disabled={sendingComplaint} />
+        </Card>
+        {myComplaints.length > 0 && (
+          <div className="grid gap-4">
+            {myComplaints.map((c: any) => (
+              <Card key={c.complaintId} className="rounded-2xl border-2 p-4 flex flex-row justify-between items-center gap-4 bg-white">
+                <div className="text-right space-y-1">
+                  <div className="font-black">{c.referenceNumber}</div>
+                  <div className="text-xs text-muted-foreground font-bold">{c.type === "technical" ? "عطل تقني" : c.type === "absence" ? "غياب المفهم" : "جودة"} · {c.title || c.requestId}</div>
+                </div>
+                <Badge className={c.status === "open" ? "bg-orange-100 text-orange-600" : c.outcome === "breach" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}>
+                  {c.status === "open" ? "مفتوحة" : c.status === "auto_approved" ? "استرداد كامل" : c.outcome === "breach" ? "مخالفة" : "لا مخالفة"}
+                </Badge>
+              </Card>
+            ))}
+          </div>
+        )}
       </section>
 
       {tickets && tickets.length > 0 && (

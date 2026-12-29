@@ -15,23 +15,22 @@ import {
   FileText, 
   Loader2, 
   Zap, 
-  CreditCard,
   ChevronRight,
   ShieldCheck,
   AlertCircle,
   MessageSquare,
   Star,
   Send,
-  Edit3
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
+import { ActionButton } from "@/components/ui/action-button";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -40,6 +39,22 @@ export default function RequestDetailsPage() {
   const firestore = useFirestore();
   const { user: currentUser } = useUser();
   const { toast } = useToast();
+
+  // SHR-05 / SHR-10: شكوى الجلسة بنوعها + رقمها المرجعي وحالتها (بيظهر للطرفين)
+  const [complaintType, setComplaintType] = useState("quality");
+  const [complaintText, setComplaintText] = useState("");
+  const [complaintRef, setComplaintRef] = useState<{ referenceNumber?: string; status?: string; type?: string } | null>(null);
+  // SHR-11: إشعار التسجيل بنصه من الإعدادات القانونية — يظهر مرة واحدة لكل جلسة
+  const [recordingNotice, setRecordingNotice] = useState<string>("");
+  useEffect(() => {
+    if (!requestId || !currentUser) return;
+    const call = (name: string, payload: any) => httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), name)(payload);
+    call("getRecordingNotice", { requestId }).then((r: any) => setRecordingNotice(String(r.data?.noticeText || ""))).catch(() => {});
+    call("getMyComplaints", {}).then((r: any) => {
+      const mine = (r.data?.rows || []).find((x: any) => x.requestId === requestId);
+      if (mine) setComplaintRef(mine);
+    }).catch(() => {});
+  }, [requestId, currentUser]);
   
   const settingsRef = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -150,40 +165,88 @@ export default function RequestDetailsPage() {
 
                 {!isOwner && isMufhem && request.status === 'active' && !myOffer && (
                   <div className="pt-10 space-y-2">
-                    <Button 
+                    <ActionButton
+                      block
+                      label="قدّم عرضك"
+                      detail="اختر سعرك وموعدك"
                       disabled={genderBlocked}
                       onClick={() => router.push(`/requests/${requestId}/make-offer`)}
-                      className={`w-full h-20 rounded-[2rem] text-2xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all ${genderBlocked ? 'opacity-40 hover:scale-100' : ''}`}
-                    >
-                      <Zap className="ml-2" /> قدم عرضك الآن
-                    </Button>
+                      className="h-20 rounded-[2rem] text-2xl bg-primary shadow-2xl hover:scale-[1.02] transition-all"
+                    />
                     {genderBlocked && <p className="text-center text-sm font-black text-red-600">لا يمكنك تقديم عرض لهذا المستخدم</p>}
                   </div>
                 )}
 
                 {(isOwner || (currentUser && request.mufhemId === currentUser.uid)) && (request.status === 'paid' || request.status === 'completed') && (
+                  <div className="pt-6 space-y-4 border-t-2 border-dashed">
+                    {recordingNotice && (
+                      <p className="text-sm font-bold text-zinc-500 bg-zinc-50 rounded-2xl p-4">{recordingNotice}</p>
+                    )}
+                    {complaintRef ? (
+                      <div className="flex items-center justify-between bg-orange-50 border-2 border-orange-100 rounded-2xl p-4">
+                        <span className="font-black text-orange-700">شكوى {complaintRef.referenceNumber}</span>
+                        <Badge className={complaintRef.status === "open" ? "bg-orange-200 text-orange-800" : "bg-green-200 text-green-800"}>
+                          {complaintRef.status === "open" ? "قيد المراجعة" : complaintRef.status === "auto_approved" ? "استرداد كامل" : "تم البت"}
+                        </Badge>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2 justify-start text-zinc-800 font-black">
+                          <MessageSquare size={18} /> شكوى على الجلسة
+                        </div>
+                        <select value={complaintType} onChange={(e) => setComplaintType(e.target.value)} className="h-12 w-full rounded-xl border-2 font-bold px-3 bg-white">
+                          <option value="quality">جودة الشرح — خلال 24 ساعة</option>
+                          <option value="absence">غياب المفهم — خلال 24 ساعة</option>
+                          <option value="technical">عطل تقني — خلال 30 يومًا</option>
+                        </select>
+                        <textarea value={complaintText} onChange={(e) => setComplaintText(e.target.value)} placeholder="اكتب تفاصيل الشكوى (سيراجعها فريق الإدارة مع تسجيل الجلسة)" className="w-full min-h-24 rounded-xl border-2 font-bold p-3" />
+                        <ActionButton
+                          label="قدّم الشكوى"
+                          detail="هيظهر لك رقم مرجعي وحالتها"
+                          disabled={complaintText.trim().length < 5}
+                          onClick={async () => {
+                            try {
+                              const { firebaseApp } = initializeFirebase();
+                              const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "fileSessionComplaint")({ requestId, type: complaintType, text: complaintText.trim() });
+                              setComplaintRef({ referenceNumber: r.data?.referenceNumber, status: r.data?.status, type: complaintType });
+                              setComplaintText("");
+                              toast({ title: `تم تسجيل الشكوى ${r.data?.referenceNumber || ""}` });
+                            } catch (e: any) { toast({ variant: "destructive", title: "تعذر إرسال الشكوى", description: e?.message }); }
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {isOwner && request.status === 'paid' && !request.recordingStartedAtMs && !request.recordingStopped && (
                   <div className="pt-4">
-                    <Button variant="ghost" className="font-black text-red-600" onClick={async () => {
-                      const text = window.prompt("اكتب تفاصيل الشكوى على الجلسة (سيراجعها فريق الإدارة مع تسجيل الجلسة):");
-                      if (!text || text.trim().length < 5) return;
-                      try {
-                        const { firebaseApp } = initializeFirebase();
-                        await httpsCallable(getFunctions(firebaseApp, "us-central1"), "fileSessionComplaint")({ requestId, text: text.trim() });
-                        toast({ title: "تم إرسال الشكوى للإدارة" });
-                      } catch (e: any) { toast({ variant: "destructive", title: "تعذر إرسال الشكوى", description: e?.message }); }
-                    }}>تقديم شكوى على الجلسة</Button>
+                    {/* SHR-09: العدول قبل بدء الجلسة — رد كامل بنفس وسيلة الدفع خلال 7 أيام من التعاقد */}
+                    <ActionButton
+                      label="ألغِ الجلسة"
+                      detail="رد كامل بنفس وسيلة الدفع"
+                      variant="outline"
+                      onClick={async () => {
+                        if (!window.confirm("إلغاء الجلسة قبل بدئها؟ هيتم رد المبلغ كامل بنفس وسيلة الدفع.")) return;
+                        try {
+                          const { firebaseApp } = initializeFirebase();
+                          const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "cancelIstifham")({ requestId, choice: "refund" });
+                          toast({ title: "تم إلغاء الجلسة", description: r.data?.refundId ? "طلب الاسترداد اتفتح على نفس وسيلة الدفع." : undefined });
+                        } catch (e: any) { toast({ variant: "destructive", title: "تعذر الإلغاء", description: e?.message }); }
+                      }}
+                    />
                   </div>
                 )}
 
                 {isOwner && request.status === 'paid' && (
                   <div className="pt-6">
-                    <Button variant="outline" className="w-full h-14 rounded-2xl font-black" onClick={async () => {
+                    <ActionButton block variant="outline" label="أكّد اكتمال الجلسة" detail="حصة المفهم تتحول محجوزة" className="h-14 rounded-2xl" onClick={async () => {
                       try {
                         const { firebaseApp } = initializeFirebase();
                         await httpsCallable(getFunctions(firebaseApp, "us-central1"), "completeIstifham")({ requestId });
-                        toast({ title: "تم تأكيد اكتمال الجلسة", description: "تم تحويل أرباح المفهم (80%)." });
+                        toast({ title: "تم تأكيد اكتمال الجلسة", description: "حصة المفهم بقت محجوزة في مستحقاته وتتحرر بعد 14 يومًا من انتهاء الجلسة إذا مفيش شكوى." });
                       } catch (e: any) { toast({ variant: "destructive", title: "تعذر التأكيد", description: e?.message }); }
-                    }}>تأكيد اكتمال الجلسة</Button>
+                    }} />
                   </div>
                 )}
 
@@ -196,7 +259,7 @@ export default function RequestDetailsPage() {
                     <p className="text-blue-600 font-bold italic">"{myOffer.details}"</p>
                     <div className="pt-4 border-t border-blue-100 flex justify-between items-center text-blue-800 font-black">
                       <span>سعرك: {myOffer.amount} ج.م</span>
-                      <Button variant="ghost" onClick={()=>router.push(`/requests/${requestId}/make-offer`)} className="text-blue-600 hover:bg-blue-100"><Edit3 size={16} className="ml-2"/> تعديل العرض</Button>
+                      <ActionButton label="عدّل العرض" detail="قبل قبول المستفهم" variant="ghost" size="sm" onClick={()=>router.push(`/requests/${requestId}/make-offer`)} className="text-blue-600 hover:bg-blue-100" />
                     </div>
                   </div>
                 )}
@@ -233,8 +296,8 @@ export default function RequestDetailsPage() {
                                 </div>
                               </div>
                               <div className="flex flex-col gap-2 w-full md:w-auto">
-                                <Button onClick={() => acceptOffer(offer)} className="bg-green-600 hover:bg-green-700 h-12 rounded-xl font-black">قبول وبدء</Button>
-                                <Button variant="outline" onClick={() => router.push('/messages')} className="h-12 rounded-xl font-black border-primary text-primary">استفسار</Button>
+                                <ActionButton label="اقبل وابدأ" detail={`${offer.amount} ج.م`} onClick={() => acceptOffer(offer)} className="bg-green-600 hover:bg-green-700 rounded-xl" />
+                                <ActionButton label="استفسر" detail="افتح المحادثة" variant="outline" onClick={() => router.push('/messages')} className="rounded-xl border-primary text-primary" />
                               </div>
                             </CardContent>
                           </Card>
@@ -268,12 +331,13 @@ export default function RequestDetailsPage() {
                         <span className="text-4xl font-black text-primary">{request.amount} <span className="text-lg">ج.م</span></span>
                       </div>
 
-                      <Button 
-                        onClick={() => router.push(`/checkout/${requestId}`)} 
-                        className="w-full h-24 rounded-[2.5rem] bg-blue-600 hover:bg-blue-700 text-white font-black text-2xl shadow-2xl shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-4"
-                      >
-                        <CreditCard size={32} /> إتمام الدفع وفتح المحاضرة
-                      </Button>
+                      <ActionButton
+                        block
+                        label="أتمم الدفع"
+                        detail={`${request.amount} ج.م — يفتح المحاضرة بعد التأكيد`}
+                        onClick={() => router.push(`/checkout/${requestId}`)}
+                        className="h-24 rounded-[2.5rem] bg-blue-600 hover:bg-blue-700 text-white text-2xl shadow-2xl shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-95"
+                      />
                     </div>
                   </div>
                 )}
@@ -287,12 +351,12 @@ export default function RequestDetailsPage() {
                       <h4 className="text-3xl font-black text-green-900">المحاضرة مدفوعة وجاهزة!</h4>
                       <p className="text-lg text-green-700 font-bold">تم تأمين الرصيد بنجاح. اضغط أدناه للدخول للغرفة المباشرة.</p>
                     </div>
-                    <Button 
-                      onClick={() => { window.location.href = `fahmny://meeting/${request.id}`; }} 
-                      className="h-20 px-16 rounded-[2rem] bg-green-600 hover:bg-green-700 font-black text-2xl shadow-2xl shadow-green-600/20 transition-all hover:scale-105"
-                    >
-                      دخول المحاضرة الآن
-                    </Button>
+                    <ActionButton
+                      label="ادخل المحاضرة"
+                      detail="تفتح في التطبيق"
+                      onClick={() => { window.location.href = `fahmny://meeting/${request.id}`; }}
+                      className="h-20 rounded-[2rem] bg-green-600 hover:bg-green-700 text-2xl shadow-2xl shadow-green-600/20 transition-all hover:scale-105"
+                    />
                   </div>
                 )}
               </CardContent>

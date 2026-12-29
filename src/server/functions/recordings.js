@@ -24,22 +24,10 @@ exports.getLectureRecordingUrl = onCall({ secrets: R2_SECRETS }, async (request)
   return { ...signed, watermark: { uid, name: String(profile.name || profile.fullName || ''), publicId: String(profile.publicId || '') } };
 });
 
-exports.adminDeleteLectureRecording = onCall({ secrets: R2_SECRETS }, async (request) => {
-  const { uid } = await requireAdmin(request);
-  const id = String(request.data?.id || '').trim();
-  const ref = db.collection('lectureRecordings').doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'التسجيل غير موجود');
-  const d = snap.data() || {};
-  if (d.r2Key) { try { await deleteObject(String(d.r2Key)); } catch (e) { console.error('r2 delete', e); } }
-  if (d.kind === 'group' && d.groupId && d.sessionId) {
-    const gRef = db.collection('groups').doc(String(d.groupId));
-    try {
-      await gRef.collection('recordings').doc(String(d.sessionId)).delete();
-      if (Number(d.size) > 0) await gRef.update({ storageBytes: FV.increment(-Number(d.size)) });
-    } catch (e) { console.error('group recording cleanup', e); }
-  }
-  await ref.delete();
-  await db.collection('adminLogs').add({ action: 'lecture_recording_delete', recordingId: id, title: d.title || '', adminUid: uid, timestamp: FV.serverTimestamp() });
-  return { ok: true };
-});
+/**
+ * SHR-31: مسار حذف تسجيل محاضرة واحدة من الإدارة اتشال نهائيًا.
+ * الحذف ليه ثلاث حالات بس: صاحب المجموعة يمسح التسجيل، أو يمسح المجموعة، أو الاشتراك يخلص
+ * ولم يتجدد لحد ما الإدارة تحذف المجموعة (deleteGroup/purgeGroup في groups.js/group-plans.js).
+ * مفيش حذف بمدة لتسجيلات المجموعات، وتسجيلات الاستفهام بتتحذف بعد 35 يومًا من ended_at في
+ * session-recordings.js (SHR-02) — مش من هنا.
+ */

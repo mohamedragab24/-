@@ -8,12 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { ActionButton } from "@/components/ui/action-button";
 
 const LABELS: Record<string, string> = {
   pending: "قيد المراجعة", approved: "مقبول", rejected: "مرفوض", refunding: "جارٍ الاسترداد", refunded: "مسترد", refund_failed: "فشل الاسترداد",
 };
 
-/** طلبات إلغاء الاشتراك واسترداد المبلغ خلال 24 ساعة. المحفظة تُسترد تلقائيًا؛ الوسائل الخارجية تُنفَّذ يدويًا ثم تُؤكَّد هنا. */
+/** SHR-08: كل الاستردادات بذات وسيلة الدفع. الموافقة تفتح التنفيذ خلال 7 أيام، والتأكيد بإيصال/رقم عملية. */
 export default function AdminRefunds() {
   const firestore = useFirestore();
   const { toast } = useToast();
@@ -42,19 +43,27 @@ export default function AdminRefunds() {
       <Card className="rounded-3xl overflow-hidden">
         <Table>
           <TableHeader><TableRow>
-            <TableHead className="text-right">الكورس</TableHead><TableHead className="text-right">المبلغ / الوسيلة</TableHead><TableHead className="text-right">الشراء / الطلب</TableHead><TableHead className="text-right">الحالة</TableHead><TableHead className="text-right">إجراء</TableHead>
+            <TableHead className="text-right">العملية</TableHead><TableHead className="text-right">المبلغ / الوسيلة</TableHead><TableHead className="text-right">الشراء / الطلب</TableHead><TableHead className="text-right">الحالة</TableHead><TableHead className="text-right">إجراء</TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {rows.length === 0 && <TableRow><TableCell colSpan={5} className="text-center py-10 font-bold opacity-50">لا توجد طلبات</TableCell></TableRow>}
             {rows.map((r: any) => (
               <TableRow key={r.id}>
-                <TableCell className="font-bold">{r.courseTitle || r.courseId}<span className="block text-xs text-zinc-500">{r.reason}</span></TableCell>
+                <TableCell className="font-bold">{r.source === "session" ? "جلسة استفهام" : r.source === "group" ? "اشتراك مجموعة" : "كورس"} — {r.courseTitle || r.refId || r.courseId}<span className="block text-xs text-zinc-500">{r.reason}</span></TableCell>
                 <TableCell>{r.amount} ج.م<span className="block text-xs text-zinc-500">{r.paymentMethod}</span></TableCell>
                 <TableCell className="text-xs">{fmt(r.purchasedAtMs)}<span className="block">{fmt(r.requestedAtMs)}</span></TableCell>
-                <TableCell><Badge>{LABELS[r.status] || r.status}</Badge>{r.rejectionReason && <span className="block text-xs mt-1">{r.rejectionReason}</span>}{r.refundError && <span className="block text-xs text-red-600 mt-1">{r.refundError}</span>}</TableCell>
+                <TableCell><Badge>{LABELS[r.status] || r.status}</Badge>{r.slaDueAt ? <span className="block text-xs text-zinc-500">مهلة: {Math.max(0, Math.ceil((Number(r.slaDueAt) - Date.now()) / 86400000))} يوم</span> : null}{r.rejectionReason && <span className="block text-xs mt-1">{r.rejectionReason}</span>}{r.refundError && <span className="block text-xs text-red-600 mt-1">{r.refundError}</span>}</TableCell>
                 <TableCell className="space-x-2 space-x-reverse">
-                  {r.status === "pending" && <><Button size="sm" onClick={() => approve(r.id)}>قبول</Button><Button size="sm" variant="outline" onClick={() => reject(r.id)}>رفض</Button></>}
-                  {["refunding", "refund_failed"].includes(r.status) && r.refundMethod !== "wallet" && <><Button size="sm" onClick={() => done(r.id)}>تم التحويل</Button><Button size="sm" variant="outline" onClick={() => fail(r.id)}>فشل</Button></>}
+                  <div className="flex flex-wrap items-start gap-2">
+                    {r.status === "pending" && <>
+                      <ActionButton label="وافق على الطلب" detail="يفتح التنفيذ خلال 7 أيام" size="sm" onClick={() => approve(r.id)} />
+                      <ActionButton label="ارفض الطلب" detail="محتاج سبب مكتوب" size="sm" variant="outline" onClick={() => reject(r.id)} />
+                    </>}
+                    {["refunding", "refund_failed"].includes(r.status) && <>
+                      <ActionButton label="سجّل التحويل" detail="إيصال أو رقم عملية" size="sm" onClick={() => done(r.id)} />
+                      <ActionButton label="سجّل الفشل" detail="محتاج سبب مكتوب" size="sm" variant="outline" onClick={() => fail(r.id)} />
+                    </>}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
