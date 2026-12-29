@@ -56,6 +56,8 @@ export interface Course {
   description: string;
   coverUrl: string;
   price: number;
+  /** سعر ترويجي اختياري: لو موجود وأقل من price بيتعرض بدل السعر (القراءة في public-profiles وقائمة الكورسات) */
+  promotionalPrice?: number | null;
   features: string[];
   lessons: CourseLesson[];
   instructorId: string;
