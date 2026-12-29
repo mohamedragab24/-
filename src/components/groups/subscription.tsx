@@ -151,6 +151,14 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
               onClick={() => run("sub", "subscribeGroup", { planId: plan }, paid ? "تم تجديد الاشتراك" : "تم الاشتراك")}
             />
           )}
+          {s.refundEligible && (
+            <ActionButton
+              label="طلب استرداد الاشتراك"
+              detail="مجموعة فاضية داخل أول 14 يوم — القرار النهائي على السيرفر"
+              disabled={busy !== null}
+              onClick={() => run("ref", "requestGroupRefund", {}, "تم تقديم طلب استرداد الاشتراك")}
+            />
+          )}
           <ActionButton
             label="حذف وإنهاء المجموعة"
             detail="سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلاتها نهائيًا"

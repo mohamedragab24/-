@@ -183,6 +183,8 @@ async function purgeGroup(groupId) {
   await db.recursiveDelete(ref);
 }
 
+exports._purgeGroup = purgeGroup;   // SHR-44: استرداد اشتراك المجموعة بينادي الحذف النهائي
+
 // ---------------------------------------------------------------- المجموعات
 exports.createGroup = onCall(async (request) => {
   const uid = reqUid(request);

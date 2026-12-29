@@ -305,11 +305,24 @@ exports.upgradeGroupPlan = onCall(async (request) => {
 /** حالة اشتراك مجموعة للمالك (الحدود والاستخدام). data: { groupId } */
 exports.getGroupSubscription = onCall(async (request) => {
   const uid = reqUid(request);
-  const { g, id } = await loadOwned(uid, request.data?.groupId);
+  const { ref, g, id } = await loadOwned(uid, request.data?.groupId);
   const pricing = await getPricing();
   const sub = g.subscription || null;
+  // SHR-44: الاسترداد الكامل للاشتراك خلال 14 يوم وللمجموعة الفاضية بس — القرار النهائي على السيرفر
+  let refundEligible = false;
+  if (sub && sub.trial !== true && sub.paymentId && Number(sub.periodStart || 0) > 0
+      && (Date.now() - Number(sub.periodStart)) / DAY <= 14
+      && Number(g.memberCount || 0) === 0 && Number(g.contentCount || 0) === 0) {
+    refundEligible = true;
+    for (const k of ['videos', 'files', 'quizzes', 'recordings']) {
+      const snap = await ref.collection(k).limit(1).get();
+      if (!snap.empty) { refundEligible = false; break; }
+    }
+    const m = await ref.collection('members').limit(1).get();
+    if (!m.empty) refundEligible = false;
+  }
   return {
-    ok: true, groupId: id, state: effectiveState(g, pricing), subscription: sub,
+    ok: true, groupId: id, state: effectiveState(g, pricing), subscription: sub, refundEligible,
     usage: { students: Number(g.memberCount || 0), storageBytes: Number(g.storageBytes || 0) },
     limits: sub ? { students: sub.students, gb: sub.gb } : null,
     graceDays: pricing.graceDays, readonlyDays: pricing.readonlyDays, retentionDays: pricing.retentionDays,
