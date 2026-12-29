@@ -191,7 +191,7 @@ export function AppSidebar() {
                     </SidebarMenuSubItem>
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild onClick={handleLinkClick}>
-                        <Link href="/wallet" className="font-bold text-xs py-2">محفظتي</Link>
+                        <Link href="/payments" className="font-bold text-xs py-2">مدفوعاتي</Link>
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
                     <SidebarMenuSubItem>

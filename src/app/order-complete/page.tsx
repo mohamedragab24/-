@@ -67,21 +67,20 @@ export default function OrderCompletePage() {
 
   // عند التأكيد: حدّث قائمة "كورساتي" فورًا
   useEffect(() => {
-    if (status === "completed" && payment?.type !== "wallet_topup" && user?.uid && firestore && !synced.current) {
+    if (status === "completed" && user?.uid && firestore && !synced.current) {
       synced.current = true;
       void syncPurchasedCourses(firestore, user.uid);
     }
   }, [status, user?.uid, firestore]);
 
-  const methodLabel = payment?.paymentMethod === "wallet" ? "محفظة فهمت" : (payment?.paymentMethodName || METHOD_NAMES[payment?.paymentMethod] || payment?.paymentMethod);
+  const methodLabel = payment?.paymentMethodName || METHOD_NAMES[payment?.paymentMethod] || payment?.paymentMethod;
   const accounts: { label: string; number: string }[] = Array.isArray(payment?.paymentAccounts) ? payment.paymentAccounts : [];
 
-  const isTopup = payment?.type === "wallet_topup";
   const rejected = status === "rejected";
   const rows: [string, any][] = [
     ["رقم الطلب", payment?.orderNumber || payment?.id],
     ["رقم العملية (من البوت)", payment?.providerTxId],
-    [isTopup ? "نوع العملية" : "الكورس", isTopup ? "شحن المحفظة" : payment?.courseName],
+    ["الكورس", payment?.courseName],
     ["المبلغ", `${Number(payment?.amount || 0).toFixed(2)} جنيه مصري`],
     ["طريقة الدفع", methodLabel],
     ["الدفع من رقم", payment?.paymentPhone || payment?.phone],
@@ -106,13 +105,12 @@ export default function OrderCompletePage() {
       ) : status === "expired" ? (
         <div className="rounded-2xl bg-red-50 border border-red-200 p-4 space-y-2"><h1 className="text-xl font-black text-red-800">انتهت مهلة الطلب</h1><p className="text-sm text-red-700">لم تصلنا عملية مطابقة خلال المدة المحددة. إن كنت قد حوّلت المبلغ فعلًا تواصل مع الدعم برقم الطلب.</p></div>
       ) : (
-        <div className="rounded-2xl bg-slate-50 p-4 space-y-3"><h1 className="text-xl font-black">{status === "completed" ? "تم إتمام الطلب" : "تم تسجيل الطلب"}</h1><p className="text-sm text-slate-600">{status === "completed" ? (isTopup ? "تمت إضافة المبلغ إلى محفظتك." : "تم تسجيل الشراء وتفعيل الكورس ويمكنك مشاهدته الآن.") : "تم تسجيل بيانات الطلب."}</p></div>
+        <div className="rounded-2xl bg-slate-50 p-4 space-y-3"><h1 className="text-xl font-black">{status === "completed" ? "تم إتمام الطلب" : "تم تسجيل الطلب"}</h1><p className="text-sm text-slate-600">{status === "completed" ? "تم تسجيل الشراء وتفعيل الكورس ويمكنك مشاهدته الآن." : "تم تسجيل بيانات الطلب."}</p></div>
       )}
       {(pending || status === "completed") && payment?.id && <ReceiptUploader paymentId={payment.id} count={Array.isArray(payment.receipts) ? payment.receipts.length : 0} />}
       {gw && <div className="flex items-center gap-3 rounded-2xl border bg-slate-50 p-3"><GatewayLogo m={gw} size={48} /><div><p className="font-black">{gw.name}</p><p className="text-xs text-slate-500 font-bold">{gw.providerName}</p></div></div>}
       <dl className="space-y-3 text-sm">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-4 border-b pb-2"><dt className="text-slate-500">{k}</dt><dd className="font-bold text-left break-all">{v || "—"}</dd></div>)}</dl>
-      {status === "completed" && isTopup && <div className="grid gap-2"><Button asChild className="w-full"><Link href="/wallet">العودة للمحفظة</Link></Button></div>}
-      {status === "completed" && !isTopup && <div className="grid gap-2"><Button asChild className="w-full"><a href={`fahmny://course/${encodeURIComponent(String(payment.courseId || ""))}`}>فتح الكورس في تطبيق فهمت</a></Button><Button asChild variant="outline" className="w-full"><Link href={`/courses/${payment.courseId}`}>المشاهدة عبر الموقع</Link></Button><Button asChild variant="outline" className="w-full"><Link href="/courses?tab=enrolled">كورساتي</Link></Button></div>}
+      {status === "completed" && <div className="grid gap-2"><Button asChild className="w-full"><a href={`fahmny://course/${encodeURIComponent(String(payment.courseId || ""))}`}>فتح الكورس في تطبيق فهمت</a></Button><Button asChild variant="outline" className="w-full"><Link href={`/courses/${payment.courseId}`}>المشاهدة عبر الموقع</Link></Button><Button asChild variant="outline" className="w-full"><Link href="/courses?tab=enrolled">كورساتي</Link></Button></div>}
     </> : null}
     <Button asChild variant="outline" className="w-full"><Link href="/courses">العودة للكورسات</Link></Button>
   </section></main>;

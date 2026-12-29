@@ -97,7 +97,9 @@ service cloud.firestore {
         && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
         && request.resource.data.get('profilePictureUrl', '') == resource.data.get('profilePictureUrl', '')
         && request.resource.data.get('photoUrl', '') == resource.data.get('photoUrl', '')
-        && (resource.data.get('gender', '') == '' || request.resource.data.get('gender', '') == resource.data.get('gender', ''));
+        && (resource.data.get('gender', '') == '' || request.resource.data.get('gender', '') == resource.data.get('gender', ''))
+        // SHR-18/41: مفيش رصيد مخزّن — أي محاولة كتابة على balance من المتصفح مرفوضة
+        && request.resource.data.get('balance', 0) == resource.data.get('balance', 0);
     }
 
     // السماح للمسؤولين بالوصول الكامل والقراءة والكتابة لكافة السجلات
@@ -121,15 +123,15 @@ service cloud.firestore {
       match /followers/{followerId} { allow read: if true; allow create, delete: if isOwner(followerId) || isAdmin(); }
       match /following/{followingId} { allow read: if true; allow create, delete: if isOwner(userId) || isAdmin(); }
 
+      // SHR-18/21: سجل المعاملات للقراءة فقط من العميل — الكتابة من السيرفر بس
       match /transactions/{txId} {
         allow read: if isOwner(userId) || isAdmin();
-        allow write: if isOwner(userId) || isAdmin();
+        allow write: if false;
       }
 
-    // الرصيد الرسمي للمحفظة خاص بصاحب الحساب والإدارة فقط.
+    // SHR-18/41: المحفظة اتشالت بالكامل — مفيش قراءة ولا كتابة لأي حد من العميل
     match /wallets/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
     }
 
@@ -194,7 +196,10 @@ service cloud.firestore {
       // SHR-03: مستند الجلسة فيه بيانات تسجيل — القراءة للمسجلين فقط (المسار العام للعروض بيمر من الدوال)
       allow read: if isSignedIn();
       allow create: if isSignedIn();
-      allow update: if isSignedIn() || isAdmin();
+      // SHR-21: العميل مايعدّلش حقول الفلوس أو الحالة — دي للسيرفر بس (الشكوى والتقييم مسموحين)
+      allow update: if isAdmin() || (isSignedIn() && !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['status', 'amount', 'amountPaid', 'mufhemShare', 'platformFee', 'studentFee', 'teacherFee', 'totalCharged',
+                 'escrowReleased', 'invoiceNumber', 'paymentId', 'paidAt', 'mufhemId', 'acceptedOfferId']));
 
       match /offers/{offerId} {
         allow create: if isSignedIn() && offerGenderOk(id) && idVerified();
@@ -240,6 +245,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // SHR-17/21: دفتر المستحقات — قراءة إدارية، والكتابة if false
+    match /earnings_ledger/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     // دفتر المدفوعات الموحّد: قراءة للمالك والأدمن فقط، والكتابة من السيرفر (Admin SDK) فقط
     match /payments_ledger/{id} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
@@ -357,7 +367,8 @@ service cloud.firestore {
 
     // الطعون والسحب المالي
     match /appeals/{id} { allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == resource.data.userId); }
-    match /payoutRequests/{id} { allow read, write: if isAdmin() || (isSignedIn() && request.auth.uid == resource.data.userId); }
+    // SHR-20/21: طلبات السحب — قراءة لصاحبها والإدارة، والكتابة من السيرفر بس
+    match /payoutRequests/{id} { allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid); allow write: if false; }
     match /activityLogs/{logId} {
       allow create: if isSignedIn() && request.auth.uid == request.resource.data.uid;
       allow read: if isAdmin();

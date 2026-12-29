@@ -47,7 +47,7 @@ export function PricingInfoCard() {
   return (
     <Card className="rounded-[2rem] border-2"><CardContent className="p-5 space-y-3 text-right">
       <p className="font-black flex items-center gap-2 justify-end"><Wallet size={18} /> اشتراك المجموعات</p>
-      <p className="text-xs text-zinc-500 font-bold">اشتراك شهري يُدفع مقدمًا من رصيد محفظتك، والتجديد يدوي بقرارك (لا يوجد خصم تلقائي). أول مجموعة تنشئها لها أسبوع مجاني{p ? ` (حتى ${p.trial.students} طالب و${p.trial.gb} جيجا)` : ""}.</p>
+      <p className="text-xs text-zinc-500 font-bold">اشتراك شهري يُدفع من وسيلة الدفع مباشرة، والتجديد يدوي بالكامل (لا يوجد أي خصم تلقائي). أول مجموعة تنشئها لها أسبوع مجاني{p ? ` (حتى ${p.trial.students} طالب و${p.trial.gb} جيجا)` : ""}.</p>
       {p && (
         <div className="grid sm:grid-cols-2 gap-1 text-sm font-bold text-zinc-700">
           {p.tiers.map((t) => <span key={t.id} className="bg-zinc-50 rounded-xl px-3 py-1">{egp(t.price)} / شهر: حتى {t.students} طالب و{t.gb} جيجا</span>)}
@@ -55,7 +55,7 @@ export function PricingInfoCard() {
       )}
       {p && p.discounts.length > 0 && <p className="text-xs font-black text-emerald-700">خصم تعدد المجموعات: {p.discounts.map((d) => `${d.minGroups === d.maxGroups ? `${d.minGroups} مجموعات` : d.maxGroups >= 9999 ? `أكثر من ${d.minGroups - 1}` : `من ${d.minGroups} إلى ${d.maxGroups}`} = ${d.pct}%`).join(" · ")}</p>}
       {data && data.currentDiscountPct > 0 && <p className="text-xs font-black text-primary">خصمك الحالي على مجموعاتك: {data.currentDiscountPct}%</p>}
-      <Link href="/wallet" className="text-primary font-black text-sm underline">فتح محفظتي لشحن الرصيد</Link>
+      <Link href="/payments" className="text-primary font-black text-sm underline">مدفوعاتي ومستحقاتي</Link>
     </CardContent></Card>
   );
 }
@@ -89,8 +89,26 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
   const chosen = tiers.find((t) => t.id === plan);
   const run = async (k: string, fn: string, data: any, ok: string) => {
     setBusy(k);
-    try { await callGroupFn(fn, { groupId, ...data }); toast({ title: ok }); await load(); await reloadPricing(); }
-    catch (e: any) { toast({ variant: "destructive", title: "تعذر التنفيذ", description: fnErrorMessage(e) }); }
+    try {
+      const res: any = await callGroupFn(fn, { groupId, ...data });
+      // SHR-19: الاشتراك/الترقية بقوا عملية دفع — بنحوّل على صفحة الدفع
+      if (res?.checkoutUrl) { window.location.href = res.checkoutUrl; return; }
+      toast({ title: ok });
+      await load(); await reloadPricing();
+    } catch (e: any) { toast({ variant: "destructive", title: "تعذر التنفيذ", description: fnErrorMessage(e) }); }
+    finally { setBusy(null); }
+  };
+  // SHR-42: البديل عن «إلغاء التجديد» هو «حذف وإنهاء المجموعة» بتأكيد مزدوج
+  const removeGroup = async () => {
+    if (!window.confirm("سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلاتها نهائيًا — هل تريد المتابعة؟")) return;
+    const typed = window.prompt("اكتب اسم المجموعة بالضبط لتأكيد الحذف:");
+    if (!typed) return;
+    setBusy("del");
+    try {
+      await callGroupFn("deleteGroup", { groupId, confirmName: typed.trim() });
+      toast({ title: "تم حذف المجموعة" });
+      window.location.href = "/groups";
+    } catch (e: any) { toast({ variant: "destructive", title: "تعذر الحذف", description: fnErrorMessage(e) }); }
     finally { setBusy(null); }
   };
   const usagePct = (u: number, l: number) => (l > 0 ? Math.min(100, Math.round((u / l) * 100)) : 0);
@@ -104,14 +122,8 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
         <>
           <p className="text-sm font-bold text-zinc-600">
             {sub.trial ? `الأسبوع المجاني ينتهي ${dateAr(sub.periodEnd)}` : `الشريحة: ${sub.students} طالب / ${sub.gb} جيجا بسعر ${egp(sub.price)} شهريًا${sub.discountPct ? ` (بعد خصم ${sub.discountPct}%)` : ""}. ${s.state === "active" ? "ينتهي" : "انتهى"} ${dateAr(sub.periodEnd)}`}
-            {sub.cancelRequested && " · تم إلغاء التجديد، المجموعة تعمل حتى نهاية المدة المدفوعة."}
           </p>
-          <label className="flex items-center gap-2 text-sm font-black cursor-pointer">
-            <input type="checkbox" className="h-4 w-4" checked={!!sub.autoRenew && !sub.cancelRequested} disabled={busy !== null || (!sub.autoRenew && !(plan || (!sub.trial && sub.planId)))}
-              onChange={(e) => run("ar", "setGroupAutoRenew", { autoRenew: e.target.checked, planId: plan || undefined }, e.target.checked ? "تم تفعيل التجديد التلقائي" : "تم إيقاف التجديد التلقائي")} />
-            تجديد تلقائي من رصيد المحفظة{sub.autoRenew && !sub.cancelRequested ? ` (الشريحة: ${tiers.find((t) => t.id === (sub.renewPlanId || sub.planId))?.students ?? ""} طالب)` : ""}
-          </label>
-          {!sub.autoRenew && <p className="text-[11px] text-zinc-500 font-bold">بدون التجديد التلقائي سنرسل لك إشعارًا يوميًا في آخر 3 أيام قبل الإغلاق بالمبلغ المطلوب.</p>}
+          <p className="text-[11px] text-zinc-500 font-bold">التجديد يدوي بالكامل: مفيش أي خصم تلقائي. بنبعت إشعارًا في آخر 3 أيام قبل انتهاء المدة بالمبلغ المطلوب للتجديد.</p>
           <div className="grid sm:grid-cols-2 gap-3 text-xs font-black text-zinc-600">
             <div>الطلاب: {s.usage.students} من {s.limits?.students}<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.students, s.limits?.students)}%` }} /></div></div>
             <div className="sm:col-span-2"><StorageBar groupId={groupId} fallbackBytes={s.usage.storageBytes} fallbackLimitGb={s.limits?.gb} /></div>
@@ -139,12 +151,15 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
               onClick={() => run("sub", "subscribeGroup", { planId: plan }, paid ? "تم تجديد الاشتراك" : "تم الاشتراك")}
             />
           )}
-          {sub && !sub.trial && (
-            <Button variant="outline" disabled={busy !== null} onClick={() => run("cx", "cancelGroupSubscription", { cancel: !sub.cancelRequested }, sub.cancelRequested ? "تم التراجع عن الإلغاء" : "تم إلغاء التجديد")} className="rounded-xl font-black">{sub.cancelRequested ? "تراجع عن الإلغاء" : "إلغاء التجديد"}</Button>
-          )}
-          <Button asChild variant="ghost" className="rounded-xl font-black"><Link href="/wallet">شحن الرصيد</Link></Button>
+          <ActionButton
+            label="حذف وإنهاء المجموعة"
+            detail="سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلاتها نهائيًا"
+            disabled={busy !== null}
+            onClick={removeGroup}
+          />
+          <Button asChild variant="ghost" className="rounded-xl font-black"><Link href="/payments">مدفوعاتي ومستحقاتي</Link></Button>
         </div>
-        <p className="text-[11px] text-zinc-500 font-bold">الاشتراك الشهري يُدفع مقدمًا من رصيدك، ولا يُسترد الشهر المدفوع بعد بدء سريانه، ولا يُخصم شيء تلقائيًا إلا لو فعّلت التجديد التلقائي.</p>
+        <p className="text-[11px] text-zinc-500 font-bold">الاشتراك الشهري يُدفع من وسيلة الدفع مباشرة، ولا يُسترد الشهر المدفوع بعد بدء سريانه، ومفيش أي خصم تلقائي — التجديد يدوي بالكامل.</p>
       </div>
     </CardContent></Card>
   );
