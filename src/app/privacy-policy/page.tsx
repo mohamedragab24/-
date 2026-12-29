@@ -4,6 +4,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { ShieldCheck, Info } from "lucide-react";
+import { LegalVersionBadge } from "@/lib/legal";
 
 export default function PrivacyPolicyPage() {
   const sections = [
@@ -35,7 +36,9 @@ export default function PrivacyPolicyPage() {
         </h1>
         <p className="text-muted-foreground text-xl leading-relaxed font-bold max-w-3xl mx-auto">
           تلتزم منصة فهمت باحترام خصوصية المستخدمين وحماية بياناتهم الشخصية وفق قانون حماية البيانات الشخصية المصري رقم 151 لسنة 2020 ولائحته التنفيذية وأفضل الممارسات.
-        </p>
+        
+        <LegalVersionBadge />
+      </p>
       </div>
 
       <div className="space-y-12">

@@ -4,6 +4,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { RefreshCcw, Mail, Phone, ExternalLink } from "lucide-react";
+import { LegalVersionBadge } from "@/lib/legal";
 
 export default function RefundPolicyPage() {
   const sections = [
@@ -46,7 +47,9 @@ export default function RefundPolicyPage() {
         </h1>
         <p className="text-muted-foreground text-xl leading-relaxed font-bold max-w-3xl mx-auto">
           في منصة فهمت نسعى لتوفير تجربة تعليمية عادلة وموثوقة تربط بين المستفهمين والمُفَهِّمين.
-        </p>
+        
+        <LegalVersionBadge />
+      </p>
       </div>
 
       <div className="space-y-12">
