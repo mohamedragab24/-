@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { doc, getDoc, updateDoc, addDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
+import { doc, getDoc, addDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
