@@ -46,7 +46,7 @@ service cloud.firestore {
         || (staffHas('complaints') && c in ['lectureRecordings', 'sessionRecordings', 'botRecordings', 'appeals', 'whatsappComplaints', 'istifhams'])
         || (staffHas('orders') && c in ['istifhams', 'groups', 'groupBills', 'direct_chats', 'course_enrollments'])
         || (staffHas('users') && c in ['autoBans', 'userBans', 'verificationRequests'])
-        || (staffHas('finance') && c in ['payments', 'purchases', 'paymentMethods', 'paymentProviders', 'telegramTransactions', 'paymentTxKeys', 'payoutRequests', 'refundRequests', 'wallets', 'coupons'])
+        || (staffHas('finance') && c in ['payments', 'purchases', 'paymentMethods', 'paymentProviders', 'telegramTransactions', 'paymentTxKeys', 'payoutRequests', 'refundRequests', 'wallets', 'coupons', 'payments_ledger', 'paymentReceipts'])
         || (staffHas('content') && c in ['settings', 'categories', 'teacherCategories', 'portfolio', 'courses'])
         || (staffHas('notifications') && c in ['scheduledNotifications', 'notifications', 'appUpdates'])
         || (staffHas('support') && c in ['supportTickets', 'floatingChats', 'whatsappConversations', 'whatsappOutbox', 'whatsappCampaigns', 'whatsappOptOut', 'whatsappKnowledge'])
@@ -233,9 +233,20 @@ service cloud.firestore {
     match /lectureRecordings/{id} { allow read, write: if isAdmin(); }
 
     // الإعدادات العامة والأصول
+    // settings/payments فيه مفاتيح الدفع (مشفّرة) — قراءته للأدمن فقط
     match /settings/{id} {
-      allow read: if true;
+      allow read: if id != 'payments' || isAdmin();
       allow write: if isAdmin();
+    }
+
+    // دفتر المدفوعات الموحّد: قراءة للمالك والأدمن فقط، والكتابة من السيرفر (Admin SDK) فقط
+    match /payments_ledger/{id} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+    // إيصالات التحويل اليدوي (بتتسجل من مسار ingest وبتتراجع من لوحة التحكم)
+    match /paymentReceipts/{id} {
+      allow read, write: if isAdmin();
     }
 
     match /paymentMethods/{methodId} {

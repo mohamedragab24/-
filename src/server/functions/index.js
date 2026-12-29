@@ -1137,3 +1137,5 @@ Object.assign(exports, require('./public-profiles'));
 Object.assign(exports, require('./identity'));
 Object.assign(exports, require('./account-deletion'));
 Object.assign(exports, require('./terms-acceptance'));
+// طبقة الدفع الموحدة (Paymob): تسجيل دوال الدفع للعملاء عبر /api/fn
+(() => { const p = require('./payments-api'); p.attach(exports); })();

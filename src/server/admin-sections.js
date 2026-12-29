@@ -79,6 +79,7 @@ const NAV = [
     { label: 'تسعيرة واشتراكات المجموعات', href: '/admin/group-pricing', section: 'finance' },
     { label: 'عمولة المنصة', href: '/admin/commission', section: 'finance' },
     { label: 'مراجعة عمليات الدفع', href: '/admin/payment-review', section: 'finance' },
+    { label: 'إعدادات الدفع', href: '/admin/payment-settings', section: 'finance' },
   ] },
   { id: 'complaints', title: 'الشكاوى والتسجيلات', items: [
     { label: 'تسجيلات الجلسات (الشكاوى)', href: '/admin/session-recordings', section: 'complaints' },
