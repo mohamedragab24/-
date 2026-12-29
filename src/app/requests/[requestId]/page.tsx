@@ -28,10 +28,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
+import { ActionButton } from "@/components/ui/action-button";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -40,6 +41,22 @@ export default function RequestDetailsPage() {
   const firestore = useFirestore();
   const { user: currentUser } = useUser();
   const { toast } = useToast();
+
+  // SHR-05 / SHR-10: شكوى الجلسة بنوعها + رقمها المرجعي وحالتها (بيظهر للطرفين)
+  const [complaintType, setComplaintType] = useState("quality");
+  const [complaintText, setComplaintText] = useState("");
+  const [complaintRef, setComplaintRef] = useState<{ referenceNumber?: string; status?: string; type?: string } | null>(null);
+  // SHR-11: إشعار التسجيل بنصه من الإعدادات القانونية — يظهر مرة واحدة لكل جلسة
+  const [recordingNotice, setRecordingNotice] = useState<string>("");
+  useEffect(() => {
+    if (!requestId || !currentUser) return;
+    const call = (name: string, payload: any) => httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), name)(payload);
+    call("getRecordingNotice", { requestId }).then((r: any) => setRecordingNotice(String(r.data?.noticeText || ""))).catch(() => {});
+    call("getMyComplaints", {}).then((r: any) => {
+      const mine = (r.data?.rows || []).find((x: any) => x.requestId === requestId);
+      if (mine) setComplaintRef(mine);
+    }).catch(() => {});
+  }, [requestId, currentUser]);
   
   const settingsRef = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -162,16 +179,44 @@ export default function RequestDetailsPage() {
                 )}
 
                 {(isOwner || (currentUser && request.mufhemId === currentUser.uid)) && (request.status === 'paid' || request.status === 'completed') && (
-                  <div className="pt-4">
-                    <Button variant="ghost" className="font-black text-red-600" onClick={async () => {
-                      const text = window.prompt("اكتب تفاصيل الشكوى على الجلسة (سيراجعها فريق الإدارة مع تسجيل الجلسة):");
-                      if (!text || text.trim().length < 5) return;
-                      try {
-                        const { firebaseApp } = initializeFirebase();
-                        await httpsCallable(getFunctions(firebaseApp, "us-central1"), "fileSessionComplaint")({ requestId, text: text.trim() });
-                        toast({ title: "تم إرسال الشكوى للإدارة" });
-                      } catch (e: any) { toast({ variant: "destructive", title: "تعذر إرسال الشكوى", description: e?.message }); }
-                    }}>تقديم شكوى على الجلسة</Button>
+                  <div className="pt-6 space-y-4 border-t-2 border-dashed">
+                    {recordingNotice && (
+                      <p className="text-sm font-bold text-zinc-500 bg-zinc-50 rounded-2xl p-4">{recordingNotice}</p>
+                    )}
+                    {complaintRef ? (
+                      <div className="flex items-center justify-between bg-orange-50 border-2 border-orange-100 rounded-2xl p-4">
+                        <span className="font-black text-orange-700">شكوى {complaintRef.referenceNumber}</span>
+                        <Badge className={complaintRef.status === "open" ? "bg-orange-200 text-orange-800" : "bg-green-200 text-green-800"}>
+                          {complaintRef.status === "open" ? "قيد المراجعة" : complaintRef.status === "auto_approved" ? "استرداد كامل" : "تم البت"}
+                        </Badge>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2 justify-start text-zinc-800 font-black">
+                          <MessageSquare size={18} /> شكوى على الجلسة
+                        </div>
+                        <select value={complaintType} onChange={(e) => setComplaintType(e.target.value)} className="h-12 w-full rounded-xl border-2 font-bold px-3 bg-white">
+                          <option value="quality">جودة الشرح — خلال 24 ساعة</option>
+                          <option value="absence">غياب المفهم — خلال 24 ساعة</option>
+                          <option value="technical">عطل تقني — خلال 30 يومًا</option>
+                        </select>
+                        <textarea value={complaintText} onChange={(e) => setComplaintText(e.target.value)} placeholder="اكتب تفاصيل الشكوى (سيراجعها فريق الإدارة مع تسجيل الجلسة)" className="w-full min-h-24 rounded-xl border-2 font-bold p-3" />
+                        <ActionButton
+                          label="قدّم الشكوى"
+                          detail="هيظهر لك رقم مرجعي وحالتها"
+                          disabled={complaintText.trim().length < 5}
+                          onClick={async () => {
+                            try {
+                              const { firebaseApp } = initializeFirebase();
+                              const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "fileSessionComplaint")({ requestId, type: complaintType, text: complaintText.trim() });
+                              setComplaintRef({ referenceNumber: r.data?.referenceNumber, status: r.data?.status, type: complaintType });
+                              setComplaintText("");
+                              toast({ title: `تم تسجيل الشكوى ${r.data?.referenceNumber || ""}` });
+                            } catch (e: any) { toast({ variant: "destructive", title: "تعذر إرسال الشكوى", description: e?.message }); }
+                          }}
+                        />
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -181,7 +226,7 @@ export default function RequestDetailsPage() {
                       try {
                         const { firebaseApp } = initializeFirebase();
                         await httpsCallable(getFunctions(firebaseApp, "us-central1"), "completeIstifham")({ requestId });
-                        toast({ title: "تم تأكيد اكتمال الجلسة", description: "تم تحويل أرباح المفهم (80%)." });
+                        toast({ title: "تم تأكيد اكتمال الجلسة", description: "حصة المفهم بقت محجوزة في مستحقاته وتتحرر بعد 14 يومًا من انتهاء الجلسة إذا مفيش شكوى." });
                       } catch (e: any) { toast({ variant: "destructive", title: "تعذر التأكيد", description: e?.message }); }
                     }}>تأكيد اكتمال الجلسة</Button>
                   </div>

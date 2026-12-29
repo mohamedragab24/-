@@ -130,3 +130,62 @@ exports.requestSessionRefund = onCall(async (request) => {
   const amount = Number(s.amountPaid || s.amount || 0);
   return refund({ source: 'session', refId: requestId, uid: s.mustafhemId, amount, reason: String(request.data?.reason || 'طلب استرداد جلسة'), requestedBy: uid });
 });
+
+/**
+ * SHR-08: مسار قرار الأدمن على أي طلب استرداد (كورس/جلسة/مجموعة) — نسخة موحّدة تستبدل القديمة.
+ * الموافقة بتسجّل سطر refund_due في الدفتر (لو مش موجود) وبتحدد SLA 7 أيام، ومفيش أي رد على محفظة
+ * لأن المحفظة اتشالت (SHR-18/41): التنفيذ بذات وسيلة الدفع ثم تأكيد بإيصال.
+ */
+exports.adminDecideRefund = onCall(async (request) => {
+  const uid = reqUid(request);
+  const { isAdminUid } = require('./session-shared');
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  const id = String(request.data?.requestId || '').trim();
+  const approve = request.data?.approve === true;
+  const reason = String(request.data?.reason || '').trim().slice(0, 300);
+  if (!id) throw new HttpsError('invalid-argument', 'طلب الاسترداد غير محدد');
+  const ref = db.collection('refundRequests').doc(id);
+  const r = (await ref.get()).data();
+  if (!r) throw new HttpsError('not-found', 'الطلب غير موجود');
+  if (!['pending', 'refunding'].includes(String(r.status))) throw new HttpsError('failed-precondition', 'تمت معالجة هذا الطلب من قبل');
+  if (!approve) {
+    if (!reason) throw new HttpsError('invalid-argument', 'اكتب سبب الرفض');
+    await ref.set({ status: 'rejected', rejectionReason: reason, decidedBy: uid, decidedAt: FV.serverTimestamp(), decidedAtMs: Date.now() }, { merge: true });
+    return { ok: true, status: 'rejected' };
+  }
+  const now = Date.now();
+  const slaDueAt = Number(r.slaDueAt || 0) || now + SLA_DAYS * DAY;
+  const patch = { status: 'refunding', decidedBy: uid, decidedAt: FV.serverTimestamp(), decidedAtMs: now, slaDays: SLA_DAYS, slaDueAt };
+  if (!r.paymentMethod) patch.paymentMethod = await resolveMethod({ paymentId: r.paymentId, uid: r.uid, refId: r.refId });
+  await ref.set(patch, { merge: true });
+  if (!r.ledgerId) {
+    const ledgerId = await addLedgerEntry({ kind: 'refund_due', source: String(r.source || 'course'), refId: String(r.refId || id), uid: r.uid, amount: r.amount, status: 'pending', method: patch.paymentMethod || r.paymentMethod, note: r.reason || '', complaintId: r.complaintId || '' });
+    await ref.set({ ledgerId }, { merge: true });
+  }
+  if (String(r.source || 'course') === 'course' && r.refId) {
+    await db.collection('purchases').doc(String(r.refId)).set({ status: 'refunding', refundRequestedAt: FV.serverTimestamp() }, { merge: true });
+  }
+  return { ok: true, status: 'refunding', slaDueAt, manual: true };
+});
+
+/**
+ * SHR-08: تأكيد تنفيذ الاسترداد — نسخة موحّدة تستبدل القديمة (اللي كانت بتلمس purchases بمعرّف
+ * الطلب، وهو غلط للجلسات والمجموعات). الإيصال أو رقم العملية إجباري.
+ */
+exports.adminCompleteRefund = onCall(async (request) => {
+  const uid = reqUid(request);
+  const { isAdminUid } = require('./session-shared');
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  const id = String(request.data?.requestId || '').trim();
+  const success = request.data?.success !== false;
+  const receiptUrl = String(request.data?.receiptUrl || '').trim();
+  const note = String(request.data?.note || '').trim().slice(0, 300);
+  if (success) {
+    if (!receiptUrl && !note) throw new HttpsError('invalid-argument', 'ارفق إيصال التحويل أو اكتب رقم العملية');
+    return markRefundDone(id, { receiptUrl, note, adminUid: uid });
+  }
+  const ref = db.collection('refundRequests').doc(id);
+  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'طلب الاسترداد غير موجود');
+  await ref.set({ status: 'refund_failed', refundError: note || 'فشل التحويل', refundedBy: uid, failedAtMs: Date.now() }, { merge: true });
+  return { ok: true, status: 'refund_failed' };
+});
