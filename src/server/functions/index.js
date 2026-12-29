@@ -1126,6 +1126,7 @@ Object.assign(exports, require('./course-captions'));
 Object.assign(exports, require('./receipts'));
 Object.assign(exports, require('./group-plans'));
 Object.assign(exports, require('./group-storage'));
+Object.assign(exports, require('./drafts'));
 Object.assign(exports, require('./diagnose'));
 Object.assign(exports, require('./device-recording'));
 // رموز التحقق (OTP) عبر واتساب
