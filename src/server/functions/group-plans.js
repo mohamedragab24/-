@@ -9,6 +9,7 @@
  */
 const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
+const { getLegal } = require('./legal-settings');
 
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
@@ -54,11 +55,20 @@ let _cache = { at: 0, v: null };
 async function getPricing(force = false) {
   if (!force && _cache.v && Date.now() - _cache.at < 30000) return _cache.v;
   const s = (await db.collection('settings').doc('groupPricing').get()).data() || {};
+  // SHR-35: المدد والتجربة من settings/legal (مصدر واحد)، والشرائح والخصومات من settings/groupPricing
+  const legal = await getLegal(db);
   const v = {
     ...DEFAULT_PRICING, ...s,
     tiers: Array.isArray(s.tiers) && s.tiers.length ? s.tiers : DEFAULT_PRICING.tiers,
     discounts: Array.isArray(s.discounts) ? s.discounts : DEFAULT_PRICING.discounts,
-    trial: { ...DEFAULT_PRICING.trial, ...(s.trial || {}) },
+    trial: {
+      days: Number(legal.groupFreeTrialDays ?? s.trial?.days ?? DEFAULT_PRICING.trial.days),
+      students: Number(legal.groupFreeTrialStudents ?? s.trial?.students ?? DEFAULT_PRICING.trial.students),
+      gb: Number(legal.groupFreeTrialGB ?? s.trial?.gb ?? DEFAULT_PRICING.trial.gb),
+    },
+    graceDays: Number(legal.groupGraceDays ?? s.graceDays ?? DEFAULT_PRICING.graceDays),
+    readonlyDays: Number(legal.groupReadOnlyDays ?? s.readonlyDays ?? DEFAULT_PRICING.readonlyDays),
+    retentionDays: Number(legal.groupSuspendRetentionDays ?? s.retentionDays ?? DEFAULT_PRICING.retentionDays),
   };
   _cache = { at: Date.now(), v };
   return v;

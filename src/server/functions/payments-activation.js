@@ -33,7 +33,7 @@ async function notify(uid, title, body, extra = {}, docId) {
  * شراء كورس جاهز. activateCoursePurchase({ paymentId, userId, courseId, amount, paymentMethod, orderNumber })
  * → { ok, expiresAtMs, already? }
  */
-async function activateCoursePurchase({ paymentId, userId, courseId, amount, paymentMethod, orderNumber } = {}) {
+async function activateCoursePurchase({ paymentId, userId, courseId, amount, paymentMethod, orderNumber, providerCost } = {}) {
   const pid = String(paymentId || '').trim();
   const uid = String(userId || '').trim();
   const cid = String(courseId || '').trim();
@@ -52,6 +52,8 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
     uid, courseId: cid, status: 'completed', amountPaid: paid, paymentId: pid,
     paymentMethod: String(paymentMethod || ''), orderNumber: String(orderNumber || ''), source: 'payment_gateway',
     platformPct, platformFee, teacherShare,
+    // SHR-36: تكلفة وسيلة الدفع على المنصة فقط — مفيش أي رسوم على المستخدم
+    providerCost: round2(providerCost), userFees: 0,
     purchasedAt: FV.serverTimestamp(), purchasedAtMs: Date.now(), updatedAt: FV.serverTimestamp(),
   }, { merge: true });
   await stampPurchaseExpiry(db, uid, cid);
@@ -65,7 +67,7 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
  * دفع استفهام عبر البوابة. activateIstifhamPayment({ paymentId, requestId, offerId, amount })
  * → { ok, invoiceNumber, mufhemShare, platformFee }
  */
-async function activateIstifhamPayment({ paymentId, requestId, offerId, amount } = {}) {
+async function activateIstifhamPayment({ paymentId, requestId, offerId, amount, providerCost } = {}) {
   const pid = String(paymentId || '').trim();
   const rid = String(requestId || '').trim();
   if (!pid || !rid) throw new Error('activateIstifhamPayment: paymentId/requestId مطلوبة');
@@ -90,6 +92,7 @@ async function activateIstifhamPayment({ paymentId, requestId, offerId, amount }
       status: 'paid', invoiceNumber, paidAt: new Date().toISOString(), paymentId: pid,
       acceptedOfferId: String(offerId || r.acceptedOfferId || ''),
       amountPaid: price, studentFee, teacherFee, teacherPct, studentPct, platformFee, mufhemShare, escrowReleased: false,
+      providerCost: round2(providerCost), userFees: 0,
     });
     if (offerId) {
       const offRef = reqRef.collection('offers').doc(String(offerId));

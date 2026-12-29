@@ -234,6 +234,28 @@ exports.createGroup = onCall(async (request) => {
 });
 
 /** تعيين/تعديل/إلغاء محرر — لصاحب المجموعة فقط. data: { groupId, uid, editor: bool, permissions: {...} } */
+/** SHR-34: قائمة صلاحيات المحرر الصريحة (مصدر واحد للثلاث منصات). */
+const EDITOR_PERM_LABELS = {
+  uploadVideos: 'رفع الفيديوهات', uploadFiles: 'رفع الملفات', createQuizzes: 'إنشاء الاختبارات',
+  manageSessions: 'إدارة الجلسات', addStudents: 'إضافة الطلاب',
+};
+exports.getGroupEditorPermissions = onCall(async (request) => {
+  const uid = reqUid(request);
+  const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId, { requireActive: false });
+  const memberUid = String(request.data?.uid || '').trim();
+  let current = null;
+  if (memberUid) {
+    const m = (await ref.collection('members').doc(memberUid).get()).data() || {};
+    current = { role: m.role || 'student', permissions: m.permissions || null };
+  }
+  return {
+    ok: true, groupId: id,
+    permissions: EDITOR_PERMS.map((k) => ({ key: k, label: EDITOR_PERM_LABELS[k] || k })),
+    current,
+    note: 'المحرر ما بيقدرش يمنح صلاحيات ولا يحذف المجموعة ولا يغيّر الاشتراك — دي للمالك والأدمن فقط.',
+  };
+});
+
 exports.setGroupEditor = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId); // صاحب المجموعة فقط
