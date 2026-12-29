@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { Course, CourseLesson } from "@/lib/types";
 import { upsertCourse } from "@/lib/courses-data";
+import { CourseCapacityPanel } from "@/components/courses/course-capacity-panel";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { saveCourseWithLessons } from "@/lib/course-service";
 import { getApp } from "firebase/app";
@@ -472,6 +473,7 @@ export function CourseEditorDialog({
                   placeholder="100"
                   className="h-12 rounded-xl font-bold font-mono"
                 />
+                <CourseCapacityPanel courseId={courseToEdit?.id} price={price} />
               </div>
             </div>
 
