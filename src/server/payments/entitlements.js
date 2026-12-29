@@ -154,12 +154,53 @@ async function storageFallback({ payment }) {
 /* -------------------------------- السجل -------------------------------- */
 
 const REGISTRY = {
-  course: { modulePath: '../functions/index.js', fnName: 'activateCoursePurchase', fallback: courseFallback },
-  istifham: { modulePath: '../functions/istifham.js', fnName: 'activateIstifhamPayment', fallback: istifhamFallback },
-  group_plan: { modulePath: '../functions/group-plans.js', fnName: 'activateGroupSubscriptionPayment', fallback: groupFallback },
-  group_tier: { modulePath: '../functions/group-plans.js', fnName: 'activateGroupSubscriptionPayment', fallback: groupFallback },
-  group_students: { modulePath: '../functions/group-plans.js', fnName: 'activateGroupStudentsPayment', fallback: groupFallback },
-  storage_addon: { modulePath: '../functions/groups.js', fnName: 'activateGroupStorageAddon', fallback: storageFallback },
+  // دوال وكيل الفيديو/التسعير (payments-activation.js + group-storage.js) — الشكل positional object.
+  course: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateCoursePurchase',
+    build: (p) => ({
+      paymentId: p.id, userId: p.uid, courseId: p.refId || p.courseId,
+      amount: p.amount, paymentMethod: p.methodLabel || p.method || '', orderNumber: p.orderNumber,
+    }),
+    fallback: courseFallback,
+  },
+  istifham: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateIstifhamPayment',
+    build: (p) => ({ paymentId: p.id, requestId: p.refId, offerId: p.meta?.offerId || '', amount: p.amount }),
+    fallback: istifhamFallback,
+  },
+  group_plan: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateGroupSubscription',
+    build: (p) => ({
+      paymentId: p.id, groupId: p.refId, planId: p.meta?.planId || '', months: Number(p.meta?.months || 1),
+      userId: p.uid, amount: p.amount,
+    }),
+    fallback: groupFallback,
+  },
+  group_tier: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateGroupSubscription',
+    build: (p) => ({
+      paymentId: p.id, groupId: p.refId, planId: p.meta?.planId || '', months: Number(p.meta?.months || 1),
+      userId: p.uid, amount: p.amount,
+    }),
+    fallback: groupFallback,
+  },
+  // لسه ملهاش دالة مصدّرة من وكيل الفيديو — التنفيذ الاحتياطي شغال عليها مؤقتًا.
+  group_students: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateGroupStudentsPayment',
+    build: (p) => ({ paymentId: p.id, groupId: p.refId, students: Number(p.meta?.students || 1), userId: p.uid, amount: p.amount }),
+    fallback: groupFallback,
+  },
+  storage_addon: {
+    modulePath: '../functions/group-storage',
+    fnName: 'activateGroupStorageAddon',
+    build: (p) => ({ paymentId: p.id, userId: p.uid, groupId: p.refId, months: Number(p.meta?.months || 1) }),
+    fallback: storageFallback,
+  },
 };
 
 /**
@@ -174,7 +215,8 @@ async function applyEntitlement(payment, ledgerEntry) {
   const exported = resolveHandler(entry.modulePath, entry.fnName);
   const handlerName = exported ? `${entry.modulePath}#${entry.fnName}` : `fallback:${kind}`;
   try {
-    const res = await (exported || entry.fallback)(ctx);
+    // الدوال المصدّرة بتاخد object واحد positional (مش ctx)، والتنفيذ الاحتياطي بياخد ctx.
+    const res = exported ? await exported(entry.build(ctx.payment)) : await entry.fallback(ctx);
     const ok = res === undefined || res?.ok !== false;
     return { state: ok ? 'applied' : 'failed', handler: handlerName, details: res?.details || '' };
   } catch (e) {

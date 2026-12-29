@@ -88,6 +88,8 @@ async function createIntent({ uid, service, refId, meta = {}, customer = {}, met
     status: 'pending_verification', provider: 'paymob', providerKey: 'paymob',
     method: methodCfg.key, methodLabel: methodCfg.label,
     meta: charge.meta || {}, source: String(source || 'web'),
+    // حقول يقراها تفعيل إضافة المساحة في group-storage.js
+    ...(charge.kind === 'storage_addon' ? { addonGb: Number(charge.meta?.gb || 0), addonApplied: false } : {}),
     idempotencyKey: String(idempotencyKey || ''),
     createdAt: now, updatedAt: now,
     expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + INTENT_TTL_MINUTES * 60000),

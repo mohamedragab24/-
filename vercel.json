@@ -9,6 +9,10 @@
     {
       "path": "/api/cron/check-app-release",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/payments-reconcile",
+      "schedule": "0 * * * *"
     }
   ]
 }
