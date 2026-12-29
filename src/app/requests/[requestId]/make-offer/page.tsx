@@ -25,6 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 
@@ -42,6 +43,8 @@ export default function MakeOfferPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   // السعر مثبت على صفر للفترة المجانية، والمدة أصبحت موعداً محدداً
   const [formData, setFormData] = useState({ amount: "0", readyAt: "", details: "" });
+  // SHR-27/WEB-04: مفتاح تشغيل تسجيل الجلسة (بيتفحص على السيرفر)
+  const [playbackPolicy, setPlaybackPolicy] = useState<string>("mobile_tablet");
 
   const requestRef = useMemoFirebase(() => (firestore && requestId) ? doc(firestore, "istifhams", requestId as string) : null, [firestore, requestId]);
   const { data: request, isLoading } = useDoc(requestRef);
@@ -79,6 +82,7 @@ export default function MakeOfferPage() {
         readyAt: formData.readyAt,
         details: formData.details,
         status: "pending",
+        playback_policy: playbackPolicy,
         createdAt: new Date().toISOString()
       });
       toast({ title: "تم إرسال عرضك بنجاح!", description: "ستتلقى إشعاراً فور قبول الطالب لعرضك." });
@@ -172,6 +176,8 @@ export default function MakeOfferPage() {
                   تنبيه: التزامك بالموعد والجودة المحددة في العرض هو أساس الثقة في فهمت. لا يحق لك طلب مبالغ إضافية خارج المنصة.
                 </p>
               </div>
+
+              <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} hint="بيتحدد مع العرض، وبيتفعّل على الاستفهام عند قبول عرضك ودفعه." />
 
               <Button type="submit" disabled={isSubmitting} className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all">
                 {isSubmitting ? <><Loader2 className="animate-spin ml-3 h-8 w-8" /> جاري الإرسال...</> : "إرسال العرض"}

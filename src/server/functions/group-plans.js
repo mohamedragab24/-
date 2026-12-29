@@ -9,6 +9,7 @@
  */
 const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
+const { getLegal } = require('./legal-settings');
 
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
@@ -54,11 +55,20 @@ let _cache = { at: 0, v: null };
 async function getPricing(force = false) {
   if (!force && _cache.v && Date.now() - _cache.at < 30000) return _cache.v;
   const s = (await db.collection('settings').doc('groupPricing').get()).data() || {};
+  // SHR-35: المدد والتجربة من settings/legal (مصدر واحد)، والشرائح والخصومات من settings/groupPricing
+  const legal = await getLegal(db);
   const v = {
     ...DEFAULT_PRICING, ...s,
     tiers: Array.isArray(s.tiers) && s.tiers.length ? s.tiers : DEFAULT_PRICING.tiers,
     discounts: Array.isArray(s.discounts) ? s.discounts : DEFAULT_PRICING.discounts,
-    trial: { ...DEFAULT_PRICING.trial, ...(s.trial || {}) },
+    trial: {
+      days: Number(legal.groupFreeTrialDays ?? s.trial?.days ?? DEFAULT_PRICING.trial.days),
+      students: Number(legal.groupFreeTrialStudents ?? s.trial?.students ?? DEFAULT_PRICING.trial.students),
+      gb: Number(legal.groupFreeTrialGB ?? s.trial?.gb ?? DEFAULT_PRICING.trial.gb),
+    },
+    graceDays: Number(legal.groupGraceDays ?? s.graceDays ?? DEFAULT_PRICING.graceDays),
+    readonlyDays: Number(legal.groupReadOnlyDays ?? s.readonlyDays ?? DEFAULT_PRICING.readonlyDays),
+    retentionDays: Number(legal.groupSuspendRetentionDays ?? s.retentionDays ?? DEFAULT_PRICING.retentionDays),
   };
   _cache = { at: Date.now(), v };
   return v;
@@ -126,8 +136,12 @@ function assertCanAddBytes(g, pricing, bytes) {
   const st = effectiveState(g, pricing);
   if (st === 'legacy') return;
   if (st === 'readonly' || st === 'suspended') throw new HttpsError('failed-precondition', 'اشتراك المجموعة منتهي. جدّد الاشتراك لرفع محتوى جديد.');
-  if (Number(g.storageBytes || 0) + Math.max(0, Number(bytes || 0)) > Number(g.subscription.gb || 0) * GB) {
-    throw new HttpsError('failed-precondition', `المساحة المتاحة في شريحتك (${g.subscription.gb} جيجا) لا تكفي. ارتقِ بالشريحة أو احذف محتوى.`);
+  // SHR-23: الإضافة الشهرية (10 جيجا) بتتضاف لسقف الشريحة طول ما هي نشطة
+  const addon = g.storageAddon && g.storageAddon.active === true && (Number(g.storageAddon.activeUntilMs || 0) === 0 || Number(g.storageAddon.activeUntilMs) > Date.now())
+    ? Number(g.storageAddon.gb || 10) : 0;
+  const limitGb = Number(g.subscription.gb || 0) + addon;
+  if (Number(g.storageBytes || 0) + Math.max(0, Number(bytes || 0)) > limitGb * GB) {
+    throw new HttpsError('failed-precondition', `المساحة المتاحة (${limitGb} جيجا) لا تكفي. ارتقِ بالشريحة أو احذف محتوى.`);
   }
 }
 

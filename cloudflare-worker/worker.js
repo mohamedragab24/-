@@ -83,6 +83,12 @@ export default {
       return json({ success: false, error: "private" }, 403);
     }
 
+    // SHR-24: مفاتيح فيديو الكورسات مقفولة على الـWorker — لا قراءة ولا رفع ولا manifest.
+    // المفتاح بيفضل في Firestore، والتشغيل عبر رابط موقّع من السيرفر فقط.
+    if (/^courses\/[^/]+\/lessons\//.test(key) || key.endsWith("/manifest.json")) {
+      return json({ success: false, error: "private" }, 403);
+    }
+
     // Upload course cover/video or any other authorized R2 object.
     if (request.method === "PUT") {
       await env.R2_BUCKET.put(key, request.body, {

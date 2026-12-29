@@ -451,5 +451,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ===== SHR-22: حجوزات رفع المجموعات — كتابة وقراءة من السيرفر فقط =====
+    match /groups/{gid}/uploadReservations/{rid} {
+      allow read, write: if false;
+    }
+
+    // ===== SHR-26/30: وقت المشاهدة محسوب على السيرفر فقط =====
+    match /lessonWatch/{docId} {
+      allow read: if isSignedIn() && docId.split('_')[0] == request.auth.uid;
+      allow write: if false;
+    }
+
   }
 }

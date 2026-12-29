@@ -7,6 +7,7 @@ import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebas
 import { collection, addDoc, query, orderBy, doc, getDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +32,8 @@ function CreateRequestContent() {
     category: "", 
     categorySub: "", 
     categoryOpt: "",
-    meetingTime: ""
+    meetingTime: "",
+    playback_policy: "mobile_tablet" as string
   });
 
   useEffect(() => {
@@ -195,6 +197,11 @@ function CreateRequestContent() {
           </div>
 
           <div className="pt-10 border-t border-dashed">
+            <PlaybackPolicySelect
+              value={(formData as any).playback_policy}
+              onChange={(v) => setFormData({ ...formData, playback_policy: v })}
+            />
+
             <Button 
               onClick={handleCreate} 
               disabled={isSubmitting} 

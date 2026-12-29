@@ -224,6 +224,8 @@ exports.createGroup = onCall(async (request) => {
   const res = await plans.createGroupWithSubscription(uid, ref, {
     name, description, ownerUid: uid, ownerName: String(me.name || me.fullName || ''),
     status: 'active', memberCount: 0, storageBytes: 0, contentCount: 0,
+    // SHR-27/WEB-04: مفتاح تشغيل الفيديو (بيتفحص على السيرفر عند إصدار رابط المشاهدة)
+    playback_policy: ['mobile_tablet', 'mobile_tablet_desktop', 'desktop'].includes(String(request.data?.playback_policy || '')) ? String(request.data.playback_policy) : 'mobile_tablet',
     category: String(request.data?.category || '').slice(0, 80), categorySub: String(request.data?.categorySub || '').slice(0, 80),
     categoryOpt: String(request.data?.categoryOpt || '').slice(0, 80), categoryCustom: String(request.data?.categoryCustom || '').slice(0, 80),
     createdAt: FV.serverTimestamp(),
@@ -232,6 +234,28 @@ exports.createGroup = onCall(async (request) => {
 });
 
 /** تعيين/تعديل/إلغاء محرر — لصاحب المجموعة فقط. data: { groupId, uid, editor: bool, permissions: {...} } */
+/** SHR-34: قائمة صلاحيات المحرر الصريحة (مصدر واحد للثلاث منصات). */
+const EDITOR_PERM_LABELS = {
+  uploadVideos: 'رفع الفيديوهات', uploadFiles: 'رفع الملفات', createQuizzes: 'إنشاء الاختبارات',
+  manageSessions: 'إدارة الجلسات', addStudents: 'إضافة الطلاب',
+};
+exports.getGroupEditorPermissions = onCall(async (request) => {
+  const uid = reqUid(request);
+  const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId, { requireActive: false });
+  const memberUid = String(request.data?.uid || '').trim();
+  let current = null;
+  if (memberUid) {
+    const m = (await ref.collection('members').doc(memberUid).get()).data() || {};
+    current = { role: m.role || 'student', permissions: m.permissions || null };
+  }
+  return {
+    ok: true, groupId: id,
+    permissions: EDITOR_PERMS.map((k) => ({ key: k, label: EDITOR_PERM_LABELS[k] || k })),
+    current,
+    note: 'المحرر ما بيقدرش يمنح صلاحيات ولا يحذف المجموعة ولا يغيّر الاشتراك — دي للمالك والأدمن فقط.',
+  };
+});
+
 exports.setGroupEditor = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId); // صاحب المجموعة فقط
@@ -341,23 +365,12 @@ exports.deleteGroup = onCall({ secrets: R2_SECRETS, timeoutSeconds: 540 }, async
 });
 
 // ---------------------------------------------------------------- المحتوى
-exports.registerGroupContent = onCall(async (request) => {
-  const uid = reqUid(request);
-  const kind = String(request.data?.kind || '');
-  if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { ref, id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
-  const title = String(request.data?.title || '').trim().slice(0, 120);
-  const r2Key = String(request.data?.r2Key || '').trim();
-  const size = Math.max(0, Math.floor(Number(request.data?.size || 0)));
-  if (!title) throw new HttpsError('invalid-argument', 'اكتب عنوانًا للمحتوى');
-  plans.assertCanAddBytes(g, await plans.getPricing(), size);
-  if (!r2Key.startsWith(`groups/${id}/`) || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
-  const doc = ref.collection(kind).doc();
-  await db.runTransaction(async (t) => {
-    t.set(doc, { title, r2Key, size, contentType: String(request.data?.contentType || ''), createdAt: FV.serverTimestamp(), order: Date.now() });
-    t.update(ref, { storageBytes: FV.increment(size), contentCount: FV.increment(1) });
-  });
-  return { ok: true, id: doc.id };
+/**
+ * SHR-22أ/ب: تسجيل المحتوى بعد الرفع. الحجم بيتقرأ من التخزين (HEAD) مش من رقم العميل،
+ * والحجز المؤقت بيتحرر، وحد المساحة بيتأكد على السيرفر.
+ */
+exports.registerGroupContent = onCall({ secrets: R2_SECRETS }, async (request) => {
+  return require('./group-storage')._storage.registerContent(request);
 });
 
 exports.createGroupQuiz = onCall(async (request) => {
@@ -418,6 +431,11 @@ exports.getGroupMediaUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   }
   const item = await gs.ref.collection(kind).doc(String(request.data?.id || '')).get();
   if (!item.exists || !item.data()?.r2Key) throw new HttpsError('not-found', 'المحتوى غير موجود');
+  // SHR-27: مفتاح التشغيل للمجموعة بيتفحص على السيرفر (الفيديوهات والتسجيلات فقط، مش ملفات PDF)
+  if (kind === 'videos' || kind === 'recordings') {
+    const video = require('./video-access')._video;
+    video.assertPlaybackAllowed(video.policyOf(g), video.deviceClassFrom(request));
+  }
   const signed = presignedUrl({ method: 'GET', key: String(item.data().r2Key), expiresSeconds: 600 });
   const me = (await db.collection('users').doc(uid).get()).data() || {};
   return { ...signed, watermark: { uid, name: String(me.name || me.fullName || ''), publicId: String(me.publicId || '') } };
@@ -606,22 +624,12 @@ exports.getGroupMeetingToken = onCall(async (request) => {
   return { appId, channel, uid: numericUid, token, expiresAt: expire, moderator: isOwner || isSessionEditor, record: ss.data().record === true };
 });
 
-/** رابط رفع مؤقت (PUT) مباشر إلى R2 — للمُفهم صاحب المجموعة فقط. */
+/**
+ * رابط رفع مؤقت (PUT) مباشر إلى R2 — للمُفهم صاحب المجموعة أو محرر عنده الصلاحية.
+ * SHR-22ب/ج: بقى بيفحص الكوتة ويحجز مساحة، والرابط موقّع بسقف حجم (content-length).
+ */
 exports.createGroupUploadUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
-  const uid = reqUid(request);
-  const kind = String(request.data?.kind || '');
-  if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
-  const contentType = String(request.data?.contentType || 'application/octet-stream');
-  if (kind === 'files' && contentType !== 'application/pdf') throw new HttpsError('invalid-argument', 'الملفات يجب أن تكون PDF');
-  if (kind === 'videos' && !contentType.startsWith('video/')) throw new HttpsError('invalid-argument', 'الملف يجب أن يكون فيديو');
-  const size = Number(request.data?.size || 0);
-  if (size > 5 * GB) throw new HttpsError('invalid-argument', 'الحد الأقصى للملف 5 جيجا');
-  plans.assertCanAddBytes(g, await plans.getPricing(), size);
-  const safe = String(request.data?.fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'file';
-  const key = `groups/${id}/${kind}/${Date.now()}_${crypto.randomBytes(3).toString('hex')}_${safe}`;
-  const signed = presignedUrl({ method: 'PUT', key, expiresSeconds: 3600, contentType });
-  return { ...signed, key };
+  return require('./group-storage')._storage.createUpload(request);
 });
 
 // ---------------------------------------------------------------- الفوترة الأسبوعية

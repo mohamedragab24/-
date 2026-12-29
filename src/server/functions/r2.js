@@ -36,7 +36,7 @@ function canonicalUri(bucket, key) {
   return `/${encodePath(bucket)}/${encodePath(key)}`;
 }
 
-function presignedUrl({ method, key, expiresSeconds=900, contentType }) {
+function presignedUrl({ method, key, expiresSeconds=900, contentType, contentLength }) {
   const { accountId, accessKeyId, secretAccessKey, bucket } = getConfig();
   const host = `${accountId}.r2.cloudflarestorage.com`;
   const now = new Date();
@@ -45,8 +45,11 @@ function presignedUrl({ method, key, expiresSeconds=900, contentType }) {
   const region = "auto";
   const service = "s3";
   const credential = `${accessKeyId}/${dateStamp}/${region}/${service}/aws4_request`;
-  const headers = { host };
-  const signedHeaders = "host";
+  // SHR-22ج: سقف حجم موقّع داخل الرابط نفسه (content-length) — R2 يرفض أي رفع بحجم مختلف.
+  const len = Number(contentLength);
+  const hasLen = Number.isFinite(len) && len > 0;
+  const signedHeaders = hasLen ? "content-length;host" : "host";
+  const canonicalHeaders = hasLen ? `content-length:${Math.floor(len)}\nhost:${host}\n` : `host:${host}\n`;
   const params = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": credential,
@@ -58,7 +61,7 @@ function presignedUrl({ method, key, expiresSeconds=900, contentType }) {
     method,
     canonicalUri(bucket, key),
     canonicalQuery(params),
-    `host:${host}\n`,
+    canonicalHeaders,
     signedHeaders,
     "UNSIGNED-PAYLOAD"
   ].join("\n");
@@ -120,4 +123,30 @@ async function deleteObject(key) {
   if (!res.ok && res.status !== 404) throw new Error(`R2 delete failed: ${res.status}`);
 }
 
-module.exports = { presignedUrl, putObject, deleteObject, getConfig };
+
+/** HEAD على مفتاح في R2: الحجم الحقيقي الفعلي بعد الرفع (للتحقق من السقف الموقّع). */
+async function headObject(key) {
+  const { accountId, accessKeyId, secretAccessKey, bucket } = getConfig();
+  const host = `${accountId}.r2.cloudflarestorage.com`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const region = "auto", service = "s3";
+  const payloadHash = sha256Hex("");
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+  const canonical = ["HEAD", canonicalUri(bucket, key), "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+  const scope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${sha256Hex(canonical)}`;
+  const signature = hmac(signingKey(secretAccessKey, dateStamp, region, service), stringToSign).toString("hex");
+  const auth = `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const res = await fetch(`${endpoint(accountId)}${canonicalUri(bucket, key)}`, {
+    method: "HEAD",
+    headers: { Host: host, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate, Authorization: auth },
+  });
+  if (res.status === 404) return { exists: false, size: 0, contentType: "", etag: "" };
+  if (!res.ok) throw new Error(`R2 head failed: ${res.status}`);
+  return { exists: true, size: Number(res.headers.get("content-length") || 0), contentType: res.headers.get("content-type") || "", etag: res.headers.get("etag") || "" };
+}
+
+module.exports = { presignedUrl, putObject, deleteObject, headObject, getConfig };

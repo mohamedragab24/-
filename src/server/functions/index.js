@@ -124,15 +124,8 @@ exports.getSignedVideoUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
     const snap = await db.collection("courses").doc(courseId).collection("lessons").doc(lessonId).get();
     if (snap.exists) lesson = snap.data() || {};
   } catch (_) {}
-  if (!lesson) {
-    try {
-      const response = await fetch(`${R2_PUBLIC_BASE}/courses/${encodeURIComponent(courseId)}/manifest.json`);
-      if (response.ok) {
-        const manifest = await response.json();
-        lesson = Array.isArray(manifest.lessons) ? manifest.lessons.find(x => String(x.id || x.lessonId) === String(lessonId)) : null;
-      }
-    } catch (_) {}
-  }
+  // SHR-24: مفاتيح فيديو الكورس مقفولة على الـWorker — الدرس يُقرأ من Firestore فقط،
+  // ومفيش أي قراءة لـ manifest.json من الرابط العام.
   if (!lesson) throw new HttpsError("not-found", "الدرس غير موجود");
 
   let purchased = false;
@@ -163,13 +156,25 @@ exports.getSignedVideoUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
 
   const r2Key = String(lesson.r2Key || '');
   if (!r2Key && !lesson.storagePath) throw new HttpsError("failed-precondition", "ملف الفيديو غير متاح حاليًا");
+
+  // SHR-27: مفتاح التشغيل (mobile_tablet / mobile_tablet_desktop / desktop) بيتفحص على السيرفر
+  const video = require('./video-access')._video;
+  const courseDoc = (await db.collection('courses').doc(String(courseId)).get().catch(() => null))?.data() || {};
+  video.assertPlaybackAllowed(video.policyOf(courseDoc), video.deviceClassFrom(request));
+  // SHR-25: صلاحية الملف/الشراء — الرابط عمره ما يعدّي انتهاء الصلاحية، والمنتهي مرفوض
+  const isPreview = lesson.isPreview === true || lesson.isFreePreview === true;
+  const entExpiry = isPreview ? null : await video.entitlementExpiry(uid, String(courseId));
+  video.assertNotExpired(entExpiry);
+  const ttlMs = video.clampTtl(SIGNED_URL_TTL_MS, entExpiry);
+  if (ttlMs <= 0) throw new HttpsError("permission-denied", "انتهت صلاحية الوصول لهذا المحتوى");
+
   let url;
-  let expiresAtMs = Date.now() + SIGNED_URL_TTL_MS;
+  let expiresAtMs = Date.now() + ttlMs;
   if (r2Key) {
-    const signed = presignedUrl({ method: 'GET', key: r2Key, expiresSeconds: Math.floor(SIGNED_URL_TTL_MS / 1000) });
+    const signed = presignedUrl({ method: 'GET', key: r2Key, expiresSeconds: Math.floor(ttlMs / 1000) });
     url = signed.url; expiresAtMs = signed.expiresAtMs;
   } else {
-    const [legacyUrl] = await getBucket().file(lesson.storagePath).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + SIGNED_URL_TTL_MS });
+    const [legacyUrl] = await getBucket().file(lesson.storagePath).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + ttlMs });
     url = legacyUrl;
   }
   await db.collection("sessions").add({ uid, courseId, lessonId, issuedAt: admin.firestore.FieldValue.serverTimestamp() });
@@ -365,6 +370,8 @@ exports.purchaseCourse = onCall(async (request) => {
     }
     // إيقاف الشراء: المفهم أو الأدمن أوقف استقبال طلبات شراء جديدة (الطلبات المعلّقة قبل الإيقاف تكتمل عادي)
     if (course.purchaseEnabled === false) throw new HttpsError('failed-precondition', 'شراء هذا الكورس متوقف حاليًا');
+    // SHR-29: ممنوع شراء كورس سعره تحت الحد الأدنى لشريحة سعته
+    await require('./course-pricing')._coursePricing.assertCoursePriceAtLeastFloor(courseId);
 
     const paymentRef = db.collection('payments').doc();
     const now = admin.firestore.FieldValue.serverTimestamp();
@@ -599,6 +606,13 @@ exports.reviewCourse = onCall(async (request) => {
   const course = courseSnap.data() || {};
   if (course.status && course.status !== "pending") {
     throw new HttpsError("failed-precondition", "الكورس ليس قيد المراجعة حاليًا");
+  }
+
+  // SHR-28/29: قبل النشر — عدّادات المحتوى + الحد الأدنى للسعر لشريحة السعة
+  if (decision === "approved") {
+    const pricing = require('./course-pricing')._coursePricing;
+    await pricing.assertCoursePriceAtLeastFloor(courseId);
+    await pricing.syncCourseContentStats(courseId);
   }
 
   const reviewerName = request.auth.token?.name || profile.data()?.name || request.auth.token?.email || uid;
@@ -1125,6 +1139,11 @@ Object.assign(exports, require('./course-files'));
 Object.assign(exports, require('./course-captions'));
 Object.assign(exports, require('./receipts'));
 Object.assign(exports, require('./group-plans'));
+Object.assign(exports, require('./group-storage'));
+Object.assign(exports, require('./drafts'));
+Object.assign(exports, require('./watch-time'));
+Object.assign(exports, require('./video-access'));
+Object.assign(exports, require('./course-pricing'));
 Object.assign(exports, require('./diagnose'));
 Object.assign(exports, require('./device-recording'));
 // رموز التحقق (OTP) عبر واتساب

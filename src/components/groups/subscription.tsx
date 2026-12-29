@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Wallet } from "lucide-react";
 import { callGroupFn, fnErrorMessage } from "@/lib/groups";
+import { ActionButton } from "@/components/ui/action-button";
+import { HardDrive } from "lucide-react";
 
 export type Tier = { id: string; price: number; students: number; gb: number };
 export type PricingInfo = { pricing: { tiers: Tier[]; discounts: { minGroups: number; maxGroups: number; pct: number }[]; trial: { days: number; students: number; gb: number }; graceDays: number; readonlyDays: number; retentionDays: number }; trialUsed: boolean; activeGroups: number; nextGroupDiscountPct: number; currentDiscountPct: number };
@@ -112,7 +114,7 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
           {!sub.autoRenew && <p className="text-[11px] text-zinc-500 font-bold">بدون التجديد التلقائي سنرسل لك إشعارًا يوميًا في آخر 3 أيام قبل الإغلاق بالمبلغ المطلوب.</p>}
           <div className="grid sm:grid-cols-2 gap-3 text-xs font-black text-zinc-600">
             <div>الطلاب: {s.usage.students} من {s.limits?.students}<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.students, s.limits?.students)}%` }} /></div></div>
-            <div>المساحة: {(s.usage.storageBytes / 1073741824).toFixed(2)} من {s.limits?.gb} جيجا<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.storageBytes / 1073741824, s.limits?.gb)}%` }} /></div></div>
+            <div className="sm:col-span-2"><StorageBar groupId={groupId} fallbackBytes={s.usage.storageBytes} fallbackLimitGb={s.limits?.gb} /></div>
           </div>
           {s.state === "grace" && <p className="text-xs font-black text-amber-700">انتهى الاشتراك. عندك {s.graceDays} أيام بوصول كامل ثم {s.readonlyDays} أيام قراءة فقط، ثم الإيقاف. جدّد لتفضل المجموعة شغالة.</p>}
           {s.state === "readonly" && <p className="text-xs font-black text-orange-700">المجموعة بوضع القراءة فقط (لا إضافة طلاب ولا محتوى). جدّد لإعادة التفعيل.</p>}
@@ -121,11 +123,21 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
       <div className="space-y-2">
         <p className="text-xs font-black text-zinc-500">{paid ? "ترقية الشريحة (تدفع الفرق بنسبة المدة المتبقية)" : "اختر الشريحة للاشتراك أو التجديد"}</p>
         <PlanPicker tiers={tiers} value={plan} onChange={setPlan} pct={pct} />
-        <div className="flex gap-2 flex-wrap justify-end">
+        <div className="flex gap-3 flex-wrap justify-end items-start">
           {paid && chosen && cur && chosen.price > cur.price ? (
-            <Button disabled={busy !== null} onClick={() => run("up", "upgradeGroupPlan", { planId: plan }, "تمت ترقية الشريحة")} className="rounded-xl font-black">{busy === "up" ? <Loader2 className="animate-spin" /> : "ترقية الآن"}</Button>
+            <ActionButton
+              label="قم بترقية الشريحة"
+              detail={chosen ? `${chosen.students} طالب و${chosen.gb} جيجا — ${egp(after(chosen.price, pct))} شهريًا` : undefined}
+              disabled={busy !== null}
+              onClick={() => run("up", "upgradeGroupPlan", { planId: plan }, "تمت ترقية الشريحة")}
+            />
           ) : (
-            <Button disabled={busy !== null || !plan || (paid && plan !== sub?.planId)} onClick={() => run("sub", "subscribeGroup", { planId: plan }, paid ? "تم تجديد الاشتراك" : "تم الاشتراك")} className="rounded-xl font-black">{busy === "sub" ? <Loader2 className="animate-spin" /> : `${paid ? "تجديد شهر" : "اشتراك"}${chosen ? ` (${egp(after(chosen.price, pct))})` : ""}`}</Button>
+            <ActionButton
+              label={paid ? "جدّد الاشتراك" : "اشترك في الشريحة"}
+              detail={chosen ? `${chosen.students} طالب و${chosen.gb} جيجا — ${egp(after(chosen.price, pct))} شهريًا` : undefined}
+              disabled={busy !== null || !plan || (paid && plan !== sub?.planId)}
+              onClick={() => run("sub", "subscribeGroup", { planId: plan }, paid ? "تم تجديد الاشتراك" : "تم الاشتراك")}
+            />
           )}
           {sub && !sub.trial && (
             <Button variant="outline" disabled={busy !== null} onClick={() => run("cx", "cancelGroupSubscription", { cancel: !sub.cancelRequested }, sub.cancelRequested ? "تم التراجع عن الإلغاء" : "تم إلغاء التجديد")} className="rounded-xl font-black">{sub.cancelRequested ? "تراجع عن الإلغاء" : "إلغاء التجديد"}</Button>
@@ -135,5 +147,66 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
         <p className="text-[11px] text-zinc-500 font-bold">الاشتراك الشهري يُدفع مقدمًا من رصيدك، ولا يُسترد الشهر المدفوع بعد بدء سريانه، ولا يُخصم شيء تلقائيًا إلا لو فعّلت التجديد التلقائي.</p>
       </div>
     </CardContent></Card>
+  );
+}
+
+/**
+ * SHR-22هـ + SHR-23 + WEB-11 — شريط المساحة الحقيقي (من السيرفر) وتحذيرات 80/95/100%
+ * وزر إضافة المساحة الشهرية (١٠ جيجا / ٢٥ جنيهًا) عبر سجل دفع، مش من المحفظة.
+ */
+export function StorageBar({ groupId, fallbackBytes, fallbackLimitGb }: { groupId: string; fallbackBytes: number; fallbackLimitGb?: number }) {
+  const { toast } = useToast();
+  const [u, setU] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { setU(await callGroupFn("getGroupUsage", { groupId })); } catch (_) {}
+  }, [groupId]);
+  useEffect(() => { void load(); }, [load]);
+
+  const GB = 1073741824;
+  const used = Number(u?.usedBytes ?? fallbackBytes ?? 0);
+  const limit = Number(u?.limitBytes ?? Number(fallbackLimitGb || 0) * GB);
+  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const warning = String(u?.warning || "");
+  const barColor = warning === "full" ? "bg-red-500" : warning === "critical" ? "bg-orange-500" : warning === "warn" ? "bg-amber-500" : "bg-primary";
+  const gb = (n: number) => `${(n / GB).toFixed(2)} جيجا`;
+
+  const buy = async () => {
+    setBusy(true);
+    try {
+      const r: any = await callGroupFn("buyGroupStorageAddon", { groupId });
+      toast({ title: "طلب الإضافة جاهز", description: `أكمل الدفع لتفعيل ${r.gb} جيجا (${r.amount} ج).` });
+      await load();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر إنشاء طلب الإضافة", description: fnErrorMessage(e) });
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="flex items-center gap-1"><HardDrive size={14} /> المساحة: {gb(used)} من {gb(limit)}</span>
+        {u?.addon?.active ? <Badge variant="outline" className="font-black text-[11px]">إضافة نشطة</Badge> : null}
+      </div>
+      <div className="h-2 bg-zinc-100 rounded-full"><div className={`h-2 rounded-full ${barColor}`} style={{ width: `${pct}%` }} /></div>
+      {warning === "warn" && <p className="text-[11px] font-black text-amber-700">استهلكت {pct}% من المساحة. فكّر في ترقية الشريحة أو حذف محتوى.</p>}
+      {warning === "critical" && <p className="text-[11px] font-black text-orange-700">المساحة على وشك الانتهاء ({pct}%). مش هتقدر ترفع ملفات جديدة قريبًا.</p>}
+      {warning === "full" && <p className="text-[11px] font-black text-red-700">المساحة اتملّت ({pct}%). ارفع المساحة أو احذف محتوى عشان ترفع جديد.</p>}
+      <div className="flex gap-3 flex-wrap justify-end items-start pt-1">
+        <ActionButton
+          label="أضف مساحة"
+          detail={`${u?.addon?.gb || 10} جيجا مقابل ${u?.addon?.pricePerMonth || 25} جنيهًا شهريًا`}
+          disabled={busy || !!u?.addon?.active}
+          onClick={buy}
+          variant="outline"
+        />
+        <span className="flex flex-col items-start gap-1">
+          <Button asChild variant="ghost" className="h-auto min-h-10 rounded-xl font-black max-w-[220px] whitespace-normal text-right">
+            <Link href={`/groups/${groupId}`}>احذف محتوى</Link>
+          </Button>
+          <span style={{ fontSize: 13, lineHeight: "18px", color: "#6B7280" }}>من صفحة محتوى المجموعة</span>
+        </span>
+      </div>
+    </div>
   );
 }
