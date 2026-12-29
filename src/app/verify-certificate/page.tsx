@@ -6,7 +6,7 @@ import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
 import { BadgeCheck, XCircle, Loader2 } from "lucide-react";
 
-type Res = { found: boolean; status?: "valid" | "revoked"; learnerName?: string; courseTitle?: string; issuedAtMs?: number };
+type Res = { found: boolean; status?: "valid" | "revoked"; learnerName?: string; courseTitle?: string; issuedAtMs?: number; examPercent?: number | null; examAttempt?: number | null };
 
 function Content() {
   const params = useSearchParams();
