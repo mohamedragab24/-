@@ -279,6 +279,14 @@ function LoginContent() {
           // لا تُخزَّن كلمة المرور في Firestore أبدًا (تُدار عبر Firebase Auth فقط)
         });
 
+        // SHR-13: تسجيل قبول الشروط في acceptance_log (سجل السيرفر)
+        try {
+          const logAccept = httpsCallable(getFunctions(), "logTermsAcceptance");
+          await logAccept({ platform: "web" });
+        } catch (e) {
+          console.warn("logTermsAcceptance failed", e);
+        }
+
         if (otpVerified && otpProof) {
           try {
             const mark = httpsCallable(getFunctions(), "markPhoneVerified");

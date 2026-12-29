@@ -45,9 +45,8 @@
 مش منفذ. شكوى من صفحة الدعم، إلغاء قبل بدء الجلسة، إشعار الطرفين قبل التسجيل، وشاشة شكاوى الأدمن.
 
 ### المرحلة 5 — SHR-13…SHR-21 + WEB-01 / WEB-03 / WEB-17
-مش منفذ غير الجزء اللي فوق.
-- SHR-13: `acceptance_log` + `terms_versions` + موافقة عند التسجيل (WEB-15).
-- SHR-14/16/17: `payments_ledger` + `earnings_ledger` + الحجز.
+- **SHR-13: منفذ.** `src/server/functions/terms-acceptance.js`: `logTermsAcceptance` بيكتب `acceptance_log` (uid، الإصدار، المنصة، الوقت) ويسجل `terms_versions/{version}`، و`getMyTermsAcceptance` بيرجع هل الحساب محتاج يوافق على الإصدار الحالي. الواجهة (`/login`) بتنادي `logTermsAcceptance` بعد إنشاء الحساب (WEB-15: التشيك بوكس كان موجود أصلًا). الإصدار الحالي: `v9-2026-12-27` من `Fahemt-Legal-Final-Text-v9`.
+- SHR-14/16/17: `payments_ledger` + `earnings_ledger` + الحجز (لسه — محتاج كتابة من كل مسار دفع وقراءة في شاشات الأدمن).
 - SHR-15: `settings/legal` كمصدر وحيد للنسب والمدد (حاليًا النسب في `settings/platform` عبر `istifham.js`).
 - SHR-18/SHR-41/WEB-01/WEB-02: إزالة المحفظة والشحن من الويب (صفحة `/wallet` موجودة حاليًا).
 - WEB-03: وسائل الدفع في الـcheckout. **قائمة أ:** بوابة دفع.

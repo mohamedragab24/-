@@ -1136,3 +1136,4 @@ Object.assign(exports, require('./whatsapp-complaints'));
 Object.assign(exports, require('./public-profiles'));
 Object.assign(exports, require('./identity'));
 Object.assign(exports, require('./account-deletion'));
+Object.assign(exports, require('./terms-acceptance'));
