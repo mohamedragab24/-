@@ -160,3 +160,11 @@ exports.adminListComplaints = onCall(async (request) => {
   const rows = snap.docs.map((d) => ({ complaintId: d.id, ...(d.data() || {}) })).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)).slice(0, 100);
   return { ok: true, rows };
 });
+
+/**
+ * SHR-06: مسار «إنهاء الرد» القديم اتشال. أي شكوى بتتقفل بقرار (breach|proper) بس،
+ * عشان التسجيل ما يتقصّرش عمره ولا شكوى تتقفل من غير قرار مكتوب.
+ */
+exports.adminResolveSessionComplaint = onCall(async () => {
+  throw new HttpsError('failed-precondition', 'إنهاء الرد اتشال. استخدم adminDecideComplaint بقرار breach أو proper وسبب مكتوب.');
+});
