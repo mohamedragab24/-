@@ -13,6 +13,8 @@ const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const DOMAIN = '@fahemt.online';
 const RULES_MARKER = 'STAFF_RULES_V1';
+// WEB-21: علامة تأكيد إن قواعد منع تغيير حقول الصلاحية من المتصفح منشورة فعلًا
+const PRIV_LOCK_MARKER = 'ADMIN_PRIV_LOCK_V1';
 const { MASTER_EMAILS, isMaster } = require('./master-admins');
 
 const isOwnerReq = (request) => {
@@ -40,7 +42,7 @@ async function liveRulesStatus() {
   try {
     const rs = await admin.securityRules().getFirestoreRuleset();
     const src = (rs.source || []).map((f) => f.content || '').join('\n');
-    return { ok: src.includes(RULES_MARKER), readable: true };
+    return { ok: src.includes(RULES_MARKER) && src.includes(PRIV_LOCK_MARKER), readable: true, staffMarker: src.includes(RULES_MARKER), privLockMarker: src.includes(PRIV_LOCK_MARKER) };
   } catch (e) {
     return { ok: false, readable: false, error: String(e?.message || e).slice(0, 200) };
   }
@@ -222,7 +224,9 @@ exports.updateAdminAccount = onCall(async (request) => {
   try { authEmail = (await admin.auth().getUser(uid)).email || authEmail; } catch (_) {}
   if (isMasterRecord(uid, authEmail)) throw new HttpsError('permission-denied', 'حساب المالك محمي: لا يمكن إيقافه أو حظره أو حذفه أو تعديله من هنا');
   if (uid === request.auth.uid) throw new HttpsError('permission-denied', 'لا يمكنك تنفيذ ذلك على حسابك');
-  if (!snap.exists || u.isAdmin !== true) throw new HttpsError('not-found', 'ده مش حساب أدمن');
+  // WEB-20: التفعيل (grant) بيشتغل على أي حساب مستخدم، والباقي على حسابات الأدمن بس
+  if (action !== 'grant' && (!snap.exists || u.isAdmin !== true)) throw new HttpsError('not-found', 'ده مش حساب أدمن');
+  if (action === 'grant' && !snap.exists) throw new HttpsError('not-found', 'الحساب غير موجود');
   const name = u.fullName || authEmail;
   if (action === 'disable' || action === 'ban') {
     await admin.auth().updateUser(uid, { disabled: true });
@@ -245,9 +249,28 @@ exports.updateAdminAccount = onCall(async (request) => {
     }
     if (Object.keys(patch).length) await ref.set(patch, { merge: true });
     await log(request, 'edit_admin', { uid, name }, 'تعديل بيانات حساب أدمن');
+  } else if (action === 'grant') {
+    // WEB-20: تفعيل رتبة أدمن من السيرفر بس — الحقول + الـclaim + إبطال التوكن
+    const perms = Array.isArray(request.data?.adminPermissions)
+      ? Array.from(new Set(request.data.adminPermissions.map(String).filter((x) => SECTIONS[x])))
+      : [];
+    const claims = (await admin.auth().getUser(uid)).customClaims || {};
+    await admin.auth().setCustomUserClaims(uid, { ...claims, admin: true });
+    await ref.set({
+      isAdmin: true,
+      role: 'admin',
+      adminPermissions: perms,
+      adminGrantedAt: new Date().toISOString(),
+      adminGrantedBy: request.auth.uid,
+      status: 'active',
+    }, { merge: true });
+    await admin.auth().revokeRefreshTokens(uid);
+    await log(request, 'grant_admin', { uid, name }, `تفعيل رتبة أدمن بصلاحيات: ${perms.join(', ') || 'بدون'}`);
   } else if (action === 'revoke') {
     const claims = (await admin.auth().getUser(uid)).customClaims || {};
-    delete claims.admin; delete claims.staff;
+    // WEB-22: admin:false صريح بدل مسح الـclaim — عشان القواعد تشوف الرفض فورًا
+    delete claims.staff;
+    claims.admin = false;
     await admin.auth().setCustomUserClaims(uid, claims);
     await ref.set({ isAdmin: false, isStaff: false, staffSections: FV.delete(), adminPermissions: FV.delete(), role: u.role === 'admin' ? 'mustafhem' : (u.role || 'mustafhem') }, { merge: true });
     await admin.auth().revokeRefreshTokens(uid);

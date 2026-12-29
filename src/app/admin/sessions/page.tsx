@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 export default function AdminSessionsReview() {
   const { user } = useUser();
@@ -23,7 +24,7 @@ export default function AdminSessionsReview() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   const canReadSessions = adminProfile?.isAdmin || isMasterAdmin;
 
   const sessionsQuery = useMemoFirebase(() => {

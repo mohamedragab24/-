@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 export default function AdminFinance() {
   const { user } = useUser();
@@ -41,7 +42,7 @@ export default function AdminFinance() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   const canReadFinance = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingPayoutQuery = useMemoFirebase(() => {

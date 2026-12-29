@@ -52,7 +52,7 @@ const SECTIONS = {
   jobs: { label: 'التوظيف', functions: [] },
   system: {
     label: 'النظام والفحص والذكاء الاصطناعي',
-    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds'],
+    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds', 'syncAdminClaims', 'getMyClaims'],
   },
 };
 

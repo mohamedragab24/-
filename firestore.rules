@@ -2,13 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // تعريف الصلاحيات الإدارية العليا (المسؤول الماستر)
+    // ADMIN_PRIV_LOCK_V1 / WEB-22: الصلاحية من التوكن بس — مفيش أي مقارنة إيميل في القواعد.
+    // الماستر بياخد master: true من syncAdminClaims، والأدمن الكامل بياخد admin: true.
     function isMasterAdmin() {
-      return request.auth != null && (
-        request.auth.token.email == "mohamed76y@gmail.com" || 
-        request.auth.uid == "ee87e6bwIbaSb5JoVLl4dcrHAjn2" ||
-        request.auth.token.email == "mohamjedminijd2006@gmail.com" || request.auth.token.email == "mohamedmini2006@gamil.com"
-      );
+      return request.auth != null && request.auth.token.master == true;
     }
 
     // STAFF_RULES_V1
@@ -26,13 +23,9 @@ service cloud.firestore {
     function isStaffUser() {
       return hasMeDoc() && meDoc().get('isStaff', false) == true;
     }
-    // الأدمن الكامل (الموظف المحدود مستثنى هنا)
+    // الأدمن الكامل (الموظف المحدود مستثنى هنا) — من التوكن بس (WEB-22)
     function isAdmin() {
-      return request.auth != null && (
-        isMasterAdmin() ||
-        (hasMeDoc() && meDoc().get('isStaff', false) != true &&
-         (meDoc().get('isAdmin', false) == true || meDoc().get('role', '') == "admin"))
-      );
+      return request.auth != null && request.auth.token.admin == true;
     }
     // موظف نشط يملك القسم sec
     function staffHas(sec) {
@@ -115,7 +108,8 @@ service cloud.firestore {
       allow read: if true;
       // الرقم التعريفي (publicId) يُنشأ من الخادم فقط ولا يمكن للمستخدم تعديله.
       allow create: if isAdmin() || (isOwner(userId) && !('publicId' in request.resource.data) && noPrivCreate());
-      allow update: if isAdmin() || (isOwner(userId) && request.resource.data.get('publicId', null) == resource.data.get('publicId', null) && userSafeUpdate() && privUnchanged()) || (staffHas('users') && privUnchanged());
+      // WEB-21: فرع الأدمن كمان بيمنع تغيير isAdmin/isStaff/role/staffSections/adminPermissions
+      allow update: if (isAdmin() && privUnchanged()) || (isOwner(userId) && request.resource.data.get('publicId', null) == resource.data.get('publicId', null) && userSafeUpdate() && privUnchanged()) || (staffHas('users') && privUnchanged());
       allow delete: if isOwner(userId) || isAdmin();
       match /groupMemberships/{gid} { allow read: if isOwner(userId) || isAdmin(); allow write: if false; }
       match /followers/{followerId} { allow read: if true; allow create, delete: if isOwner(followerId) || isAdmin(); }

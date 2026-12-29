@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ShieldAlert, ShieldCheck, Search, UserPlus, UserMinus, Shield, Users, Trash2, Phone, Fingerprint, Mail, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -123,38 +124,41 @@ export default function AdminRoles() {
   const toggleAdminStatus = async (userToUpdate: any = null) => {
     const target = userToUpdate || targetUser;
     if (!firestore || !target) return;
-    
-    const masterEmails = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"];
-    if (masterEmails.includes(target.email)) {
-      toast({ variant: "destructive", title: "تنبيه", description: "لا يمكن سحب صلاحيات المسؤول الماستر." });
-      return;
-    }
 
     const isNowAdmin = !target.isAdmin;
-    
+
+    // WEB-20: الرتبة بتتغير من السيرفر بس — مفيش updateDoc على حقول الصلاحية
     try {
-      await updateDoc(doc(firestore, "users", target.id), {
-        isAdmin: isNowAdmin,
-        adminPermissions: isNowAdmin ? permissions : []
+      const call = httpsCallable(getFunctions(getApp(), "us-central1"), "updateAdminAccount");
+      await call({
+        uid: target.id,
+        action: isNowAdmin ? 'grant' : 'revoke',
+        adminPermissions: isNowAdmin ? permissions : [],
       });
 
-      await logAdminActivity(firestore, actor, {
-        action: isNowAdmin ? 'grant_admin' : 'revoke_admin',
-        targetUserId: target.id,
-        targetUserName: target.fullName,
-        details: isNowAdmin ? `تم منح صلاحيات: ${permissions.join(', ')}` : 'تم سحب كافة الصلاحيات الإدارية'
-      });
-
-      toast({ 
-        title: isNowAdmin ? "تم التعيين كمسؤول!" : "تم سحب الصلاحية", 
-        description: `تم تحديث رتبة ${target.fullName} بنجاح.` 
-      });
-      
+      // بعد نجاح السيرفر: الصف بيتحدث من رد السيرفر، والتوكن بيتجدد فورًا
+      try { await getAuth(getApp()).currentUser?.getIdToken(true); } catch (_) {}
+      const fresh = await getDoc(doc(firestore, "users", target.id));
+      const freshData: any = fresh.exists() ? fresh.data() : {};
+      // القائمة نفسها بتتحدث تلقائيًا من الاشتراك في Firestore
       if (targetUser?.id === target.id) {
-        setTargetUser({ ...targetUser, isAdmin: isNowAdmin, adminPermissions: isNowAdmin ? permissions : [] });
+        setTargetUser({ ...targetUser, isAdmin: freshData.isAdmin === true, adminPermissions: freshData.adminPermissions || [] });
       }
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تحديث الصلاحيات الإدارية." });
+
+      toast({
+        title: isNowAdmin ? "تم التعيين كمسؤول!" : "تم سحب الصلاحية",
+        description: `تم تحديث رتبة ${target.fullName} على السيرفر.`
+      });
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      const msg = String(e?.message || '');
+      let description = "فشل تحديث الصلاحيات الإدارية.";
+      if (code.includes('permission-denied')) {
+        description = (msg.includes('حساب المالك') || msg.includes('الماستر'))
+          ? "سحب رتبة الماستر ممنوع."
+          : "إدارة الرتبة للمالك فقط.";
+      }
+      toast({ variant: "destructive", title: "مرفوض", description });
     }
   };
 
@@ -289,7 +293,7 @@ export default function AdminRoles() {
                       </div>
                     </TableCell>
                     <TableCell className="px-6 text-left">
-                      {admin.email !== "mohamed76y@gmail.com" && admin.email !== "mohamjedminijd2006@gmail.com" && (
+                      {(
                         <Button 
                           variant="ghost" 
                           size="icon" 

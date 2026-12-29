@@ -20,8 +20,6 @@ const GROUP_ICONS: Record<string, any> = {
   users: Users, finance: BadgeCent, content: Palette, support: MessageCircle, system: Activity,
 };
 
-const MASTER_EMAILS = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"];
-
 /**
  * تخطيط لوحة التحكم: قائمة مجمّعة منطقيًا (قابلة للطي) + فلترة حسب صلاحيات الأدمن المحدود.
  * ملاحظة: الحجب هنا للعرض فقط؛ الحماية الفعلية على السيرفر (api/fn) وقواعد Firestore.
@@ -35,16 +33,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // الصفة من توكن الدخول (claim) كمصدر أساسي، فلا يظهر للموظف الواجهة الكاملة حتى لو تأخر مستند الحساب
   const [claimStaff, setClaimStaff] = useState<boolean | null>(null);
+  const [claimMaster, setClaimMaster] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!user) { setClaimStaff(isUserLoading ? null : false); return; }
+    if (!user) { setClaimStaff(isUserLoading ? null : false); setClaimMaster(isUserLoading ? null : false); return; }
     let ok = true;
     (user as any).getIdTokenResult()
-      .then((r: any) => { if (ok) setClaimStaff(r?.claims?.staff === true); })
-      .catch(() => { if (ok) setClaimStaff(false); });
+      .then((r: any) => {
+        if (!ok) return;
+        setClaimStaff(r?.claims?.staff === true);
+        setClaimMaster(r?.claims?.master === true || r?.claims?.admin === true);
+      })
+      .catch(() => { if (ok) { setClaimStaff(false); setClaimMaster(false); } });
     return () => { ok = false; };
   }, [user, isUserLoading]);
 
-  const isMaster = !!user?.email && MASTER_EMAILS.includes(user.email.toLowerCase());
+  // WEB-22: الماستر من الـclaim مش من قايمة إيميلات
+  const isMaster = claimMaster === true;
   const isStaff = !isMaster && (claimStaff === true || (me as any)?.isStaff === true);
   const sections: string[] = isStaff ? ((me as any)?.staffSections || []) : [];
 
