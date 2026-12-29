@@ -4,7 +4,7 @@
 import { useState, useEffect, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
-import { doc, collection, getDocs } from "firebase/firestore";
+import { doc, collection, getDocs, query, where } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -33,8 +33,9 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { PaymentMethodPicker } from "@/components/payment/payment-method-picker";
 
-type PaymentMethod = 'wallet' | 'e-wallet' | 'card';
+type PaymentMethod = 'e-wallet' | 'card';
 
 function CheckoutContent() {
   const params = useParams();
@@ -46,13 +47,22 @@ function CheckoutContent() {
   const firestore = useFirestore();
   const { toast } = useToast();
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('wallet');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('e-wallet');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(0);
+  // WEB-03: وسائل الدفع الخارجية بس (مفيش دفع من رصيد داخلي)
+  const [methods, setMethods] = useState<any[]>([]);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [agreedRefund, setAgreedRefund] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
   const [invoiceData, setInvoiceData] = useState<any>(null);
+
+  // WEB-03: وسائل الدفع الخارجية المفعّلة من السيرفر (مفيش أي وسيلة داخلية)
+  useEffect(() => {
+    if (!firestore) return;
+    getDocs(query(collection(firestore, "paymentMethods"), where("active", "==", true)))
+      .then((snap) => setMethods(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .catch(() => setMethods([]));
+  }, [firestore]);
 
   const requestRef = useMemoFirebase(() => {
     if (!firestore || !requestId) return null;
@@ -217,23 +227,9 @@ function CheckoutContent() {
                 اختر وسيلة الدفع <Lock className="text-zinc-300" size={20} />
               </h3>
               
-              <RadioGroup value={paymentMethod} onValueChange={(v: any) => setPaymentMethod(v)} className="grid gap-4">
-                <div className={cn(
-                  "p-8 rounded-[2.5rem] border-4 transition-all cursor-pointer flex items-center justify-between",
-                  paymentMethod === 'wallet' ? 'border-primary bg-primary/5' : 'border-zinc-100 bg-zinc-50'
-                )}>
-                  <div className="flex items-center gap-4">
-                    <div className={cn("p-4 rounded-2xl", paymentMethod === 'wallet' ? 'bg-primary text-white' : 'bg-zinc-200')}>
-                      <Wallet size={32} />
-                    </div>
-                    <div>
-                      <Label className="text-xl font-black cursor-pointer block">محفظة الموقع</Label>
-                      <p className="text-sm font-bold text-zinc-500">رصيدك الحالي: {walletBalance} ج.م</p>
-                    </div>
-                  </div>
-                  <RadioGroupItem value="wallet" id="wallet" className="h-6 w-6" />
-                </div>
-              </RadioGroup>
+              {/* WEB-03 / SHR-18/41: مفيش دفع داخلي من رصيد — الدفع من وسيلة الدفع الخارجية بس */}
+              <PaymentMethodPicker methods={methods} value={paymentMethod} onChange={(v) => setPaymentMethod(v as PaymentMethod)} />
+              {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">لا توجد وسيلة دفع متاحة حاليًا — تواصل مع الدعم.</p>}
             </div>
 
             <div className="space-y-6 p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed">
