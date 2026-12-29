@@ -106,3 +106,12 @@
 - لينك خزنة Paymob اتلغى. R2 وGitHub شغالين من الجلسة. Firebase Service Account في الطريق.
 - **أمن:** `PAYMENT_INGEST_SECRET` اتكشف في APK عام → لازم تدوير السر وتحديثه في Vercel وفي البوت، مع توثيق الخطوات.
 - متغيرات البيئة: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `PAYMENT_INGEST_SECRET`, `FIREBASE_SERVICE_ACCOUNT_JSON`.
+
+## إضافات نطاق (29 ديسمبر 2026، 6:47 م) — واجهات على سيرفر جاهز
+
+1. **SHR-37** — محرر الكورس يستخدم `saveCourseDraft` / `submitCourseForReview` / `withdrawCourseForReview` بدل الكتابة المباشرة في Firestore.
+2. **SHR-38** — صفحة `create-request` تستخدم `saveIstifhamDraft` / `submitIstifhamDraft` / `withdrawIstifhamDraft` بدل `addDoc`.
+3. **SHR-34** — شاشة صلاحيات محرري المجموعة تقرا `getGroupEditorPermissions` وتعدّلها.
+4. **SHR-30** — `refunds.js` يستخدم `_watch.courseWatchPercent(uid, courseId)` ويرفض بـ`progress_30` منها.
+
+**حالة:** الأربعة دول السيرفر بتاعهم على فرع `feat/web-video-and-pricing` (وكيل الفيديو) مش على فرعي، فلازم يتعمل merge قبل ربط الواجهات. `refunds.js` عندي مفيش فيه أي حساب نسبة مشاهدة، فمفيش تعارض.
