@@ -172,6 +172,16 @@ async function getTransaction(cfg, transactionId) {
   return call(`${cfg.paymob.baseUrl}/api/acceptance/transactions/${encodeURIComponent(String(transactionId))}?token=${encodeURIComponent(token)}`, { method: 'GET' });
 }
 
+/**
+ * استعلام عن آخر عملية لطلب بمعرّفنا (merchant_order_id = رقم طلبنا) — تُستخدم في التسوية
+ * لأننا مش بنعرف رقم عملية باي موب قبل التأكيد. POST /api/ecommerce/orders/transaction_inquiry
+ */
+async function inquiryByOrder(cfg, { merchantOrderId, orderId } = {}) {
+  const token = await legacyAuthToken(cfg);
+  const body = merchantOrderId ? { merchant_order_id: String(merchantOrderId) } : { order_id: Number(orderId) };
+  return call(`${cfg.paymob.baseUrl}/api/ecommerce/orders/transaction_inquiry?token=${encodeURIComponent(token)}`, { body });
+}
+
 /** استرداد (كلي أو جزئي) لعملية باي موب. */
 async function refund(cfg, { transactionId, amountCents }) {
   if (!cfg.paymob.secretKey) throw new PaymobError('config/missing-secret-key', 'Secret Key غير مضبوط (مطلوب للاسترداد)');
@@ -248,6 +258,7 @@ module.exports = {
   createIntention,
   createLegacyCheckout,
   getTransaction,
+  inquiryByOrder,
   refund,
   verifyTransactionHmac,
   hmacString,

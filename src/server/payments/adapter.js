@@ -453,9 +453,10 @@ async function reconcilePending({ limit = 20 } = {}) {
   let confirmed = 0;
   for (const d of snap.docs) {
     const p = d.data() || {};
-    if (!p.providerRef && !p.providerOrderId) continue;
+    if (!p.orderNumber) continue;
     try {
-      const inquiry = await paymob.getTransaction(cfg, p.providerOrderId || p.providerRef);
+      // الاستعلام بالـmerchant_order_id (رقم طلبنا) لأن رقم عملية باي موب مش معروف قبل التأكيد
+      const inquiry = await paymob.inquiryByOrder(cfg, { merchantOrderId: p.orderNumber, orderId: p.providerOrderId });
       const obj = inquiry?.obj || inquiry;
       if (!obj || !(obj.success === true) || obj.pending === true) continue;
       await confirmPayment({ paymentId: d.id, providerTxId: String(obj.id || ''), amount: Number(obj.amount_cents) / 100, source: 'reconcile', raw: obj });
