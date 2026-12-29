@@ -1,45 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
-
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { diagnose } = require("../../../../server/diagnostics.js");
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const adapter = require("../../../../server/payments/adapter.js");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { requireUser, AuthError } = require("../../../../server/payments/auth.js");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { verifyIngestSecret } = require("../../../../server/payments/ingest-auth.js");
+
+const LEGACY: Record<string, string> = { pending: "pending", paid: "done", refunded: "not_done", failed: "not_done", expired: "not_done", not_found: "not_found" };
+
 /**
- * الاستعلام عن حالة عملية من تطبيق بوابة الدفع (نفس سر الـ ingest).
- * POST /api/payments/status   Header: x-ingest-secret: <PAYMENT_INGEST_SECRET>
- * Body: { "txId": "رقم العملية", "provider": "فودافون كاش" (اختياري), "orderNumber": "FH-..." (اختياري) }
- * Response: { ok, status: done|not_done|pending|not_found, label: "تمت|لم تتم|قيد التنفيذ|غير موجودة", details }
+ * POST /api/payments/status
+ *  1) المستخدم: Authorization: Bearer <Firebase ID token> + {paymentId} أو {orderNumber}
+ *  2) توافق قديم (مهجور): x-ingest-secret + {paymentId|orderNumber|txId}
  */
 export async function POST(req: NextRequest) {
-  const secret = process.env.PAYMENT_INGEST_SECRET;
-  const given = req.headers.get("x-ingest-secret") || "";
-  if (!secret) {
-    return NextResponse.json({ ok: false, error: "config/ingest-secret-missing", message: "PAYMENT_INGEST_SECRET غير مضبوط على السيرفر", cause: "المتغير غير موجود في Vercel أو لم تعمل Redeploy.", fix: "أضف PAYMENT_INGEST_SECRET في Vercel بنفس القيمة الموجودة في تطبيق البوابة (الإعدادات)، ثم Redeploy." }, { status: 500 });
-  }
-  const ok = given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
-  if (!ok) {
-    return NextResponse.json({ ok: false, error: "auth/bad-secret", message: given ? "السر المرسل من التطبيق لا يطابق السر على السيرفر" : "التطبيق لم يرسل السر", cause: "قيمة PAYMENT_INGEST_SECRET في Vercel تختلف عن القيمة المخزنة في تطبيق البوابة.", fix: "اجعل القيمة واحدة في الاثنين: تطبيق البوابة ← الإعدادات ← سر الربط، و Vercel ← PAYMENT_INGEST_SECRET (ثم Redeploy)." }, { status: 401 });
-  }
-
   const body = await req.json().catch(() => ({} as any));
-  const txId = String(body?.txId || "").trim();
+  const paymentId = String(body?.paymentId || "").trim();
   const orderNumber = String(body?.orderNumber || "").trim();
-  if (!txId && !orderNumber) return NextResponse.json({ ok: false, error: "txId or orderNumber is required" }, { status: 400 });
+  if (!paymentId && !orderNumber) return NextResponse.json({ ok: false, error: "invalid/body", message: "paymentId أو orderNumber مطلوب" }, { status: 400 });
 
-  try {
-    require("../../../../server/functions/index.js");
-    const pv = require("../../../../server/functions/payment-verify.js");
-    let providerKey = String(body?.providerKey || "").trim();
-    if (!providerKey && body?.provider) providerKey = pv.matchProvider(await pv.loadProviders(), "", String(body.provider))?.key || "";
-    const result = await pv.checkTransactionStatus({ txId, providerKey, orderNumber, amount: body?.amount });
-    return NextResponse.json(result);
-  } catch (e: any) {
-    console.error("status check failed", e);
-    const d = diagnose(e, { stage: "init" });
-    return NextResponse.json({ ok: false, error: d.code, message: d.message, cause: d.cause, fix: d.fix, technical: d.technical }, { status: 500 });
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    try {
+      const user = await requireUser(req);
+      const res = await adapter.getStatus({ paymentId, orderNumber, uid: user.uid });
+      if (res.status === "forbidden") return NextResponse.json({ ok: false, error: "permission-denied" }, { status: 403 });
+      if (res.status === "not_found") return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
+      return NextResponse.json({ ok: true, ...res });
+    } catch (e: any) {
+      if (e instanceof AuthError) return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: 401 });
+      return NextResponse.json({ ok: false, error: String(e?.code || "internal"), message: String(e?.message || e) }, { status: 500 });
+    }
   }
+
+  // مسار قديم بسر مشترك — مقبول للتدوير، لكن بلا أي بيانات حساسة وبيعلّم الرد deprecated.
+  const check = await verifyIngestSecret(req.headers.get("x-ingest-secret") || "");
+  if (!check.ok) return NextResponse.json({ ok: false, error: check.reason }, { status: 401 });
+  const res = await adapter.getStatus({ paymentId, orderNumber });
+  if (!res.ok) return NextResponse.json({ ok: false, status: res.status, legacyStatus: LEGACY[res.status] || "not_found", deprecated: true });
+  return NextResponse.json({
+    ok: true, deprecated: true, deprecatedSecret: check.deprecated === true,
+    paymentId: res.paymentId, orderNumber: res.orderNumber, status: res.status,
+    legacyStatus: LEGACY[res.status] || res.status, amount: res.amount, service: res.service,
+  });
 }
