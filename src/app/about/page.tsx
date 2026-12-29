@@ -2,6 +2,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
+import Link from "next/link";
 import { Info, ShieldCheck, Zap, Users, MessageSquare } from "lucide-react";
 
 export default function AboutPage() {
@@ -48,6 +49,15 @@ export default function AboutPage() {
         <FeatureItem icon={Zap} title="شرح فوري" desc="تجاوز التحديات في جلسات مباشرة." />
         <FeatureItem icon={ShieldCheck} title="ضمان الحقوق" desc="نظام وساطة مالي آمن تماماً." />
         <FeatureItem icon={Users} title="خبراء موثقون" desc="نخبة من المفهمين المعتمدين." />
+      </div>
+
+      <div className="text-center pt-10 border-t-2 border-dashed">
+        <p className="text-zinc-500 text-lg font-black">
+          من تطوير{" "}
+          <Link href="/mohamed-ragab" className="text-primary underline">
+            محمد رجب
+          </Link>
+        </p>
       </div>
     </div>
   );

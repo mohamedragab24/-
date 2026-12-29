@@ -111,6 +111,12 @@ export function Footer() {
         </div>
         <div className="pt-12 mt-12 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-6">
           <p className="text-white/80 text-sm font-black">جميع الحقوق محفوظة © منصة فهمت 2026</p>
+          <p className="text-white/80 text-sm font-black">
+            من تطوير{' '}
+            <Link href="/mohamed-ragab" className="text-white underline decoration-white/40 hover:decoration-white">
+              محمد رجب
+            </Link>
+          </p>
         </div>
       </div>
     </footer>
