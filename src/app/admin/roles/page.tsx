@@ -79,7 +79,7 @@ export default function AdminRoles() {
 
     try {
       const usersRef = collection(firestore, "users");
-      let foundUser = null;
+      let foundUser: Record<string, any> | null = null;
 
       // 1. البحث بالـ ID المباشر
       const idDoc = await getDoc(doc(firestore, "users", searchQuery.trim()));
