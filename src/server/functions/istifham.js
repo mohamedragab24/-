@@ -7,17 +7,17 @@
  */
 const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
+const { getLegal, resetLegalCache } = require('./legal-settings');
 
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const MIN_PRICE = 50;
-const DEFAULT_COMMISSION = { teacherPct: 10, studentPct: 10 };
 let _cc = { at: 0, v: null };
 async function getCommission(force = false) {
   if (!force && _cc.v && Date.now() - _cc.at < 20000) return _cc.v;
-  const s = (await db.collection('settings').doc('platformCommission').get()).data() || {};
-  const ok = (n, d) => (Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 50 ? Number(n) : d);
-  const v = { teacherPct: ok(s.teacherPct, DEFAULT_COMMISSION.teacherPct), studentPct: ok(s.studentPct, DEFAULT_COMMISSION.studentPct) };
+  // SHR-15: settings/legal أولاً، وبعدها الإعداد القديم settings/platformCommission، وبعدها الافتراضي
+  const legal = await getLegal(db, force);
+  const v = { teacherPct: legal.sessionPlatformPercent, studentPct: legal.chargeStudentFees ? legal.studentPct : 0 };
   _cc = { at: Date.now(), v };
   return v;
 }
@@ -137,6 +137,7 @@ exports.adminSetPlatformCommission = onCall(async (request) => {
   const r2 = (n) => Math.round(n * 100) / 100;
   await db.collection('settings').doc('platformCommission').set({ teacherPct: r2(t), studentPct: r2(st), updatedAtMs: Date.now(), updatedBy: uid }, { merge: true });
   _cc = { at: 0, v: null };
+  resetLegalCache();
   try { await db.collection('groupBillingEvents').add({ type: 'commission_update', groupId: '', groupName: '', ownerUid: '', ownerName: '', planId: '', amount: 0, details: `عمولة المنصة: المفهم ${r2(t)}% / المستفهم ${r2(st)}%`, actorUid: uid, atMs: Date.now(), at: FV.serverTimestamp() }); } catch (_) {}
   return { ok: true, teacherPct: r2(t), studentPct: r2(st) };
 });

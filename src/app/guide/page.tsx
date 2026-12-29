@@ -90,6 +90,8 @@ export default function GuidePage() {
         <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 h-auto md:h-20 p-2 bg-muted/50 rounded-[2rem] mb-12">
           <TabsTrigger value="student" className="rounded-[1.5rem] text-xl font-black">دليل المُستَفهِم</TabsTrigger>
           <TabsTrigger value="teacher" className="rounded-[1.5rem] text-xl font-black">دليل المُفَهِّم</TabsTrigger>
+          <TabsTrigger value="groups" className="rounded-[1.5rem] text-xl font-black">دليل المجموعات</TabsTrigger>
+          <TabsTrigger value="courses" className="rounded-[1.5rem] text-xl font-black">دليل الكورسات</TabsTrigger>
         </TabsList>
 
         <TabsContent value="student" className="space-y-12 animate-in fade-in duration-500">

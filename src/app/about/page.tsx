@@ -31,6 +31,19 @@ export default function AboutPage() {
         </div>
       </div>
 
+
+      <div className="bg-white p-8 rounded-3xl border-2 space-y-4">
+        <h2 className="text-3xl font-black text-zinc-800">معلومات سريعة عن فهمت</h2>
+        <ul className="text-lg text-zinc-600 font-bold leading-relaxed space-y-2 list-disc pr-6">
+          <li>الاسم: فهمت (Fahemt)، ويُكتب أيضًا منصة فهمت أو موقع فهمت.</li>
+          <li>الموقع الرسمي: fahemt.online، وتطبيق فهمت متاح لأجهزة أندرويد من صفحة التطبيق.</li>
+          <li>الخدمات: شرح فوري في جلسات مباشرة، كورسات أونلاين بالعربي، مجموعات دراسة، وشهادات إتمام.</li>
+          <li>لمن؟ الطلاب والمتعلمون والمعلمون والخبراء الناطقون بالعربية، وخاصة في مصر.</li>
+          <li>للتواصل: support@fahemt.online أو قناتنا على تليجرام.</li>
+        </ul>
+        <p className="text-zinc-500 font-bold">اقرأ <a href="/faq" className="text-primary underline">الأسئلة الشائعة</a> لمعرفة كيف تبدأ.</p>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
         <FeatureItem icon={Zap} title="شرح فوري" desc="تجاوز التحديات في جلسات مباشرة." />
         <FeatureItem icon={ShieldCheck} title="ضمان الحقوق" desc="نظام وساطة مالي آمن تماماً." />
