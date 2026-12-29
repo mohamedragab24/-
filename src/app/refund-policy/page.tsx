@@ -2,6 +2,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { RefreshCcw, Mail, Phone, ExternalLink } from "lucide-react";
 
 export default function RefundPolicyPage() {
@@ -31,7 +32,7 @@ export default function RefundPolicyPage() {
     { title: "6) معالجة المدفوعات", desc: "يتم رد المبالغ المقبولة أو معالجة المدفوعات عادة خلال 7 إلى 14 يوم عمل حسب وسيلة الدفع المستخدمة والبنك المصدر." },
     { title: "7) وسائل الدفع", desc: "قد تتم عمليات الدفع عبر مزودي خدمات دفع إلكترونية معتمدة مثل: Paymob, Kashier, Vodafone cash, InstaPay, PayPal وغيرها. وتقتصر مسؤولية مزودي الدفع على معالجة العمليات المالية فقط." },
     { title: "8) الامتثال للقوانين", desc: "تلتزم منصة فهمت بالقوانين المعمول بها داخل جمهورية مصر العربية، وعلى الأخص قانون حماية المستهلك رقم 181 لسنة 2018." },
-    { title: "9) التواصل والاستفسارات", desc: "لأي استفسارات أو طلبات تتعلق بالمدفوعات أو الشكاوى يمكن التواصل عبر البريد الإلكتروني: support@fahemt.online وواتساب الدعم: 01020236385. جميع الحقوق محفوظة © منصة فهمت 2026" }
+    { title: "9) التواصل والاستفسارات", desc: "لأي استفسارات أو طلبات تتعلق بالمدفوعات أو الشكاوى يمكن التواصل عبر البريد الإلكتروني: " + SUPPORT_EMAIL + " وواتساب الدعم: 01020236385. جميع الحقوق محفوظة © منصة فهمت 2026" }
   ];
 
   return (
@@ -63,7 +64,7 @@ export default function RefundPolicyPage() {
 
       <Card className="rounded-[3rem] bg-zinc-900 text-white p-10 text-center space-y-6 shadow-2xl mt-20">
         <h3 className="text-2xl font-black">للدعم الفني والاستفسارات المالية</h3>
-        <p className="text-primary font-black text-3xl">support@fahemt.online</p>
+        <a href={SUPPORT_MAILTO} className="text-primary font-black text-3xl underline">{SUPPORT_EMAIL}</a>
       </Card>
     </div>
   );

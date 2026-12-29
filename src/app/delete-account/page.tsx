@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import Link from "next/link";
 import { getAuth, EmailAuthProvider, reauthenticateWithCredential, signOut } from "firebase/auth";
 import { useUser } from "@/firebase";
@@ -149,7 +150,7 @@ export default function DeleteAccountPage() {
               <Button className="w-full h-12 rounded-xl font-black" disabled={sending || (!email && !phone)} onClick={sendRequest}>{sending ? <Loader2 className="animate-spin" /> : "إرسال الطلب"}</Button>
             </div>
           )}
-          <p className="text-xs text-muted-foreground font-bold">أو راسلنا على support@fahemt.online</p>
+          <p className="text-xs text-muted-foreground font-bold">أو راسلنا على <a className="underline" href={SUPPORT_MAILTO}>{SUPPORT_EMAIL}</a></p>
         </CardContent></Card>
       )}
     </div>

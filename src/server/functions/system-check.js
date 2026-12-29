@@ -82,6 +82,18 @@ exports.systemCheck = onCall(async (request) => {
     return { message: `${active.length} مزود مفعّل من ${snap.size}` };
   });
 
+  await run(checks, 'supportEmail', 'بريد الدعم بيستقبل فعلاً (اختبار يومي)', async () => {
+    const snap = await admin.firestore().collection('systemChecks').doc('supportEmail').get();
+    const d = snap.exists ? (snap.data() || {}) : null;
+    if (!d) return { status: 'warn', message: 'لسه مفيش اختبار مسجل', cause: 'الاختبار اليومي بيتشغل مع كرون tick6 الساعة 3 UTC.', fix: 'شغّل /api/cron/support-email-test?force=1 مرة واحدة، أو استنى تشغيل الكرون.' };
+    const at = d.checkedAt || '';
+    const ageH = at ? (Date.now() - Date.parse(at)) / 3600000 : 999;
+    if (d.status === 'not_configured') return { status: 'fail', message: 'RESEND_API_KEY مش مضبوط', cause: 'مفيش مزوّد بريد مربوط، فبريد الدعم مش بيتبعت منه أي رسالة اختبار.', fix: 'Vercel ← Environment Variables ← أضف RESEND_API_KEY (من resend.com) ثم Redeploy.' };
+    if (d.status !== 'ok') return { status: 'fail', message: `آخر اختبار فشل: ${d.detail || ''}`, cause: 'الإرسال على بريد الدعم فشل.', fix: 'راجع RESEND_API_KEY وحالة الدومين في Resend، ثم أعد الاختبار.' };
+    if (ageH > 48) return { status: 'warn', message: `آخر اختبار ناجح من ${Math.round(ageH)} ساعة`, cause: 'الكرون ماشتغلش في آخره.', fix: 'راجع جدول الكرون في Vercel.' };
+    return { message: `آخر اختبار ناجح: ${at}` };
+  });
+
   await run(checks, 'vercel', 'بيئة التشغيل', async () => {
     const env = process.env.VERCEL_ENV ? `Vercel (${process.env.VERCEL_ENV})` : process.env.NETLIFY ? `Netlify (${process.env.CONTEXT || 'production'})` : 'غير معروفة';
     return { message: `البيئة: ${env}. ملاحظة: أي عملية بتتقطع بعد 60 ثانية (يؤثر على رفع التسجيلات الكبيرة).` };

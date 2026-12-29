@@ -4,6 +4,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { MapPin, Mail, Phone, Clock, MessageSquare, Send, Youtube, Facebook } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO, SUPPORT_WHATSAPP, SUPPORT_HOURS } from "@/lib/contact";
 
 export default function ContactUsPage() {
   return (
@@ -27,9 +28,9 @@ export default function ContactUsPage() {
           <div className="space-y-6 pt-6">
             <h2 className="text-3xl font-black text-zinc-800 border-r-8 border-accent pr-4">بيانات التواصل</h2>
             <div className="space-y-4">
-              <ContactItem icon={Mail} label="البريد الإلكتروني" value="support@fahemt.online" />
-              <ContactItem icon={MessageSquare} label="واتساب" value="@fahemt.online" />
-              <ContactItem icon={Clock} label="مواعيد العمل" value="الأحد - الخميس (10 ص - 6 م)" />
+              <ContactItem icon={Mail} label="البريد الإلكتروني" value={<a href={SUPPORT_MAILTO} className="underline">{SUPPORT_EMAIL}</a>} />
+              <ContactItem icon={MessageSquare} label="واتساب" value={SUPPORT_WHATSAPP} />
+              <ContactItem icon={Clock} label="مواعيد العمل" value={SUPPORT_HOURS} />
             </div>
           </div>
         </div>

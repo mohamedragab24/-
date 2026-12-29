@@ -2,6 +2,7 @@
 "use client";
 
 import Link from "next/link";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { doc } from "firebase/firestore";
 import { 
@@ -17,6 +18,7 @@ import {
   MessageSquare,
   Globe,
   RefreshCcw,
+  Mail,
   Phone,
   Instagram,
   Twitter,
@@ -84,6 +86,16 @@ export function Footer() {
             <h4 className="font-black text-xl text-white">المساعدة</h4>
             <ul className="space-y-4">
               <FooterLink href="/contact-us" icon={Phone} label="اتصل بنا" />
+              <li>
+                <a
+                  href={SUPPORT_MAILTO}
+                  className="text-white/90 hover:text-white font-bold text-md flex items-center gap-3 transition-colors group"
+                  dir="ltr"
+                >
+                  <Mail size={18} className="text-white/70 group-hover:text-white transition-colors" />
+                  {SUPPORT_EMAIL}
+                </a>
+              </li>
               <FooterLink href="/support" icon={HelpCircle} label="الأسئلة الشائعة" />
               <FooterLink href="/jobs" icon={Briefcase} label="الوظائف" />
             </ul>
