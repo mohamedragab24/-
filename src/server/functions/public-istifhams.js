@@ -13,11 +13,48 @@ const PUBLIC_FIELDS = [
   'title', 'description', 'category', 'subCategory', 'optionCategory', 'duration', 'type', 'meetingTime',
 ];
 
+/** كاش قصير (60 ثانية، 50 مدخل) — الدالة مفتوحة للزوار فمينفعش كل نداء يعمل قراءة كاملة. */
+const CACHE_TTL_MS = 60 * 1000;
+const CACHE_MAX = 50;
+const _cache = new Map();
+function cacheGet(key) {
+  const hit = _cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) { _cache.delete(key); return null; }
+  return hit.rows;
+}
+function cacheSet(key, rows) {
+  if (_cache.size >= CACHE_MAX) _cache.delete(_cache.keys().next().value);
+  _cache.set(key, { at: Date.now(), rows });
+}
+
+/** تعبئة offersCount المخزّن (يستدعيها cron التنظيف) — بحد أقصى 50 استفهام لكل تشغيل. */
+async function backfillOffersCounts(max = 50) {
+  const snap = await db.collection('istifhams').where('status', '==', 'active').limit(max).get();
+  let updated = 0;
+  for (const d of snap.docs) {
+    const x = d.data() || {};
+    // نعيد المزامنة كل ساعة على الأكثر، وبحد أقصى 50 مستند لكل تشغيل
+    if (Number(x.offersCountSetAt || 0) && Date.now() - Number(x.offersCountSetAt) < 60 * 60 * 1000) continue;
+    try {
+      const c = await db.collection('istifhams').doc(d.id).collection('offers').count().get();
+      await d.ref.set({ offersCount: Number(c.data()?.count || 0), offersCountSetAt: Date.now() }, { merge: true });
+      updated++;
+    } catch (e) { console.error('offersCount backfill failed', d.id, e?.message || e); }
+  }
+  return { checked: snap.size, updated };
+}
+exports._backfillOffersCounts = backfillOffersCounts;
+
 exports.listPublicIstifhams = onCall(async (request) => {
   const rawLimit = Number(request.data?.limit || 60);
   const max = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 60, 1), 100);
   const category = String(request.data?.category || '').trim();
   const search = String(request.data?.search || '').trim().toLowerCase().slice(0, 60);
+
+  const cacheKey = `${max}|${category}|${search}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return { ok: true, rows: cached, cached: true };
 
   let q = db.collection('istifhams').where('status', '==', 'active');
   if (category) q = q.where('category', '==', category);
@@ -36,18 +73,16 @@ exports.listPublicIstifhams = onCall(async (request) => {
     row.createdAtMs = Date.parse(row.createdAt);
     rows.push(row);
   }
-  // عدد العروض: من الحقل المحفوظ، وإلا نعده (بسقف 40 استعلام) عشان الصفحة تفضل سريعة
-  await Promise.all(rows.slice(0, 40).map(async (row, i) => {
+  // عدد العروض: من الحقل المحفوظ على المستند فقط — مفيش أي count() لكل صف في مسار مفتوح للزوار.
+  // اللي مش متسجل بيتملى من cron التنظيف (_backfillOffersCounts) بحد أقصى لكل تشغيل.
+  for (let i = 0; i < rows.length; i++) {
     const stored = Number(snap.docs[i]?.data()?.offersCount);
-    if (Number.isFinite(stored) && stored > 0) { row.offersCount = stored; return; }
-    try {
-      const c = await db.collection('istifhams').doc(row.id).collection('offers').count().get();
-      row.offersCount = Number(c.data()?.count || 0);
-    } catch (_) { row.offersCount = 0; }
-  }));
+    rows[i].offersCount = Number.isFinite(stored) && stored > 0 ? stored : 0;
+  }
 
   let out = rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
   if (search) out = out.filter((r) => `${r.title || ''} ${r.description || ''}`.toLowerCase().includes(search));
-  if (rows.length > 40) out = out.map((r) => ({ ...r, offersCount: Number(r.offersCount || 0) }));
-  return { ok: true, rows: out.slice(0, max) };
+  const finalRows = out.slice(0, max);
+  cacheSet(cacheKey, finalRows);
+  return { ok: true, rows: finalRows };
 });
