@@ -19,6 +19,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 import { useToast } from "@/hooks/use-toast";
 import { Video, FileText, ClipboardList, Radio, Users, Loader2, Trash2, Upload, Snowflake, Smartphone, ShieldCheck, Plus, UserMinus, Send, AlertTriangle, ArrowRight, UserPlus, ShieldPlus, Pencil } from "lucide-react";
 import { SubscriptionPanel } from "@/components/groups/subscription";
+import { FreeSpacePanel } from "@/components/groups/free-space-panel";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee, uploadGroupFile, GROUP_MIN_PREPAID } from "@/lib/groups";
 
 const AppOnlyNotice = ({ what }: { what: string }) => (
@@ -108,6 +109,23 @@ export default function GroupDetailPage() {
       } finally { setProgress(null); if (videoInput.current) videoInput.current.value = ""; if (fileInput.current) fileInput.current.value = ""; }
     }, "تم رفع المحتوى");
   };
+
+  // WEB-13: كل محتوى المجموعة في قايمة واحدة بحجمه وتاريخه للوحة «تفريغ مساحة»
+  const freeItems = useMemo(() => {
+    const map = (kind: string, arr: any[]) => (arr || []).map((x: any) => ({
+      kind: kind as any,
+      id: x.id,
+      title: x.title || x.name || x.id,
+      size: Number(x.size || 0),
+      at: x.createdAt?.toDate ? x.createdAt.toDate().toISOString() : (x.createdAt || ""),
+    }));
+    return [
+      ...map("videos", videos || []),
+      ...map("files", files || []),
+      ...map("recordings", recordings || []),
+      ...map("quizzes", quizzes || []),
+    ];
+  }, [videos, files, recordings, quizzes]);
 
   const removeContent = (kind: string, cid: string) => {
     if (!confirm("حذف هذا المحتوى نهائيًا؟")) return;
@@ -207,6 +225,8 @@ export default function GroupDetailPage() {
       )}
 
       {owner && <SubscriptionPanel key={`${g.subscription?.planId}_${g.subscription?.periodEnd}_${g.status}`} groupId={id} />}
+
+      {owner && <FreeSpacePanel groupId={id} items={freeItems as any} />}
 
       {active && (liveSessions || []).length > 0 && (
         <div className="bg-emerald-50 border-2 border-emerald-200 rounded-3xl p-5 text-right space-y-2">
