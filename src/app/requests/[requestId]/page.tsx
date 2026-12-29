@@ -15,14 +15,12 @@ import {
   FileText, 
   Loader2, 
   Zap, 
-  CreditCard,
   ChevronRight,
   ShieldCheck,
   AlertCircle,
   MessageSquare,
   Star,
   Send,
-  Edit3
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -167,13 +165,14 @@ export default function RequestDetailsPage() {
 
                 {!isOwner && isMufhem && request.status === 'active' && !myOffer && (
                   <div className="pt-10 space-y-2">
-                    <Button 
+                    <ActionButton
+                      block
+                      label="قدّم عرضك"
+                      detail="اختر سعرك وموعدك"
                       disabled={genderBlocked}
                       onClick={() => router.push(`/requests/${requestId}/make-offer`)}
-                      className={`w-full h-20 rounded-[2rem] text-2xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all ${genderBlocked ? 'opacity-40 hover:scale-100' : ''}`}
-                    >
-                      <Zap className="ml-2" /> قدم عرضك الآن
-                    </Button>
+                      className="h-20 rounded-[2rem] text-2xl bg-primary shadow-2xl hover:scale-[1.02] transition-all"
+                    />
                     {genderBlocked && <p className="text-center text-sm font-black text-red-600">لا يمكنك تقديم عرض لهذا المستخدم</p>}
                   </div>
                 )}
@@ -241,13 +240,13 @@ export default function RequestDetailsPage() {
 
                 {isOwner && request.status === 'paid' && (
                   <div className="pt-6">
-                    <Button variant="outline" className="w-full h-14 rounded-2xl font-black" onClick={async () => {
+                    <ActionButton block variant="outline" label="أكّد اكتمال الجلسة" detail="حصة المفهم تتحول محجوزة" className="h-14 rounded-2xl" onClick={async () => {
                       try {
                         const { firebaseApp } = initializeFirebase();
                         await httpsCallable(getFunctions(firebaseApp, "us-central1"), "completeIstifham")({ requestId });
                         toast({ title: "تم تأكيد اكتمال الجلسة", description: "حصة المفهم بقت محجوزة في مستحقاته وتتحرر بعد 14 يومًا من انتهاء الجلسة إذا مفيش شكوى." });
                       } catch (e: any) { toast({ variant: "destructive", title: "تعذر التأكيد", description: e?.message }); }
-                    }}>تأكيد اكتمال الجلسة</Button>
+                    }} />
                   </div>
                 )}
 
@@ -260,7 +259,7 @@ export default function RequestDetailsPage() {
                     <p className="text-blue-600 font-bold italic">"{myOffer.details}"</p>
                     <div className="pt-4 border-t border-blue-100 flex justify-between items-center text-blue-800 font-black">
                       <span>سعرك: {myOffer.amount} ج.م</span>
-                      <Button variant="ghost" onClick={()=>router.push(`/requests/${requestId}/make-offer`)} className="text-blue-600 hover:bg-blue-100"><Edit3 size={16} className="ml-2"/> تعديل العرض</Button>
+                      <ActionButton label="عدّل العرض" detail="قبل قبول المستفهم" variant="ghost" size="sm" onClick={()=>router.push(`/requests/${requestId}/make-offer`)} className="text-blue-600 hover:bg-blue-100" />
                     </div>
                   </div>
                 )}
@@ -297,8 +296,8 @@ export default function RequestDetailsPage() {
                                 </div>
                               </div>
                               <div className="flex flex-col gap-2 w-full md:w-auto">
-                                <Button onClick={() => acceptOffer(offer)} className="bg-green-600 hover:bg-green-700 h-12 rounded-xl font-black">قبول وبدء</Button>
-                                <Button variant="outline" onClick={() => router.push('/messages')} className="h-12 rounded-xl font-black border-primary text-primary">استفسار</Button>
+                                <ActionButton label="اقبل وابدأ" detail={`${offer.amount} ج.م`} onClick={() => acceptOffer(offer)} className="bg-green-600 hover:bg-green-700 rounded-xl" />
+                                <ActionButton label="استفسر" detail="افتح المحادثة" variant="outline" onClick={() => router.push('/messages')} className="rounded-xl border-primary text-primary" />
                               </div>
                             </CardContent>
                           </Card>
@@ -332,12 +331,13 @@ export default function RequestDetailsPage() {
                         <span className="text-4xl font-black text-primary">{request.amount} <span className="text-lg">ج.م</span></span>
                       </div>
 
-                      <Button 
-                        onClick={() => router.push(`/checkout/${requestId}`)} 
-                        className="w-full h-24 rounded-[2.5rem] bg-blue-600 hover:bg-blue-700 text-white font-black text-2xl shadow-2xl shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-95 flex items-center gap-4"
-                      >
-                        <CreditCard size={32} /> إتمام الدفع وفتح المحاضرة
-                      </Button>
+                      <ActionButton
+                        block
+                        label="أتمم الدفع"
+                        detail={`${request.amount} ج.م — يفتح المحاضرة بعد التأكيد`}
+                        onClick={() => router.push(`/checkout/${requestId}`)}
+                        className="h-24 rounded-[2.5rem] bg-blue-600 hover:bg-blue-700 text-white text-2xl shadow-2xl shadow-blue-600/30 transition-all hover:scale-[1.02] active:scale-95"
+                      />
                     </div>
                   </div>
                 )}
@@ -351,12 +351,12 @@ export default function RequestDetailsPage() {
                       <h4 className="text-3xl font-black text-green-900">المحاضرة مدفوعة وجاهزة!</h4>
                       <p className="text-lg text-green-700 font-bold">تم تأمين الرصيد بنجاح. اضغط أدناه للدخول للغرفة المباشرة.</p>
                     </div>
-                    <Button 
-                      onClick={() => { window.location.href = `fahmny://meeting/${request.id}`; }} 
-                      className="h-20 px-16 rounded-[2rem] bg-green-600 hover:bg-green-700 font-black text-2xl shadow-2xl shadow-green-600/20 transition-all hover:scale-105"
-                    >
-                      دخول المحاضرة الآن
-                    </Button>
+                    <ActionButton
+                      label="ادخل المحاضرة"
+                      detail="تفتح في التطبيق"
+                      onClick={() => { window.location.href = `fahmny://meeting/${request.id}`; }}
+                      className="h-20 rounded-[2rem] bg-green-600 hover:bg-green-700 text-2xl shadow-2xl shadow-green-600/20 transition-all hover:scale-105"
+                    />
                   </div>
                 )}
               </CardContent>

@@ -39,20 +39,23 @@ export interface ActionButtonProps extends Omit<ButtonProps, "children"> {
   detail?: React.ReactNode;
   /** يمنع اللف ويتقطع بدل ما يطول — للاستخدام في صف أزرار ضيق. */
   compact?: boolean;
+  /** الزر ياخد عرض الحاوية (للأزرار الأساسية الكبيرة) — max-width بيتشال. */
+  block?: boolean;
 }
 
 const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
-  ({ label, detail, className, compact, ...props }, ref) => {
+  ({ label, detail, className, compact, block, ...props }, ref) => {
     if (process.env.NODE_ENV !== "production") {
       const problems = validateActionLabel(label);
       if (problems.length) console.warn(`[SHR-32] ${problems.join(" · ")} → «${label}»`);
     }
     return (
-      <span className="inline-flex flex-col items-start gap-1">
+      <span className={cn("flex flex-col items-start gap-1", block ? "w-full" : "inline-flex")}>
         <Button
           ref={ref}
           className={cn(
-            "h-auto min-h-10 w-auto max-w-[220px] whitespace-normal text-right leading-5",
+            "h-auto min-h-10 whitespace-normal text-right leading-5",
+            block ? "w-full max-w-none" : "w-auto max-w-[220px]",
             "rounded-xl font-black",
             className,
           )}
