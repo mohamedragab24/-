@@ -79,7 +79,10 @@ export default {
 
     // محتوى المجموعات خاص: لا يُقرأ ولا يُرفع ولا يُحذف عبر الـ Worker.
     // الرفع والمشاهدة عبر روابط مؤقتة موقّعة من Cloud Functions فقط.
-    if (key.startsWith("groups/")) {
+    // SHR-03: التسجيل للمنصة وحدها. تسجيلات الجلسات (sessions/) والاجتماعات (meetings/) ومحتوى
+    // المجموعات (groups/) ممنوع الوصول لها مباشرة: GET و PUT بيرجعوا 403، والقراءة برابط موقّع
+    // قصير (15 دقيقة) من Cloud Functions للأدمن فقط.
+    if (key.startsWith("groups/") || key.startsWith("sessions/") || key.startsWith("meetings/")) {
       return json({ success: false, error: "private" }, 403);
     }
 

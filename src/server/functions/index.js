@@ -945,7 +945,7 @@ exports.getAgoraMeetingToken = onCall(async (request) => {
         await meetingSnap.ref.update({ [`meetingJoins.${side}`]: Date.now() }).catch(() => {});
         const joined = { ...(meeting.meetingJoins || {}), [side]: Date.now() };
         if (joined.mustafhem && joined.mufhem && !(meeting.recordingOpen || meeting.recordingStopped || meeting.recordingJob)) {
-          await require('./session')._ensureIstifhamRecording(requestId);
+          await require('./session-recordings')._ensureIstifhamRecording(requestId);
         }
       }
     } catch (e) { console.error('auto-start istifham recording failed', requestId, e); }
@@ -1119,6 +1119,13 @@ Object.assign(exports, require('./security'));
 Object.assign(exports, require('./istifham'));
 Object.assign(exports, require('./session'));
 Object.assign(exports, require('./refunds'));
+// SHR-01…12 · SHR-31 · SHR-32 — الجلسات والشكاوى والاسترداد (ملفات موديول منفصلة، بتتقدّم على أي دالة بنفس الاسم)
+Object.assign(exports, require('./session-shared'));
+Object.assign(exports, require('./session-recordings'));
+Object.assign(exports, require('./session-complaints'));
+Object.assign(exports, require('./session-money'));
+Object.assign(exports, require('./refund-core'));
+Object.assign(exports, require('./refund-policy'));
 Object.assign(exports, require('./progress'));
 Object.assign(exports, require('./course-quizzes'));
 Object.assign(exports, require('./course-files'));

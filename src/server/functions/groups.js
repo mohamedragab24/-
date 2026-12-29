@@ -20,7 +20,8 @@ const PRICE_PER_GB_WEEK = 5;       // جنيه / جيجا / أسبوع
 const PRICE_PER_STUDENT_WEEK = 10; // جنيه / مستفهم / أسبوع
 const MIN_PREPAID = 100;           // أقل رصيد لإضافة طلاب بعد رفع محتوى
 const FREEZE_AFTER_HOURS = 48;
-const PURGE_AFTER_DAYS = 7;
+// SHR-31: مفيش رقم احتفاظ ثابت في الكود — بيُقرأ من settings/groupPricing.retentionDays (group-plans.js)
+const GROUP_PRICING_DEFAULTS = { retentionDays: 30 };
 const GB = 1024 * 1024 * 1024;
 const CONTENT_KINDS = ['videos', 'files', 'quizzes'];
 const TZ = 'Africa/Cairo';
@@ -469,15 +470,9 @@ exports.startGroupSession = onCall(async (request) => {
     }
   } catch (e) { console.error('session notify failed', e); }
   // التسجيل يتم عبر «بوت فهمت» (ينضم للقناة كمشاهد خفي ويسجّل الجلسة كاملة ثم يرفعها إلى R2) — لا يحتاج أي إجراء من المدير أو الطلاب.
-  let recordingWarning = '';
-  try {
-    const state = await require('./recorder-bot').dispatchRecording({ kind: 'group', groupId: id, sessionId: doc.id, title });
-    await doc.update({ recordingJob: state, recordingMode: state.mode, recordingBotJob: state.jobId || '' });
-  } catch (e) {
-    recordingWarning = String(e?.message || e).slice(0, 300);
-    console.error('recorder bot dispatch failed', e);
-    await doc.update({ recordingError: recordingWarning });
-  }
+  // SHR-01: بوت واحد على السيرفر، محاولة + إعادة واحدة، وفشل ⇒ recordingFailed + إشعار إدارة فوري
+  const rec = await require('./session-recordings')._startRecordingFor({ kind: 'group', groupId: id, sessionId: doc.id, title });
+  const recordingWarning = rec.ok ? '' : String(rec.error || '');
   return { ok: true, sessionId: doc.id, room: `Fahimni_group_${id}_${doc.id}`, recordingWarning };
 });
 
@@ -492,6 +487,8 @@ exports.endGroupSession = onCall(async (request) => {
   const d = s.data();
   // إنهاء الاجتماع: يُحذف من المجموعة فيختفي عند الجميع (والمتصلون يُخرَجون تلقائيًا من التطبيق)،
   // ويُحذف إشعار «بدأت جلسة» من كل الأعضاء. التسجيل (إن وُجد) يبقى في «الجلسات المسجلة».
+  // SHR-04: ended_at الرسمي + نافذة شكوى 24 ساعة في سجل أرشيف الجلسة قبل ما تختفي من عرض الأعضاء
+  await require('./session-recordings')._archiveGroupSession({ groupId: ref.id, sessionId: sid, title: d.title, room: d.room, record: d.record !== false });
   await sRef.delete();
   try {
     const members = await ref.collection('members').get();
@@ -765,8 +762,9 @@ exports.groupFreezeAndPurge = onSchedule({ schedule: 'every 1 hours', timeZone: 
       const fresh = (await g.ref.get()).data();
       if (!fresh) continue;
       if (fresh.status === 'active' && fresh.freezeAt) {
-        await g.ref.update({ status: 'frozen', frozenAt: FV.serverTimestamp(), purgeAt: TS.fromMillis(Date.now() + PURGE_AFTER_DAYS * 24 * 3600 * 1000) });
-        await notify(d.ownerUid, 'تم تجميد مجموعتك', `تم تجميد «${d.name}» لعدم سداد الرسوم. ادفع خلال ${PURGE_AFTER_DAYS} أيام لاسترجاعها وإلا ستُحذف نهائيًا.`, { type: 'group_frozen', groupId: g.id }, `gfrozen_${g.id}`);
+        const purgeDays = Number((await db.collection('settings').doc('groupPricing').get()).data()?.retentionDays || GROUP_PRICING_DEFAULTS.retentionDays);
+        await g.ref.update({ status: 'frozen', frozenAt: FV.serverTimestamp(), purgeAt: TS.fromMillis(Date.now() + purgeDays * 24 * 3600 * 1000) });
+        await notify(d.ownerUid, 'تم تجميد مجموعتك', `تم تجميد «${d.name}» لعدم سداد الرسوم. ادفع خلال ${purgeDays} يومًا لاسترجاعها وإلا ستُحذف نهائيًا.`, { type: 'group_frozen', groupId: g.id }, `gfrozen_${g.id}`);
         const members = await g.ref.collection('members').get();
         for (const m of members.docs) await notify(m.id, 'المجموعة متوقفة مؤقتًا', `مجموعة «${d.name}» متوقفة مؤقتًا.`, { type: 'group_frozen', groupId: g.id }, `gfrozen_${g.id}`);
       } else if (fresh.status === 'frozen' && fresh.purgeAt?.toMillis?.() <= Date.now()) {

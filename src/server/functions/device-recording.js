@@ -49,7 +49,8 @@ async function resolveTarget(uid, data) {
     const r = (await ref.get()).data();
     if (!r) throw new HttpsError('not-found', 'المحاضرة غير موجودة');
     if (!bot && uid !== r.mufhemId && uid !== r.mustafhemId && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'لست من أطراف هذه المحاضرة');
-    return { kind, requestId, ref, r, key: `sessions/${requestId}/${requestId}.mp4` };
+    // SHR-03: مفتاح عشوائي لكل ملف — مفيش تخمين لمسار التسجيل
+    return { kind, requestId, ref, r, key: await require('./session-recordings')._sessionRecordingKey(requestId) };
   }
   // مجموعة: من يملك صلاحية إدارة الجلسات
   const gid = String(data?.groupId || '').trim();
