@@ -7,7 +7,7 @@
  * - المحفظة ممنوعة كوسيلة دفع: أي محاولة لإضافتها تُرفض.
  */
 const admin = require('firebase-admin');
-const { seal, open, mask, encryptionAvailable, isSealed } = require('./crypto');
+const { seal, open, openWithStatus, mask, encryptionAvailable, isSealed, getKey } = require('./crypto');
 const { loadPaymentSettings, resetPaymentSettingsCache, isForbiddenMethod, paymobReadiness } = require('./settings');
 
 const DOC = 'payments';
@@ -28,10 +28,15 @@ async function getAdminSettings() {
   const ready = paymobReadiness(cfg);
   const paymobRaw = raw.paymob || {};
   const secrets = {};
+  let decryptFailed = false;
   SECRET_FIELDS.forEach((f) => {
     const stored = str(paymobRaw[f]);
-    const value = stored ? open(stored) : '';
-    secrets[f] = { configured: Boolean(value), masked: value ? mask(value) : '', storedEncrypted: isSealed(stored) };
+    const { value, error } = stored ? openWithStatus(stored) : { value: '', error: '' };
+    if (error === 'decrypt-failed' || error === 'no-key') decryptFailed = true;
+    secrets[f] = {
+      configured: Boolean(value), masked: value ? mask(value) : '', storedEncrypted: isSealed(stored),
+      error: error || '', needsReentry: error === 'decrypt-failed' || error === 'no-key',
+    };
   });
   return {
     ok: true,
@@ -54,7 +59,14 @@ async function getAdminSettings() {
       enabled: cfg.ingest.enabled,
       secrets: cfg.ingest.secrets.map((s) => ({ id: s.id, status: s.status, masked: mask(s.secret), addedAt: s.addedAt, deprecatedAt: s.deprecatedAt })),
     },
-    encryption: { available: encryptionAvailable() },
+    encryption: {
+      available: encryptionAvailable(),
+      source: getKey().source, // env | service-account | missing
+      decryptFailed,
+      note: decryptFailed
+        ? 'فيه مفاتيح متخزّنة مش بتتفك بمفتاح التشفير الحالي — لازم تتكتب تاني من الشاشة.'
+        : '',
+    },
     updatedAtMs: Number(raw.updatedAtMs || 0),
   };
 }
@@ -98,7 +110,7 @@ async function saveAdminSettings(patch = {}, actorUid = '') {
   if (p.secrets && typeof p.secrets === 'object') {
     const incoming = Object.entries(p.secrets).filter(([k, v]) => SECRET_FIELDS.includes(k) && str(v) && !str(v).includes('•'));
     if (incoming.length && !encryptionAvailable()) {
-      const err = new Error('تشفير المفاتيح غير متاح: اضبط PAYMENTS_SETTINGS_KEY (32 بايت hex أو base64) قبل حفظ أي مفتاح');
+      const err = new Error('تشفير المفاتيح غير متاح: مفيش لا PAYMENTS_SETTINGS_KEY ولا FIREBASE_SERVICE_ACCOUNT_JSON في البيئة، فمفيش مفتاح يتشتق منه. ضبط أي واحد منهم يكفي.');
       err.code = 'config/encryption-key-missing';
       throw err;
     }

@@ -70,6 +70,29 @@ function open(sealed) {
 
 const isSealed = (v) => String(v || '').startsWith('v1:');
 
+/**
+ * فك التشفير مع حالة واضحة: { value, error }.
+ * error: '' | 'no-key' | 'decrypt-failed' | 'plaintext'
+ * الفرق مهم في الشاشة: قيمة متخزّنة بلا مفتاح مطابق = لازم إعادة إدخال، مش «غير مضبوط».
+ */
+function openWithStatus(sealed) {
+  const s = String(sealed || '');
+  if (!s) return { value: '', error: '' };
+  if (!s.startsWith('v1:')) return { value: s, error: 'plaintext' };
+  const { key } = getKey();
+  if (!key) return { value: '', error: 'no-key' };
+  const [, ivB64, tagB64, dataB64] = s.split(':');
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    d.setAuthTag(Buffer.from(tagB64, 'base64'));
+    const value = Buffer.concat([d.update(Buffer.from(dataB64, 'base64')), d.final()]).toString('utf8');
+    return { value, error: '' };
+  } catch (e) {
+    console.error('payments secret decrypt failed', e?.message);
+    return { value: '', error: 'decrypt-failed' };
+  }
+}
+
 /** شكل مقنّع للعرض: آخر 4 حروف فقط. */
 function mask(secret) {
   const s = String(secret || '');
@@ -78,4 +101,4 @@ function mask(secret) {
   return `${'•'.repeat(Math.min(12, s.length - 4))}${s.slice(-4)}`;
 }
 
-module.exports = { seal, open, mask, isSealed, encryptionAvailable, getKey };
+module.exports = { seal, open, openWithStatus, mask, isSealed, encryptionAvailable, getKey };

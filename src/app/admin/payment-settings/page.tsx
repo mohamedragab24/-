@@ -129,6 +129,15 @@ export default function PaymentSettingsPage() {
         </CardContent>
       </Card>
 
+      {s.encryption?.decryptFailed && (
+        <Card className="rounded-3xl border-2 border-red-300 bg-red-50">
+          <CardContent className="flex items-start gap-2 p-4 text-sm font-bold text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4" />
+            {s.encryption?.note || "فيه مفاتيح متخزّنة مش بتتفك بمفتاح التشفير الحالي — لازم تتكتب تاني من الشاشة."}
+          </CardContent>
+        </Card>
+      )}
+
       {!s.encryption?.available && (
         <Card className="rounded-3xl border-2 border-red-300 bg-red-50">
           <CardContent className="flex items-start gap-2 p-4 text-sm font-bold text-red-800">
