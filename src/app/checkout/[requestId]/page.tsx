@@ -4,7 +4,7 @@
 import { useState, useEffect, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
-import { doc, collection, getDocs } from "firebase/firestore";
+import { doc, collection, getDocs, query, where } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -33,8 +33,9 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { PaymentMethodPicker } from "@/components/payment/payment-method-picker";
 
-type PaymentMethod = 'wallet' | 'e-wallet' | 'card';
+type PaymentMethod = 'e-wallet' | 'card';
 
 function CheckoutContent() {
   const params = useParams();
@@ -46,13 +47,20 @@ function CheckoutContent() {
   const firestore = useFirestore();
   const { toast } = useToast();
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('wallet');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('e-wallet');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [walletBalance, setWalletBalance] = useState(0);
+  // WEB-03: وسائل الدفع الخارجية بس (مفيش دفع من رصيد داخلي)
+  const [methods, setMethods] = useState<any[]>([]);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [agreedRefund, setAgreedRefund] = useState(false);
-  const [showInvoice, setShowInvoice] = useState(false);
-  const [invoiceData, setInvoiceData] = useState<any>(null);
+
+  // WEB-03: وسائل الدفع الخارجية المفعّلة من السيرفر (مفيش أي وسيلة داخلية)
+  useEffect(() => {
+    if (!firestore) return;
+    getDocs(query(collection(firestore, "paymentMethods"), where("active", "==", true)))
+      .then((snap) => setMethods(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .catch(() => setMethods([]));
+  }, [firestore]);
 
   const requestRef = useMemoFirebase(() => {
     if (!firestore || !requestId) return null;
@@ -101,21 +109,12 @@ function CheckoutContent() {
     try {
       // الدفع يتم في السيرفر: خصم من المحفظة + تسجيل 20% للمنصة و80% للمفهم
       const { firebaseApp } = initializeFirebase();
-      const paid: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId });
-      const invoiceNumber = paid?.data?.invoiceNumber || `INV-${Date.now()}`;
-      
-      setInvoiceData({
-        number: invoiceNumber,
-        date: new Date().toLocaleDateString('ar-EG'),
-        customerName: user.displayName || "عميل فهمت",
-        customerEmail: user.email,
-        productName: request.title,
-        price: totalToPay,
-        status: 'مدفوع'
-      });
-
-      toast({ title: "تم الدفع بنجاح!" });
-      setShowInvoice(true);
+      // SHR-14: مفيش إيصال ولا فاتورة — رقم عملية المزوّد بيظهر في «مدفوعاتي» و«عمليات الدفع الخاصة بي»
+      const paid: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
+      const res = paid?.data || paid || {};
+      if (res?.checkoutUrl) { window.location.href = res.checkoutUrl; return; }
+      toast({ title: "تم تسجيل عملية الدفع", description: "بتتأكد خلال لحظات وتظهر في «مدفوعاتي» برقم عملية المزوّد." });
+      window.location.href = "/payments";
     } catch (e: any) {
       toast({ variant: "destructive", title: "خطأ في الدفع", description: e?.message && e.message !== "internal" ? e.message : undefined });
     } finally {
@@ -125,65 +124,6 @@ function CheckoutContent() {
 
   if (isRequestLoading) return <div className="p-20 text-center animate-pulse font-black">جاري التحميل...</div>;
   if (!request) return <div className="p-20 text-center font-bold text-red-500">الاستفهام غير موجود.</div>;
-
-  if (showInvoice && invoiceData) {
-    return (
-      <div className="p-6 md:p-10 max-w-3xl mx-auto space-y-10" dir="rtl">
-        <Card className="rounded-[3rem] shadow-2xl border-4 border-primary/10 bg-white overflow-hidden p-8 md:p-12 space-y-10">
-          <div className="flex justify-between items-start border-b pb-8">
-            <div className="space-y-1">
-              <h2 className="text-3xl font-black text-primary">فاتورة إلكترونية</h2>
-              <p className="text-zinc-400 font-bold">رقم: {invoiceData.number}</p>
-            </div>
-            <div className="text-3xl font-black text-zinc-900">فهمت.</div>
-          </div>
-          
-          <div className="grid grid-cols-2 gap-8 text-right">
-            <div>
-              <Label className="text-zinc-400 font-black text-[10px] uppercase">العميل</Label>
-              <p className="font-black text-lg">{invoiceData.customerName}</p>
-              <p className="text-xs text-zinc-500 font-medium">{invoiceData.customerEmail}</p>
-            </div>
-            <div className="text-left">
-              <Badge className="bg-green-100 text-green-600 text-lg px-6 py-1 font-black">مدفوع</Badge>
-              <p className="text-xs text-zinc-400 font-bold mt-2">{invoiceData.date}</p>
-            </div>
-          </div>
-
-          <div className="bg-zinc-50 rounded-2xl p-8 border-2 border-dashed">
-            <table className="w-full text-right">
-              <thead>
-                <tr className="text-zinc-400 text-xs font-black uppercase border-b pb-4">
-                  <th className="pb-4">الوصف</th>
-                  <th className="pb-4 text-left">المبلغ</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="text-xl font-black text-zinc-800">
-                  <td className="pt-6">{invoiceData.productName}</td>
-                  <td className="pt-6 text-left">{invoiceData.price} ج.م</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div className="pt-6 flex justify-between items-center px-4">
-            <span className="text-xl font-bold text-zinc-500">الإجمالي النهائي</span>
-            <span className="text-4xl font-black text-primary">{invoiceData.price} ج.م</span>
-          </div>
-
-          <div className="pt-8 border-t space-y-4">
-            <Button onClick={() => { window.location.href = `fahmny://meeting/${requestId}`; }} className="w-full h-20 rounded-[2rem] font-black text-2xl bg-primary shadow-xl hover:scale-[1.02] transition-all">
-              الانتقال للمحاضرة المباشرة <ArrowRight className="mr-2 rotate-180" />
-            </Button>
-            <Button variant="ghost" onClick={() => window.print()} className="w-full h-12 rounded-xl font-bold text-zinc-400">
-              <Printer size={18} className="ml-2" /> طباعة الفاتورة
-            </Button>
-          </div>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-10" dir="rtl">
@@ -217,23 +157,9 @@ function CheckoutContent() {
                 اختر وسيلة الدفع <Lock className="text-zinc-300" size={20} />
               </h3>
               
-              <RadioGroup value={paymentMethod} onValueChange={(v: any) => setPaymentMethod(v)} className="grid gap-4">
-                <div className={cn(
-                  "p-8 rounded-[2.5rem] border-4 transition-all cursor-pointer flex items-center justify-between",
-                  paymentMethod === 'wallet' ? 'border-primary bg-primary/5' : 'border-zinc-100 bg-zinc-50'
-                )}>
-                  <div className="flex items-center gap-4">
-                    <div className={cn("p-4 rounded-2xl", paymentMethod === 'wallet' ? 'bg-primary text-white' : 'bg-zinc-200')}>
-                      <Wallet size={32} />
-                    </div>
-                    <div>
-                      <Label className="text-xl font-black cursor-pointer block">محفظة الموقع</Label>
-                      <p className="text-sm font-bold text-zinc-500">رصيدك الحالي: {walletBalance} ج.م</p>
-                    </div>
-                  </div>
-                  <RadioGroupItem value="wallet" id="wallet" className="h-6 w-6" />
-                </div>
-              </RadioGroup>
+              {/* WEB-03 / SHR-18/41: مفيش دفع داخلي من رصيد — الدفع من وسيلة الدفع الخارجية بس */}
+              <PaymentMethodPicker methods={methods} value={paymentMethod} onChange={(v) => setPaymentMethod(v as PaymentMethod)} />
+              {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">لا توجد وسيلة دفع متاحة حاليًا — تواصل مع الدعم.</p>}
             </div>
 
             <div className="space-y-6 p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed">

@@ -35,11 +35,8 @@ async function isAdminCaller(request) {
 async function inspect(uid, me) {
   const blockers = [];
   const warnings = [];
-  const w = (await db.collection('wallets').doc(uid).get()).data() || {};
-  let balance = Number(w.balance);
-  if (!Number.isFinite(balance)) balance = Number(me.balance);
-  balance = round2(Number.isFinite(balance) ? balance : 0);
-  if (balance > 0) blockers.push({ code: 'balance', message: `عندك رصيد ${balance.toFixed(2)} جنيه في المحفظة. اسحبه أو تواصل مع الدعم قبل الحذف.` });
+  // SHR-18/41: مفيش محفظة ولا رصيد مخزّن — فمفيش مانع حذف بسبب رصيد
+  const balance = 0;
 
   const [payouts, topups, groups, ownedCourses, mustafhemReq, mufhemReq] = await Promise.all([
     db.collection('payoutRequests').where('userId', '==', uid).where('status', '==', 'pending').limit(1).get(),
@@ -50,7 +47,7 @@ async function inspect(uid, me) {
     db.collection('istifhams').where('mufhemId', '==', uid).get(),
   ]);
   if (!payouts.empty) blockers.push({ code: 'pending_withdrawal', message: 'عندك طلب سحب لسه قيد التنفيذ. استنى لحد ما يتم.' });
-  if (!topups.empty) blockers.push({ code: 'pending_payment', message: 'عندك عملية شحن قيد المراجعة. استنى لحد ما تتأكد.' });
+  if (!topups.empty) blockers.push({ code: 'pending_payment', message: 'عندك عملية دفع معلّقة قيد المراجعة. استنى لحد ما تتأكد.' });
   const liveGroups = groups.docs.filter((d) => ['active', 'frozen'].includes(d.data().status));
   if (liveGroups.length) blockers.push({ code: 'active_groups', message: `عندك ${liveGroups.length} مجموعة نشطة. لازم تقفلها أو تنقل ملكيتها الأول.` });
   const live = [...mustafhemReq.docs, ...mufhemReq.docs].filter((d) => LIVE_ISTIFHAM.includes(d.data().status));

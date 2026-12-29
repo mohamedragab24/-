@@ -155,7 +155,7 @@ export function Header() {
                       </div>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => router.push('/profile')} className="p-3 rounded-xl font-bold cursor-pointer">الملف الشخصي</DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => router.push('/wallet')} className="p-3 rounded-xl font-bold cursor-pointer">المحفظة</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => router.push('/payments')} className="p-3 rounded-xl font-bold cursor-pointer">مدفوعاتي</DropdownMenuItem>
                       <DropdownMenuItem onClick={() => router.push('/notifications')} className="p-3 rounded-xl font-bold cursor-pointer">الإشعارات</DropdownMenuItem>
                       <DropdownMenuSeparator />
                       {profile?.isAdmin && <DropdownMenuItem onClick={() => router.push('/admin')} className="p-3 rounded-xl font-bold cursor-pointer text-red-600">لوحة المسؤول</DropdownMenuItem>}

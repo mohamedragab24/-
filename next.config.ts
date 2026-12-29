@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
       // كل نطاقات *.vercel.app (الأسماء البديلة والمعاينات) تحوّل للنطاق الرسمي، بدون /api عشان الـcron والـwebhooks
       { source: '/:path((?!api/|_next/).*)', has: [{ type: 'host', value: '(?<h>.+\\.vercel\\.app)' }], destination: 'https://www.fahemt.online/:path', permanent: true },
       { source: '/', has: [{ type: 'host', value: '(?<h>.+\\.vercel\\.app)' }], destination: 'https://www.fahemt.online/', permanent: true },
+      // WEB-01: صفحة المحفظة القديمة بقت «مدفوعاتي/مستحقاتي» — تحويل دائم
+      { source: '/wallet', destination: '/payments', permanent: true },
+      { source: '/wallet/:path*', destination: '/payments', permanent: true },
       { source: '/apk', destination: 'https://github.com/minostore/mp42/releases/latest/download/app-arm64-v8a-release.apk', permanent: false },
     ];
   },

@@ -119,12 +119,8 @@ async function verifiedAccountsFor(waId) {
   return [...found.entries()].map(([uid, u]) => ({ uid, name: u.fullName || u.name || u.displayName || '', publicId: String(u.publicId || '').toLowerCase() }));
 }
 
-async function balanceOf(uid) {
-  const w = await db().collection('wallets').doc(uid).get();
-  const b = Number(w.exists ? w.data()?.balance : NaN);
-  if (Number.isFinite(b)) return Math.round(b * 100) / 100;
-  return null; // بدون محفظة: لا نخمّن
-}
+// SHR-18/41: مفيش محفظة ولا رصيد مخزّن — البوت مايردّش برصيد خالص
+const NO_WALLET_TEXT = 'مفيش محفظة ولا رصيد على فهمت. كل خدمة بتتدفع من وسيلة الدفع مباشرة، وتقدر تشوف مدفوعاتك ومستحقاتك من صفحة «مدفوعاتي» في حسابك.';
 
 async function logBalanceAsk(waId, result) {
   try {
@@ -144,8 +140,8 @@ async function balanceReply(waId, smart) {
   const accs = await verifiedAccountsFor(waId);
   if (accs.length === 0) { await logBalanceAsk(waId, 'refused:none'); return { text: smart.wallet.notLinkedText, awaitId: false }; }
   if (accs.length > 1) { await logBalanceAsk(waId, 'ask_id'); return { text: smart.wallet.askIdText, awaitId: true }; }
-  const bal = await balanceOf(accs[0].uid);
-  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return { text: smart.wallet.notLinkedText, awaitId: false }; }
+  await logBalanceAsk(waId, 'no_wallet');
+  return { text: NO_WALLET_TEXT, awaitId: false };
   await logBalanceAsk(waId, 'sent');
   return { text: fillReply(smart, accs[0], bal), awaitId: false };
 }
@@ -174,8 +170,8 @@ async function balanceByIdReply(waId, text, smart) {
   const accs = await verifiedAccountsFor(waId);
   const hit = accs.length > 1 || accs.length === 1 ? accs.find((a) => a.publicId && a.publicId === id) : null;
   if (!hit) { await logBalanceAsk(waId, 'id_wrong'); return { text: smart.wallet.notLinkedText, done: false }; }
-  const bal = await balanceOf(hit.uid);
-  if (bal === null) { await logBalanceAsk(waId, 'no_wallet'); return { text: smart.wallet.notLinkedText, done: true }; }
+  await logBalanceAsk(waId, 'no_wallet');
+  return { text: NO_WALLET_TEXT, done: true };
   await logBalanceAsk(waId, 'id_ok');
   return { text: fillReply(smart, hit, bal), done: true };
 }

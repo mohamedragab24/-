@@ -192,7 +192,7 @@ export default function GroupDetailPage() {
         <div className="flex flex-wrap gap-2 pt-2">
           <Badge variant="outline" className="font-black">{g.memberCount || 0}{g.subscription?.students ? ` من ${g.subscription.students}` : ""} طالب</Badge>
           <Badge variant="outline" className="font-black">{formatBytes(g.storageBytes || 0)}{g.subscription?.gb ? ` من ${g.subscription.gb} جيجا` : ""}</Badge>
-          {owner && g.subscription && <Badge variant="outline" className="font-black">{g.subscription.autoRenew && !g.subscription.cancelRequested ? "تجديد تلقائي" : "تجديد يدوي"}</Badge>}
+          {owner && g.subscription && <Badge variant="outline" className="font-black">تجديد يدوي</Badge>}
           {!owner && g.ownerName && <Badge variant="outline" className="font-black">المُفهم: {g.ownerName}</Badge>}
           {myMember?.role === "editor" && <Badge className="font-black bg-primary/10 text-primary hover:bg-primary/10">أنت محرر في هذه المجموعة</Badge>}
         </div>
@@ -202,7 +202,7 @@ export default function GroupDetailPage() {
         <div className="bg-red-50 border-2 border-red-200 rounded-3xl p-6 text-right space-y-2">
           <p className="font-black text-red-700 flex items-center gap-2 justify-end"><Snowflake size={20} /> المجموعة مجمّدة</p>
           <p className="text-sm font-bold text-red-700">{owner ? "تم إيقاف المجموعة لانتهاء الاشتراك. محتواها محفوظ ومخفي مؤقتًا عنك وعن الطلاب. جدّد الاشتراك من اللوحة أدناه لاسترجاعها وإلا سيُحذف محتواها نهائيًا بعد مدة الاحتفاظ." : "هذه المجموعة متوقفة مؤقتًا."}</p>
-          {owner && <Button asChild className="rounded-xl font-black bg-red-600 hover:bg-red-700"><Link href="/wallet">شحن الرصيد</Link></Button>}
+          {owner && <Button asChild className="rounded-xl font-black bg-red-600 hover:bg-red-700"><Link href="/payments">مدفوعاتي</Link></Button>}
         </div>
       )}
 

@@ -41,10 +41,10 @@ function GroupCard({ id, g, owner }: { id: string; g: any; owner: boolean }) {
           <div className="flex flex-wrap gap-2 justify-end text-xs font-black text-zinc-600">
             <span className="bg-zinc-100 rounded-full px-3 py-1">{g?.memberCount || 0}{g?.subscription?.students ? ` من ${g.subscription.students}` : ""} طالب</span>
             <span className="bg-zinc-100 rounded-full px-3 py-1">{formatBytes(g?.storageBytes || 0)}{g?.subscription?.gb ? ` من ${g.subscription.gb} جيجا` : ""}</span>
-            {owner && g?.subscription && <span className={`rounded-full px-3 py-1 ${g.subscription.autoRenew && !g.subscription.cancelRequested ? "bg-emerald-100 text-emerald-700" : "bg-zinc-100"}`}>{g.subscription.autoRenew && !g.subscription.cancelRequested ? "تجديد تلقائي" : "تجديد يدوي"}</span>}
+            {owner && g?.subscription && <span className="rounded-full px-3 py-1 bg-zinc-100">تجديد يدوي</span>}
             {!owner && g?.ownerName && <span className="bg-zinc-100 rounded-full px-3 py-1">المُفهم: {g.ownerName}</span>}
           </div>
-          {frozen && owner && <p className="text-xs font-black text-red-600">المجموعة مجمّدة لعدم سداد الرسوم. ادفع خلال {purge ?? 7} يوم وإلا ستُحذف نهائيًا.</p>}
+          {frozen && owner && <p className="text-xs font-black text-red-600">المجموعة موقوفة لانتهاء الاشتراك. المحتوى محفوظ {purge ?? 30} يوم، جدّد خلالها وإلا ستُحذف نهائيًا.</p>}
           {frozen && !owner && <p className="text-xs font-black text-zinc-500">المجموعة متوقفة مؤقتًا.</p>}
         </CardContent>
       </Card>
@@ -67,7 +67,6 @@ export default function GroupsPage() {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [planId, setPlanId] = useState("");
-  const [autoRenew, setAutoRenew] = useState(false);
   // SHR-27/WEB-04: مفتاح تشغيل فيديو المجموعة
   const [playbackPolicy, setPlaybackPolicy] = useState<string>("mobile_tablet");
   const { data: pricingInfo } = usePricing(createOpen);
@@ -83,8 +82,6 @@ export default function GroupsPage() {
   // للمُفهم: مجموعاتي
   const ownedQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, "groups"), where("ownerUid", "==", user.uid)) : null), [firestore, user]);
   const { data: owned, isLoading: ownedLoading } = useCollection<any>(ownedQuery);
-  const billsQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, "groupBills"), where("ownerUid", "==", user.uid)) : null), [firestore, user]);
-  const { data: bills } = useCollection<any>(billsQuery);
 
   // للمُستفهم: الدعوات + المجموعات المنضم إليها
   const invitesQuery = useMemoFirebase(() => (firestore && user ? query(collection(firestore, "groupInvites"), where("toUid", "==", user.uid)) : null), [firestore, user]);
@@ -93,9 +90,6 @@ export default function GroupsPage() {
   const { data: memberships } = useCollection<any>(membershipsRef);
   const pending = (invites || []).filter((i: any) => i.status === "pending");
 
-  const unpaid = (bills || []).filter((b: any) => b.status === "unpaid");
-  const unpaidTotal = unpaid.reduce((a: number, b: any) => a + Number(b.fee || 0), 0);
-  const estimate = (owned || []).filter((g: any) => g.status === "active").reduce((a: number, g: any) => a + estimateWeeklyFee(g.storageBytes, g.memberCount), 0);
 
   const appGate = useAppGate();
   const create = async (skipGate?: unknown) => {
@@ -103,8 +97,10 @@ export default function GroupsPage() {
     if (skipGate !== true && !appGate.guard("group", () => create(true))) return;
     setBusy("create");
     try {
-      const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc, planId: planId || undefined, autoRenew, renewPlanId: autoRenew ? (planId || undefined) : undefined, playback_policy: playbackPolicy });
-      setCreateOpen(false); setName(""); setDesc(""); setAutoRenew(false);
+      const r = await callGroupFn<{ groupId: string; kind?: string; checkoutUrl?: string }>("createGroup", { name, description: desc, planId: planId || undefined, playback_policy: playbackPolicy });
+      setCreateOpen(false); setName(""); setDesc("");
+      // SHR-19: المجموعة المدفوعة بتتعمل معلّقة لحد ما الدفع يتأكد — بنحوّل على صفحة الدفع
+      if (r?.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
       router.push(`/groups/${r.groupId}`);
     } catch (e: any) { toast({ variant: "destructive", title: "تعذر إنشاء المجموعة", description: fnErrorMessage(e) }); }
     finally { setBusy(null); }
@@ -200,30 +196,18 @@ export default function GroupsPage() {
             <div className="space-y-2"><Label className="font-black">وصف (اختياري)</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} className="rounded-xl border-2" maxLength={500} /></div>
             {pricingInfo && (pricingInfo.trialUsed ? (
               <div className="space-y-2">
-                <Label className="font-black">اختر شريحة الاشتراك الشهري (تُدفع الآن من رصيدك)</Label>
+                <Label className="font-black">اختر شريحة الاشتراك الشهري (تُدفع الآن من وسيلة الدفع)</Label>
                 <PlanPicker tiers={pricingInfo.pricing.tiers} value={planId} onChange={setPlanId} pct={pricingInfo.nextGroupDiscountPct} />
                 <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} />
                 {pricingInfo.nextGroupDiscountPct > 0 && <p className="text-xs font-black text-emerald-700">خصم تعدد المجموعات {pricingInfo.nextGroupDiscountPct}% مطبق على السعر.</p>}
               </div>
             ) : (
-              <p className="text-sm font-black text-emerald-700 bg-emerald-50 rounded-xl p-3">أول مجموعة لك بأسبوع مجاني (حتى {pricingInfo.pricing.trial.students} طالب و{pricingInfo.pricing.trial.gb} جيجا). بعدها تختار شريحة شهرية وتجدد بنفسك أو تفعّل التجديد التلقائي.</p>
+              <p className="text-sm font-black text-emerald-700 bg-emerald-50 rounded-xl p-3">أول مجموعة لك بأسبوع مجاني (حتى {pricingInfo.pricing.trial.students} طالب و{pricingInfo.pricing.trial.gb} جيجا). بعدها تختار شريحة شهرية وتجدّد بنفسك من صفحة المجموعة.</p>
             ))}
-            {pricingInfo && (
-              <div className="space-y-2 rounded-xl border-2 p-3">
-                <label className="flex items-center gap-2 font-black cursor-pointer"><input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} className="h-4 w-4" />تجديد تلقائي شهريًا من رصيد المحفظة</label>
-                <p className="text-xs font-bold text-zinc-500">لو لم تفعّله سنرسل لك إشعارًا يوميًا في آخر 3 أيام قبل إغلاق المجموعة بالمبلغ المطلوب. يمكنك تغييره في أي وقت.</p>
-                {autoRenew && !pricingInfo.trialUsed && (
-                  <div className="space-y-2">
-                    <Label className="font-black">الشريحة التي ستُجدَّد بها بعد الأسبوع المجاني</Label>
-                    <PlanPicker tiers={pricingInfo.pricing.tiers} value={planId} onChange={setPlanId} pct={pricingInfo.nextGroupDiscountPct} />
-                  </div>
-                )}
-              </div>
-            )}
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setCreateOpen(false)} className="rounded-xl font-black">إلغاء</Button>
-            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3 || ((!!pricingInfo?.trialUsed || autoRenew) && !planId)} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
+            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3 || (!!pricingInfo?.trialUsed && !planId)} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
