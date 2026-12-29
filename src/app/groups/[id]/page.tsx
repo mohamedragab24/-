@@ -76,7 +76,9 @@ export default function GroupDetailPage() {
   const [inviteId, setInviteId] = useState("");
   const [sessionOpen, setSessionOpen] = useState(false);
   const [sessionTitle, setSessionTitle] = useState("");
-  const [record, setRecord] = useState(false);
+  const [record, setRecord] = useState(true);
+  // SHR-11: نص إشعار التسجيل من الإعدادات القانونية (مفيش اختيار مدة — التسجيل إجباري)
+  const [groupRecordingNotice, setGroupRecordingNotice] = useState("");
   const [quizOpen, setQuizOpen] = useState(false);
   const [quizTitle, setQuizTitle] = useState("");
   const [questions, setQuestions] = useState<QDraft[]>([newQuestion()]);
@@ -132,9 +134,16 @@ export default function GroupDetailPage() {
     setEditorTarget(null);
   }, editor ? "تم حفظ صلاحيات المحرر" : "تم إلغاء صفة المحرر");
 
+  const loadRecordingNotice = async () => {
+    try {
+      const r: any = await callGroupFn("getRecordingNotice", { groupId: id });
+      setGroupRecordingNotice(String(r?.noticeText || r?.data?.noticeText || ""));
+    } catch (_) {}
+  };
+
   const startSession = () => run("session", async () => {
-    await callGroupFn("startGroupSession", { groupId: id, record, title: sessionTitle });
-    setSessionOpen(false); setSessionTitle(""); setRecord(false);
+    await callGroupFn("startGroupSession", { groupId: id, record: true, title: sessionTitle });
+    setSessionOpen(false); setSessionTitle("");
   }, "بدأت الجلسة وتم إشعار الطلاب");
 
   const endSession = (sid: string) => run(`end-${sid}`, async () => { await callGroupFn("endGroupSession", { groupId: id, sessionId: sid }); }, "تم إنهاء الجلسة وحذفها من المجموعة لدى الجميع");
@@ -321,15 +330,15 @@ export default function GroupDetailPage() {
       )}
 
       {/* جلسة جديدة */}
-      <Dialog open={sessionOpen} onOpenChange={setSessionOpen}>
+      <Dialog open={sessionOpen} onOpenChange={(o) => { setSessionOpen(o); if (o) loadRecordingNotice(); }}>
         <DialogContent className="rounded-[2rem]" dir="rtl">
           <DialogHeader><DialogTitle className="text-right text-2xl font-black">إنشاء جلسة</DialogTitle><DialogDescription className="text-right">سيصل إشعار لكل أعضاء المجموعة، وتفتح الجلسة من التطبيق فقط.</DialogDescription></DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2"><Label className="font-black">عنوان الجلسة (اختياري)</Label><Input value={sessionTitle} onChange={(e) => setSessionTitle(e.target.value)} className="h-12 rounded-xl border-2" /></div>
-            <label className="flex items-center gap-3 bg-zinc-50 rounded-2xl p-4 cursor-pointer">
-              <Checkbox checked={record} onCheckedChange={(v) => setRecord(v === true)} />
-              <span className="font-black text-sm">تسجيل الجلسة وإضافتها إلى محتوى الكورس للمجموعة</span>
-            </label>
+            {/* SHR-01 / SHR-11: تسجيل جلسة المجموعة إجباري، والإشعار بنصه من الإعدادات القانونية بدون أي اختيار مدة */}
+            <p className="bg-zinc-50 rounded-2xl p-4 font-bold text-sm text-zinc-600 leading-relaxed">
+              {groupRecordingNotice || "يتم تسجيل جلسة المجموعة تلقائيًا لأغراض المراجعة، والتسجيل محفوظ حتى يمسحه صاحب المجموعة أو تُحذف المجموعة."}
+            </p>
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setSessionOpen(false)} className="rounded-xl font-black">إلغاء</Button>

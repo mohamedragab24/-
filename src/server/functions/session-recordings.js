@@ -146,6 +146,16 @@ exports.getRecordingNotice = onCall(async (request) => {
     if (!seen[uid]) await ref.set({ [`recordingNoticeSeenAt.${uid}`]: Date.now() }, { merge: true });
     return { ...payload, seenAt: Number(seen[uid] || Date.now()) };
   }
+  // جلسة مجموعة لسه ما بدأتش: نص الإشعار بس (بدون تسجيل «شوهد» لأن مفيش مستند جلسة بعد)
+  if (groupId && !sessionId) {
+    const g = (await db.collection('groups').doc(groupId).get()).data();
+    if (!g) throw new HttpsError('not-found', 'المجموعة غير موجودة');
+    if (g.ownerUid !== uid) {
+      const m = (await db.collection('groups').doc(groupId).collection('members').doc(uid).get()).data();
+      if (!m && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'لست عضوًا في هذه المجموعة');
+    }
+    return { ...payload, noticeText: `يتم تسجيل جلسة المجموعة تلقائيًا لأغراض المراجعة. ${text}` };
+  }
   if (groupId && sessionId) {
     const ref = db.collection('groups').doc(groupId).collection('sessions').doc(sessionId);
     const seen = (await ref.get()).data()?.recordingNoticeSeenAt || {};
