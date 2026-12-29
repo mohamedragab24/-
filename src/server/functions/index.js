@@ -1123,6 +1123,24 @@ exports.backfillCourseManifests = onCall({ secrets: R2_SECRETS, timeoutSeconds: 
 });
 
 
+// ⚠️ تنبيه ترتيب: السطور اللي تحت بتسجّل دوال Cloud Functions من موديولات منفصلة،
+// وكل Object.assign بيكتب فوق أي دالة بنفس الاسم اتسجلت قبله — يعني **الترتيب هو اللي بيحدد السلوك**.
+// الأسماء دي موجودة في أكتر من موديول دلوقتي، والنسخة اللي بتفوز هي الأخيرة في الترتيب (زي ما هي متسجلة فعلًا):
+//   _cleanupExpiredRecordings      session → session-recordings   (تفوز: session-recordings)
+//   _ensureIstifhamRecording       session → session-recordings   (تفوز: session-recordings)
+//   adminCompleteRefund            refunds → refund-core   (تفوز: refund-core)
+//   adminDecideRefund              refunds → refund-core   (تفوز: refund-core)
+//   adminResolveSessionComplaint   session → session-complaints   (تفوز: session-complaints)
+//   adminRetrySessionRecording     session → session-recordings   (تفوز: session-recordings)
+//   completeIstifham               istifham → session-money   (تفوز: session-money)
+//   endIstifhamRecording           session → session-recordings   (تفوز: session-recordings)
+//   fileSessionComplaint           session → session-complaints   (تفوز: session-complaints)
+//   getSessionRecordingUrl         session → session-recordings   (تفوز: session-recordings)
+//   requestCourseRefund            refunds → refund-policy   (تفوز: refund-policy)
+//   setSessionRetention            session → session-recordings   (تفوز: session-recordings)
+//   startIstifhamRecording         session → session-recordings   (تفوز: session-recordings)
+// لو اتغيّر ترتيب السطور دي (أو اتضاف موديول جديد بيعيد تعريف أي اسم فوق)، النسخة القديمة هتشتغل
+// في صمت من غير أي خطأ بناء أو خطأ وقت تشغيل. راجع الجدول ده قبل أي إعادة ترتيب.
 // المجموعات
 Object.assign(exports, require('./groups'));
 Object.assign(exports, require('./payments-admin'));

@@ -3,20 +3,8 @@
   "buildCommand": "if [ -f app/api/webhooks/meta/route.ts ]; then mkdir -p src/app/api/webhooks/meta; [ -f src/app/api/webhooks/meta/route.ts ] || cp app/api/webhooks/meta/route.ts src/app/api/webhooks/meta/route.ts; fi; rm -rf app; npm run build",
   "crons": [
     {
-      "path": "/api/cron/cleanup-recordings",
-      "schedule": "0 */6 * * *"
-    },
-    {
-      "path": "/api/cron/check-app-release",
-      "schedule": "0 6 * * *"
-    },
-    {
-      "path": "/api/cron/payments-reconcile",
+      "path": "/api/cron/tick",
       "schedule": "0 * * * *"
-    },
-    {
-      "path": "/api/cron/session-lifecycle",
-      "schedule": "15 */6 * * *"
     }
   ]
 }
