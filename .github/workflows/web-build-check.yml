@@ -38,12 +38,23 @@ jobs:
       - name: Typecheck (informational)
         continue-on-error: true
         run: |
-          npx tsc --noEmit > /tmp/tsc.log 2>&1
+          set +e
+          npx tsc --noEmit > tsc.log 2>&1
           code=$?
           echo "tsc exit: $code"
-          echo "tsc error lines: $(grep -c 'error TS' /tmp/tsc.log || true)"
+          echo "tsc error lines: $(grep -c 'error TS' tsc.log)"
           echo "===== first 30 lines ====="
-          head -30 /tmp/tsc.log
+          head -30 tsc.log
+          echo "===== end ====="
+          exit 0
+
+      - name: Upload tsc log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsc-log
+          path: tsc.log
+          if-no-files-found: ignore
 
       - name: Build
         run: npm run build

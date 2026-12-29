@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { httpsCallable } from "@/lib/fn-client";
@@ -16,7 +16,7 @@ const LABELS: Record<Status, string> = {
   unknown: "مش قادرين نحدد حالة العملية دلوقتي.",
 };
 
-export default function CheckoutResultPage() {
+function CheckoutResultContent() {
   const params = useSearchParams();
   const paymentId = useMemo(() => String(params.get("paymentId") || ""), [params]);
   const rawStatus = String(params.get("status") || "pending");
@@ -51,5 +51,15 @@ export default function CheckoutResultPage() {
         <Link className="rounded-lg border px-4 py-2" href="/">الرئيسية</Link>
       </div>
     </div>
+  );
+}
+
+// useSearchParams لازم يكون جوه Suspense، وإلا الـprerender بيفشل وقت البناء.
+// ده غلاف عرض بس — مفيش أي تغيير في سلوك الصفحة.
+export default function CheckoutResultPage() {
+  return (
+    <Suspense fallback={null}>
+      <CheckoutResultContent />
+    </Suspense>
   );
 }
