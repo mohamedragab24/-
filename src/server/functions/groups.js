@@ -341,23 +341,12 @@ exports.deleteGroup = onCall({ secrets: R2_SECRETS, timeoutSeconds: 540 }, async
 });
 
 // ---------------------------------------------------------------- المحتوى
-exports.registerGroupContent = onCall(async (request) => {
-  const uid = reqUid(request);
-  const kind = String(request.data?.kind || '');
-  if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { ref, id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
-  const title = String(request.data?.title || '').trim().slice(0, 120);
-  const r2Key = String(request.data?.r2Key || '').trim();
-  const size = Math.max(0, Math.floor(Number(request.data?.size || 0)));
-  if (!title) throw new HttpsError('invalid-argument', 'اكتب عنوانًا للمحتوى');
-  plans.assertCanAddBytes(g, await plans.getPricing(), size);
-  if (!r2Key.startsWith(`groups/${id}/`) || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
-  const doc = ref.collection(kind).doc();
-  await db.runTransaction(async (t) => {
-    t.set(doc, { title, r2Key, size, contentType: String(request.data?.contentType || ''), createdAt: FV.serverTimestamp(), order: Date.now() });
-    t.update(ref, { storageBytes: FV.increment(size), contentCount: FV.increment(1) });
-  });
-  return { ok: true, id: doc.id };
+/**
+ * SHR-22أ/ب: تسجيل المحتوى بعد الرفع. الحجم بيتقرأ من التخزين (HEAD) مش من رقم العميل،
+ * والحجز المؤقت بيتحرر، وحد المساحة بيتأكد على السيرفر.
+ */
+exports.registerGroupContent = onCall({ secrets: R2_SECRETS }, async (request) => {
+  return require('./group-storage')._storage.registerContent(request);
 });
 
 exports.createGroupQuiz = onCall(async (request) => {
@@ -606,22 +595,12 @@ exports.getGroupMeetingToken = onCall(async (request) => {
   return { appId, channel, uid: numericUid, token, expiresAt: expire, moderator: isOwner || isSessionEditor, record: ss.data().record === true };
 });
 
-/** رابط رفع مؤقت (PUT) مباشر إلى R2 — للمُفهم صاحب المجموعة فقط. */
+/**
+ * رابط رفع مؤقت (PUT) مباشر إلى R2 — للمُفهم صاحب المجموعة أو محرر عنده الصلاحية.
+ * SHR-22ب/ج: بقى بيفحص الكوتة ويحجز مساحة، والرابط موقّع بسقف حجم (content-length).
+ */
 exports.createGroupUploadUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
-  const uid = reqUid(request);
-  const kind = String(request.data?.kind || '');
-  if (!['videos', 'files'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
-  const { id, g } = await loadManageableGroup(uid, request.data?.groupId, kind === 'videos' ? 'uploadVideos' : 'uploadFiles');
-  const contentType = String(request.data?.contentType || 'application/octet-stream');
-  if (kind === 'files' && contentType !== 'application/pdf') throw new HttpsError('invalid-argument', 'الملفات يجب أن تكون PDF');
-  if (kind === 'videos' && !contentType.startsWith('video/')) throw new HttpsError('invalid-argument', 'الملف يجب أن يكون فيديو');
-  const size = Number(request.data?.size || 0);
-  if (size > 5 * GB) throw new HttpsError('invalid-argument', 'الحد الأقصى للملف 5 جيجا');
-  plans.assertCanAddBytes(g, await plans.getPricing(), size);
-  const safe = String(request.data?.fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'file';
-  const key = `groups/${id}/${kind}/${Date.now()}_${crypto.randomBytes(3).toString('hex')}_${safe}`;
-  const signed = presignedUrl({ method: 'PUT', key, expiresSeconds: 3600, contentType });
-  return { ...signed, key };
+  return require('./group-storage')._storage.createUpload(request);
 });
 
 // ---------------------------------------------------------------- الفوترة الأسبوعية

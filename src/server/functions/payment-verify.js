@@ -287,7 +287,7 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
         source: 'payment_gateway', paymentId, orderNumber: String(payment.orderNumber || ''), providerTxId: tx.txId || '',
         paymentMethod: String(payment.paymentMethod || ''), timestamp: now, balanceAfter: next,
       });
-    } else {
+    } else if (payment.type !== 'group_storage_addon') {
       t.set(db.collection('purchases').doc(`${payment.uid}_${payment.courseId}`), {
         uid: payment.uid, courseId: payment.courseId, status: 'completed', amountPaid: Number(payment.amount || 0),
         paymentId, orderNumber: String(payment.orderNumber || ''), paymentMethod: String(payment.paymentMethod || ''),
@@ -302,6 +302,11 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
   if (!confirmed) return { ok: false, duplicate: false };
 
   if (confirmed.type !== 'wallet_topup' && confirmed.courseId) await require('./course-validity').stampPurchaseExpiry(db, confirmed.uid, confirmed.courseId);
+  // SHR-23: إضافة المساحة الشهرية بتتفعّل لما الدفع يتأكد (مش من المحفظة)
+  if (confirmed.type === 'group_storage_addon') {
+    try { await require('./group-storage')._storage.applyStorageAddonPayment(paymentId); } catch (e) { console.error('addon apply failed', e); }
+    return { ok: true, duplicate: false };
+  }
 
   // إشعار داخل التطبيق (الـ triggers لا تعمل على Vercel، لذا نكتب الإشعار هنا)
   try {

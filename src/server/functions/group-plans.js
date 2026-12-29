@@ -126,8 +126,12 @@ function assertCanAddBytes(g, pricing, bytes) {
   const st = effectiveState(g, pricing);
   if (st === 'legacy') return;
   if (st === 'readonly' || st === 'suspended') throw new HttpsError('failed-precondition', 'اشتراك المجموعة منتهي. جدّد الاشتراك لرفع محتوى جديد.');
-  if (Number(g.storageBytes || 0) + Math.max(0, Number(bytes || 0)) > Number(g.subscription.gb || 0) * GB) {
-    throw new HttpsError('failed-precondition', `المساحة المتاحة في شريحتك (${g.subscription.gb} جيجا) لا تكفي. ارتقِ بالشريحة أو احذف محتوى.`);
+  // SHR-23: الإضافة الشهرية (10 جيجا) بتتضاف لسقف الشريحة طول ما هي نشطة
+  const addon = g.storageAddon && g.storageAddon.active === true && (Number(g.storageAddon.activeUntilMs || 0) === 0 || Number(g.storageAddon.activeUntilMs) > Date.now())
+    ? Number(g.storageAddon.gb || 10) : 0;
+  const limitGb = Number(g.subscription.gb || 0) + addon;
+  if (Number(g.storageBytes || 0) + Math.max(0, Number(bytes || 0)) > limitGb * GB) {
+    throw new HttpsError('failed-precondition', `المساحة المتاحة (${limitGb} جيجا) لا تكفي. ارتقِ بالشريحة أو احذف محتوى.`);
   }
 }
 
