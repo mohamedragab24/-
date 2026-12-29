@@ -261,40 +261,59 @@ exports.buyGroupStorageAddon = onCall(async (request) => {
   return { ok: true, paymentId: payRef.id, amount, gb: ADDON.gb, currency: 'EGP', status: 'pending' };
 });
 
+/**
+ * تفعيل إضافة المساحة بعد تأكيد الدفع — الدالة المصدَّرة اللي طبقة الدفع بتناديها.
+ * activateGroupStorageAddon({ paymentId, userId, groupId, months }) → { ok, expiresAtMs }
+ * idempotent بنفس paymentId، وبتمدد من نهاية المدة الحالية لو فيه إضافة نشطة.
+ */
+async function activateGroupStorageAddon({ paymentId, userId, groupId, months } = {}) {
+  const pid = String(paymentId || '').trim();
+  const gid = String(groupId || '').trim();
+  const uid = String(userId || '').trim();
+  const nMonths = Math.max(1, Math.min(12, Math.floor(Number(months) || 1)));
+  if (!gid) throw new HttpsError('invalid-argument', 'معرّف المجموعة مطلوب لتفعيل الإضافة');
+  if (!pid) throw new HttpsError('invalid-argument', 'معرّف الدفع مطلوب لتفعيل الإضافة');
+  const payRef = db.collection('payments').doc(pid);
+  const out = await db.runTransaction(async (t) => {
+    const gRef = db.collection('groups').doc(gid);
+    const [gs, ps] = [await t.get(gRef), await t.get(payRef)];
+    if (!gs.exists) throw new HttpsError('not-found', 'المجموعة غير موجودة');
+    const g = gs.data() || {};
+    if (uid && g.ownerUid !== uid) throw new HttpsError('permission-denied', 'المجموعة ليست ملك هذا المستخدم');
+    const pay = ps.exists ? (ps.data() || {}) : null;
+    if (pay && pay.addonApplied === true) return { ok: true, already: true, expiresAtMs: Number(g.storageAddon?.activeUntilMs || 0) };
+    const now = Date.now();
+    const base = addonActive(g, now) ? Number(g.storageAddon?.activeUntilMs || now) : now;
+    const until = base + nMonths * ADDON.days * 24 * 3600 * 1000;
+    const gb = Number(pay?.addonGb || g.storageAddon?.gb || ADDON.gb);
+    t.update(gRef, {
+      storageAddon: {
+        gb, pricePerMonth: Number(pay?.amount || g.storageAddon?.pricePerMonth || ADDON.pricePerMonth), active: true,
+        addedAtMs: Number(g.storageAddon?.addedAtMs || now), lastPaidAtMs: now, activeUntilMs: until, nextChargeAtMs: until,
+        paymentId: pid, removedAtMs: 0, months: nMonths,
+      },
+    });
+    if (pay) t.update(payRef, { addonApplied: true, addonAppliedAtMs: now });
+    return { ok: true, expiresAtMs: until, gb, ownerUid: String(g.ownerUid || '') };
+  });
+  if (out.ok && !out.already && out.ownerUid) {
+    const g = (await db.collection('groups').doc(gid).get()).data() || {};
+    await plans.logEvent('addon_active', gid, g, { amount: ADDON.pricePerMonth, details: `إضافة ${out.gb} جيجا حتى ${new Date(out.expiresAtMs).toISOString().slice(0, 10)}` });
+    await notify(out.ownerUid, 'تمت إضافة المساحة', `تمت إضافة ${out.gb} جيجا لمجموعة «${g.name || ''}» لمدة ${nMonths} شهر.`, { type: 'group_storage_addon', groupId: gid }, `gaddon_${gid}_${out.expiresAtMs}`);
+  }
+  return { ok: out.ok, expiresAtMs: Number(out.expiresAtMs || 0) };
+}
+
 /** تفعيل الإضافة بعد تأكيد الدفع (تُستدعى من مسار تأكيد الدفع). idempotent. */
 async function applyStorageAddonPayment(paymentId) {
   const id = String(paymentId || '').trim();
   if (!id) return { ok: false };
-  const payRef = db.collection('payments').doc(id);
-  const out = await db.runTransaction(async (t) => {
-    const ps = await t.get(payRef);
-    if (!ps.exists) return { ok: false, reason: 'not_found' };
-    const p = ps.data() || {};
-    if (p.type !== 'group_storage_addon' || !p.groupId) return { ok: false, reason: 'not_addon' };
-    if (p.addonApplied === true) return { ok: true, already: true };
-    const gRef = db.collection('groups').doc(String(p.groupId));
-    const gs = await t.get(gRef);
-    if (!gs.exists) return { ok: false, reason: 'group_missing' };
-    const g = gs.data() || {};
-    const now = Date.now();
-    const base = addonActive(g, now) ? Number(g.storageAddon?.activeUntilMs || now) : now;
-    const until = base + ADDON.days * 24 * 3600 * 1000;
-    t.update(gRef, {
-      storageAddon: {
-        gb: Number(p.addonGb || ADDON.gb), pricePerMonth: Number(p.amount || ADDON.pricePerMonth), active: true,
-        addedAtMs: Number(g.storageAddon?.addedAtMs || now), lastPaidAtMs: now, activeUntilMs: until, nextChargeAtMs: until,
-        paymentId: id, removedAtMs: 0,
-      },
-    });
-    t.update(payRef, { addonApplied: true, addonAppliedAtMs: now });
-    return { ok: true, groupId: String(p.groupId), until, gb: Number(p.addonGb || ADDON.gb) };
-  });
-  if (out.ok && out.groupId) {
-    const g = (await db.collection('groups').doc(out.groupId).get()).data() || {};
-    await plans.logEvent('addon_active', out.groupId, g, { amount: ADDON.pricePerMonth, details: `إضافة ${out.gb} جيجا حتى ${new Date(out.until).toISOString().slice(0, 10)}` });
-    await notify(g.ownerUid, 'تمت إضافة المساحة', `تمت إضافة ${out.gb} جيجا لمجموعة «${g.name || ''}» لمدة شهر.`, { type: 'group_storage_addon', groupId: out.groupId }, `gaddon_${out.groupId}_${out.until}`);
-  }
-  return out;
+  const ps = await db.collection('payments').doc(id).get();
+  if (!ps.exists) return { ok: false, reason: 'not_found' };
+  const p = ps.data() || {};
+  if (p.type !== 'group_storage_addon' || !p.groupId) return { ok: false, reason: 'not_addon' };
+  const r = await activateGroupStorageAddon({ paymentId: id, userId: p.uid, groupId: p.groupId, months: 1 });
+  return { ok: r.ok, groupId: String(p.groupId), until: r.expiresAtMs, gb: ADDON.gb };
 }
 
 /** إلغاء الإضافة: بتفضل نشطة لحد نهاية المدة المدفوعة وبعدها ما تتجددش. */
@@ -333,8 +352,9 @@ async function sweepUploads() {
   return { groups, reservationsRemoved: removed, orphanFilesDeleted: deletedFiles };
 }
 
+exports.activateGroupStorageAddon = activateGroupStorageAddon;
 exports.sweepGroupUploads = onSchedule({ schedule: 'every 30 minutes', timeZone: 'Africa/Cairo' }, async () => sweepUploads());
 
 module.exports = Object.assign(exports, {
-  _storage: { computeGroupUsage, syncGroupStorage, limitBytesFor, addonActive, addonView, applyStorageAddonPayment, sweepUploads, createUpload, registerContent, ADDON, MAX_FILE_BYTES },
+  _storage: { activateGroupStorageAddon, computeGroupUsage, syncGroupStorage, limitBytesFor, addonActive, addonView, applyStorageAddonPayment, sweepUploads, createUpload, registerContent, ADDON, MAX_FILE_BYTES },
 });
