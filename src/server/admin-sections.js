@@ -81,6 +81,7 @@ const NAV = [
     { label: 'مراجعة عمليات الدفع', href: '/admin/payment-review', section: 'finance' },
   ] },
   { id: 'complaints', title: 'الشكاوى والتسجيلات', items: [
+    { label: 'الشكاوى على الجلسات', href: '/admin/complaints', section: 'complaints' },
     { label: 'تسجيلات الجلسات (الشكاوى)', href: '/admin/session-recordings', section: 'complaints' },
     { label: 'تسجيلات المحاضرات والميتنجات', href: '/admin/lecture-recordings', section: 'complaints' },
     { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
