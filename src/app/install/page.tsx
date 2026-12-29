@@ -94,12 +94,9 @@ export default function InstallPage() {
             <CardHeader className="space-y-2">
               <Monitor className="text-primary" size={36} />
               <CardTitle className="text-2xl font-black">ويندوز</CardTitle>
-              <p className="text-sm font-bold text-muted-foreground">الإصدار {windows.version} — اختار طريقة التثبيت</p>
+              <p className="text-sm font-bold text-muted-foreground">الإصدار {windows.version} — ملف تثبيت مباشر</p>
             </CardHeader>
             <CardContent className="space-y-3">
-              <Button disabled variant="outline" className="w-full h-12 rounded-2xl font-black">
-                متجر مايكروسوفت — قريبًا
-              </Button>
               <a href={windows.url} download className="block">
                 <Button className="w-full h-14 rounded-2xl text-lg font-black gap-2">
                   <Download size={22} /> تحميل ملف exe {windows.size ? `· ${mb(windows.size)}` : ""}
@@ -115,6 +112,14 @@ export default function InstallPage() {
           </p>
           <p className="text-sm font-bold text-amber-900/80 leading-relaxed">
             موقع فهمت للتصفح والشراء وإدارة الحساب والمجموعات. تشغيل الدروس الكامل بيتم من تطبيق أندرويد أو تطبيق ويندوز بعد تسجيل الدخول بنفس الحساب المشتري.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border-2 p-5 space-y-2">
+          <p className="font-black">التوزيع من موقع فهمت بس</p>
+          <p className="text-sm font-bold text-muted-foreground leading-relaxed">
+            مفيش متاجر تطبيقات ولا مواقع توزيع تانية. ملف الأندرويد (APK) وملف ويندوز (exe) بيتنزّلوا من هنا فقط،
+            وأي نسخة من مكان تاني مش مسؤولية المنصة.
           </p>
         </div>
 
