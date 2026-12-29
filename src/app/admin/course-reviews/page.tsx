@@ -4,6 +4,7 @@ import { useFirestore,useUser,useDoc,useMemoFirebase,useCollection } from '@/fir
 import { collection,query,where,doc,orderBy } from 'firebase/firestore';
 import { reviewCourse } from '@/lib/course-service';
 import { CoursePricingBlock } from '@/components/courses/course-pricing-block';
+import { useAdminClaims } from '@/lib/admin-claims';
 import { R2MediaImage } from '@/components/r2-media-image';
 import { Card } from '@/components/ui/card'; import { Button } from '@/components/ui/button'; import { Badge } from '@/components/ui/badge'; import { Textarea } from '@/components/ui/textarea'; import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogFooter } from '@/components/ui/dialog'; import { Avatar,AvatarFallback,AvatarImage } from '@/components/ui/avatar'; import { CheckCircle2,XCircle,Clock,Eye,Lock } from 'lucide-react'; import { useToast } from '@/hooks/use-toast';
 export function CourseReviewPanel(){const db=useFirestore();const {user}=useUser();const {toast}=useToast();const [selected,setSelected]=useState<any>(null);const [reason,setReason]=useState('');const [floorOk,setFloorOk]=useState(true);
