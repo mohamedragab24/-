@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
   Github,
+  Facebook,
   ExternalLink,
   Sparkles,
   Code2,
@@ -24,6 +25,8 @@ const PAGE_SITE = (process.env.NEXT_PUBLIC_PERSONAL_SITE_URL || ORG_SITE).replac
 const PAGE_PATH = '/mohamed-ragab';
 const PAGE_URL = `${PAGE_SITE}${PAGE_PATH}`;
 const GITHUB_URL = 'https://github.com/mohamedragab24';
+// بروفايل محمد الشخصي على فيسبوك (اتأكدنا منه: https://www.facebook.com/mmino2006)
+const FACEBOOK_URL = 'https://www.facebook.com/mmino2006';
 
 const TITLE = 'منصة فهمت — من أعمال محمد رجب | Mohamed Ragab';
 const DESCRIPTION =
@@ -126,7 +129,7 @@ export default function MohamedRagabPage() {
           'محمد رجب (MOHAMED RAGAB) صاحب منصة فهمت ومطوّرها: بنى المنصة من الصفر، الواجهة والخلفية ونظام الحسابات والمدفوعات ولوحة التحكم وتطبيق الأندرويد.',
         url: PAGE_URL,
         mainEntityOfPage: { '@id': `${PAGE_URL}#page` },
-        sameAs: [GITHUB_URL],
+        sameAs: [GITHUB_URL, FACEBOOK_URL],
         knowsLanguage: ['ar', 'en'],
         knowsAbout: [
           'تطوير الويب',
@@ -412,6 +415,15 @@ export default function MohamedRagabPage() {
             >
               <Github size={22} className="shrink-0" />
               <span className="break-all">github.com/mohamedragab24</span>
+            </a>
+            <a
+              href={FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex w-full max-w-full min-w-0 items-center justify-center gap-3 bg-white text-zinc-900 font-black px-6 py-4 rounded-2xl border-2 hover:border-primary transition-colors sm:w-auto"
+            >
+              <Facebook size={22} className="shrink-0 text-primary" />
+              <span>فيسبوك</span>
             </a>
             <Link
               href="/contact-us"
