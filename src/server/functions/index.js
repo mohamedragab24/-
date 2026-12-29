@@ -1184,3 +1184,5 @@ Object.assign(exports, require('./account-deletion'));
 Object.assign(exports, require('./terms-acceptance'));
 // طبقة الدفع الموحدة (Paymob): تسجيل دوال الدفع للعملاء عبر /api/fn
 (() => { const p = require('./payments-api'); p.attach(exports); })();
+// SHR-14/16/17/43 — دفترا المستخدم (مدفوعاتي/مستحقاتي) فوق طبقة الدفع: getMyLedger/getMyLedgers
+Object.assign(exports, require('./ledger-view'));
