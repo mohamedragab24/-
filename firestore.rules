@@ -145,6 +145,14 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // رسائل صفحة «اتصل بنا»: يكتبها السيرفر بس، ويقراها الأدمن
+    match /supportMessages/{id} {
+      allow read: if isAdmin();
+      allow create, delete: if false;
+      // الأدمن يعلّم الرسالة «تمت المعالجة» بس
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt']);
+    }
+
     match /adminLogs/{id} {
       allow read, write: if isAdmin();
     }

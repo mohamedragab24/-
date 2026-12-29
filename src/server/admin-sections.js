@@ -85,6 +85,7 @@ const NAV = [
     { label: 'تسجيلات الجلسات (الشكاوى)', href: '/admin/session-recordings', section: 'complaints' },
     { label: 'تسجيلات المحاضرات والميتنجات', href: '/admin/lecture-recordings', section: 'complaints' },
     { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
+    { label: 'رسائل اتصل بنا', href: '/admin/support-messages', section: 'support' },
     { label: 'مركز الطعون', href: '/admin/appeals', section: 'complaints' },
   ] },
   { id: 'orders', title: 'الاستفهامات والجلسات', items: [
