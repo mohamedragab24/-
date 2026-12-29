@@ -322,22 +322,22 @@ export default function MohamedRagabPage() {
           <p className="text-zinc-600 text-xl font-bold leading-relaxed">
             للاطلاع على الكود والمشاريع، أو للتواصل بخصوص عمل أو تعاون، استخدم GitHub أو صفحة الدعم في منصة فهمت.
           </p>
-          <div className="flex flex-wrap gap-4">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-4">
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-3 bg-zinc-900 text-white font-black px-6 py-4 rounded-2xl hover:bg-zinc-800 transition-colors"
+              className="inline-flex w-full max-w-full min-w-0 items-center justify-center gap-3 bg-zinc-900 text-white font-black px-6 py-4 rounded-2xl hover:bg-zinc-800 transition-colors sm:w-auto"
             >
-              <Github size={22} />
-              github.com/mohamedragab24
+              <Github size={22} className="shrink-0" />
+              <span className="break-all">github.com/mohamedragab24</span>
             </a>
             <Link
               href="/contact-us"
-              className="inline-flex items-center gap-3 bg-white text-zinc-900 font-black px-6 py-4 rounded-2xl border-2 hover:border-primary transition-colors"
+              className="inline-flex w-full max-w-full min-w-0 items-center justify-center gap-3 bg-white text-zinc-900 font-black px-6 py-4 rounded-2xl border-2 hover:border-primary transition-colors sm:w-auto"
             >
-              <ExternalLink size={20} className="text-primary" />
-              اتصل بنا
+              <ExternalLink size={20} className="shrink-0 text-primary" />
+              <span>اتصل بنا</span>
             </Link>
           </div>
         </div>
