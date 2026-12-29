@@ -220,6 +220,25 @@ export default function RequestDetailsPage() {
                   </div>
                 )}
 
+                {isOwner && request.status === 'paid' && !request.recordingStartedAtMs && !request.recordingStopped && (
+                  <div className="pt-4">
+                    {/* SHR-09: العدول قبل بدء الجلسة — رد كامل بنفس وسيلة الدفع خلال 7 أيام من التعاقد */}
+                    <ActionButton
+                      label="ألغِ الجلسة"
+                      detail="رد كامل بنفس وسيلة الدفع"
+                      variant="outline"
+                      onClick={async () => {
+                        if (!window.confirm("إلغاء الجلسة قبل بدئها؟ هيتم رد المبلغ كامل بنفس وسيلة الدفع.")) return;
+                        try {
+                          const { firebaseApp } = initializeFirebase();
+                          const r: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "cancelIstifham")({ requestId, choice: "refund" });
+                          toast({ title: "تم إلغاء الجلسة", description: r.data?.refundId ? "طلب الاسترداد اتفتح على نفس وسيلة الدفع." : undefined });
+                        } catch (e: any) { toast({ variant: "destructive", title: "تعذر الإلغاء", description: e?.message }); }
+                      }}
+                    />
+                  </div>
+                )}
+
                 {isOwner && request.status === 'paid' && (
                   <div className="pt-6">
                     <Button variant="outline" className="w-full h-14 rounded-2xl font-black" onClick={async () => {
