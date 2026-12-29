@@ -153,12 +153,31 @@ exports.getMyComplaints = onCall(async (request) => {
 });
 
 /** الأدمن: قائمة الشكاوى المفتوحة (لوحة المراجعة). */
+/** WEB-09: قائمة الشكاوى للإدارة بفلاتر الحالة والنوع والتاريخ. data: { status?, type?, fromMs?, toMs?, limit? } */
 exports.adminListComplaints = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const snap = await db.collection('sessionComplaints').limit(300).get();
-  const rows = snap.docs.map((d) => ({ complaintId: d.id, ...(d.data() || {}) })).sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)).slice(0, 100);
-  return { ok: true, rows };
+  const status = String(request.data?.status || '').trim();
+  const type = String(request.data?.type || '').trim();
+  const fromMs = Number(request.data?.fromMs || 0);
+  const toMs = Number(request.data?.toMs || 0);
+  const rawLimit = Number(request.data?.limit || 200);
+  const max = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 200, 1), 300);
+  let q = db.collection('sessionComplaints');
+  if (status) q = q.where('status', '==', status);
+  if (type) q = q.where('type', '==', type);
+  const snap = await q.limit(300).get();
+  const rows = snap.docs
+    .map((d) => ({ complaintId: d.id, ...(d.data() || {}) }))
+    .filter((c) => {
+      const at = Number(c.createdAtMs || 0);
+      if (fromMs && at < fromMs) return false;
+      if (toMs && at > toMs) return false;
+      return true;
+    })
+    .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+    .slice(0, max);
+  return { ok: true, rows, total: snap.size };
 });
 
 /**
