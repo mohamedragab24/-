@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { Course, CourseLesson } from "@/lib/types";
 import { upsertCourse } from "@/lib/courses-data";
+import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { saveCourseWithLessons } from "@/lib/course-service";
 import { getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
@@ -101,6 +102,8 @@ export function CourseEditorDialog({
   const [lifetime, setLifetime] = useState<boolean>(courseToEdit ? (courseToEdit as any).lifetime !== false && !(courseToEdit as any).validityValue ? true : !!(courseToEdit as any).lifetime : false);
   const [validityValue, setValidityValue] = useState<number>((courseToEdit as any)?.validityValue || 6);
   const [validityUnit, setValidityUnit] = useState<string>((courseToEdit as any)?.validityUnit || "month");
+  // SHR-27/WEB-04: مفتاح تشغيل الفيديو (بيتفحص على السيرفر)
+  const [playbackPolicy, setPlaybackPolicy] = useState<string>((courseToEdit as any)?.playback_policy || "mobile_tablet");
   
   // Lessons list
   const [lessons, setLessons] = useState<CourseLesson[]>(courseToEdit?.lessons || []);
@@ -140,6 +143,7 @@ export function CourseEditorDialog({
       setLifetime(!(courseToEdit as any).validityValue || !!(courseToEdit as any).lifetime);
       setValidityValue((courseToEdit as any).validityValue || 6);
       setValidityUnit((courseToEdit as any).validityUnit || "month");
+      setPlaybackPolicy((courseToEdit as any).playback_policy || "mobile_tablet");
       setLessons((courseToEdit.lessons || []).map((lesson, index) => ({ ...lesson, order: index + 1, title: withLessonNumber(lesson.title, index + 1) })));
     } else {
       setTitle("");
@@ -363,6 +367,7 @@ export function CourseEditorDialog({
         validityUnit: lifetime ? "" : validityUnit,
       } as any ),
       category,
+      playback_policy: playbackPolicy,
       createdAt: courseToEdit?.createdAt || new Date().toISOString(),
       totalEnrollments: courseToEdit?.totalEnrollments || 0,
       rating: courseToEdit?.rating || 5.0
@@ -478,6 +483,7 @@ export function CourseEditorDialog({
               {!lifetime && (
                 <div className="flex gap-3">
                   <Input type="number" min={1} max={100} value={validityValue} onChange={(e) => setValidityValue(Math.min(100, Math.max(1, Number(e.target.value) || 1)))} className="h-12 rounded-xl font-bold font-mono w-32" />
+                  <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} />
                   <select value={validityUnit} onChange={(e) => setValidityUnit(e.target.value)} className="h-12 rounded-xl border-2 px-3 font-bold bg-white">
                     <option value="day">يوم</option>
                     <option value="month">شهر</option>

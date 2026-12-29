@@ -94,7 +94,12 @@ async function activateIstifhamPayment({ paymentId, requestId, offerId, amount }
     if (offerId) {
       const offRef = reqRef.collection('offers').doc(String(offerId));
       const os = await t.get(offRef);
-      if (os.exists) t.update(offRef, { status: 'accepted' });
+      if (os.exists) {
+        t.update(offRef, { status: 'accepted' });
+        // SHR-27: مفتاح التشغيل المختار مع العرض بيطبّق على الاستفهام عند الدفع
+        const pol = String(os.data()?.playback_policy || '');
+        if (['mobile_tablet', 'mobile_tablet_desktop', 'desktop'].includes(pol)) t.update(reqRef, { playback_policy: pol });
+      }
     }
     return { already: false, invoiceNumber, mufhemShare, platformFee, uid: String(r.mustafhemId || '') };
   });

@@ -18,6 +18,7 @@ import { useAppGate } from "@/components/app-gate";
 import { Users, Plus, Copy, Loader2, Snowflake, MailPlus, Check, X, IdCard, Wallet } from "lucide-react";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee } from "@/lib/groups";
 import { PricingInfoCard, PlanPicker, usePricing } from "@/components/groups/subscription";
+import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 
 function daysLeft(ts: any): number | null {
   const ms = ts?.toMillis?.();
@@ -67,6 +68,8 @@ export default function GroupsPage() {
   const [desc, setDesc] = useState("");
   const [planId, setPlanId] = useState("");
   const [autoRenew, setAutoRenew] = useState(false);
+  // SHR-27/WEB-04: مفتاح تشغيل فيديو المجموعة
+  const [playbackPolicy, setPlaybackPolicy] = useState<string>("mobile_tablet");
   const { data: pricingInfo } = usePricing(createOpen);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -100,7 +103,7 @@ export default function GroupsPage() {
     if (skipGate !== true && !appGate.guard("group", () => create(true))) return;
     setBusy("create");
     try {
-      const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc, planId: planId || undefined, autoRenew, renewPlanId: autoRenew ? (planId || undefined) : undefined });
+      const r = await callGroupFn<{ groupId: string }>("createGroup", { name, description: desc, planId: planId || undefined, autoRenew, renewPlanId: autoRenew ? (planId || undefined) : undefined, playback_policy: playbackPolicy });
       setCreateOpen(false); setName(""); setDesc(""); setAutoRenew(false);
       router.push(`/groups/${r.groupId}`);
     } catch (e: any) { toast({ variant: "destructive", title: "تعذر إنشاء المجموعة", description: fnErrorMessage(e) }); }
@@ -199,6 +202,7 @@ export default function GroupsPage() {
               <div className="space-y-2">
                 <Label className="font-black">اختر شريحة الاشتراك الشهري (تُدفع الآن من رصيدك)</Label>
                 <PlanPicker tiers={pricingInfo.pricing.tiers} value={planId} onChange={setPlanId} pct={pricingInfo.nextGroupDiscountPct} />
+                <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} />
                 {pricingInfo.nextGroupDiscountPct > 0 && <p className="text-xs font-black text-emerald-700">خصم تعدد المجموعات {pricingInfo.nextGroupDiscountPct}% مطبق على السعر.</p>}
               </div>
             ) : (
