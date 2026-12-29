@@ -14,6 +14,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { presignedUrl, headObject, deleteObject } = require('./r2');
 const plans = require('./group-plans')._plans;
+const { getLegal } = require('./legal-settings');
 
 const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
@@ -249,16 +250,19 @@ exports.buyGroupStorageAddon = onCall(async (request) => {
   const { ref, id, g } = await loadManageable(uid, request.data?.groupId, null, { requireActive: false });
   if (!g.subscription) throw new HttpsError('failed-precondition', 'المجموعة بدون اشتراك. اشترك في شريحة أولاً.');
   if (addonActive(g)) throw new HttpsError('failed-precondition', 'الإضافة الشهرية مفعّلة بالفعل.');
-  const amount = Number(ADDON.pricePerMonth);
+  // SHR-33/36: السعر والسعة من settings/legal مش أرقام ثابتة في الكود
+  const legal = await getLegal(db);
+  const amount = Number(legal.addonBlockPriceEGP || ADDON.pricePerMonth);
+  const gb = Number(legal.addonBlockGB || ADDON.gb);
   const payRef = db.collection('payments').doc();
   await payRef.set({
     uid, type: 'group_storage_addon', groupId: id, groupName: String(g.name || ''),
     amount, currency: 'EGP', status: 'pending', source: String(request.data?.source || 'web'),
-    addonGb: ADDON.gb, createdAt: FV.serverTimestamp(), createdAtMs: Date.now(),
-    description: `إضافة ${ADDON.gb} جيجا لمجموعة «${g.name || ''}» لمدة شهر`,
+    addonGb: gb, createdAt: FV.serverTimestamp(), createdAtMs: Date.now(),
+    description: `إضافة ${gb} جيجا لمجموعة «${g.name || ''}» لمدة شهر`,
   });
-  await plans.logEvent('addon_pending', id, g, { actorUid: uid, amount, details: `إضافة ${ADDON.gb} جيجا` });
-  return { ok: true, paymentId: payRef.id, amount, gb: ADDON.gb, currency: 'EGP', status: 'pending' };
+  await plans.logEvent('addon_pending', id, g, { actorUid: uid, amount, details: `إضافة ${gb} جيجا` });
+  return { ok: true, paymentId: payRef.id, amount, gb, currency: 'EGP', status: 'pending' };
 });
 
 /**
