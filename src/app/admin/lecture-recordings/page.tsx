@@ -101,18 +101,7 @@ export default function AdminLectureRecordings() {
     }
   };
 
-  const remove = async (r: any) => {
-    if (!window.confirm(`حذف تسجيل «${r.title || r.sessionId}» نهائياً من التخزين؟ لا يمكن التراجع.`)) return;
-    setBusyId(r.id);
-    try {
-      await httpsCallable(fns(), "adminDeleteLectureRecording")({ id: r.id });
-      toast({ title: "تم حذف التسجيل" });
-    } catch (e: any) {
-      toast({ variant: "destructive", title: "تعذر الحذف", description: e?.message });
-    } finally {
-      setBusyId(null);
-    }
-  };
+  // SHR-31: مفيش حذف لتسجيل جلسة واحدة من الإدارة. الحذف بس من صاحب المجموعة أو بحذف المجموعة.
 
   const statusBadge = (r: any) => {
     if (r.status === "ready") return <Badge className="bg-green-100 text-green-700">جاهز</Badge>;
@@ -187,16 +176,6 @@ export default function AdminLectureRecordings() {
                   >
                     {busyId === r.id ? <Loader2 className="animate-spin h-5 w-5" /> : <Play className="h-5 w-5" />} تشغيل
                   </Button>
-                  {r.kind !== "istifham" && (
-                    <Button
-                      variant="outline"
-                      onClick={() => remove(r)}
-                      disabled={busyId === r.id}
-                      className="h-12 rounded-2xl font-black text-red-600 border-red-200 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-5 w-5" />
-                    </Button>
-                  )}
                 </div>
                 {r.kind === "istifham" && (
                   <p className="text-[11px] font-bold text-muted-foreground">
