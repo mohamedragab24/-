@@ -3,9 +3,10 @@
 import { usePublicProfiles } from "@/lib/public-profiles";
 import { VerifiedBadge } from "@/components/verified-badge";
 
-import { useState, useMemo } from "react";
-import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, limit, orderBy } from "firebase/firestore";
+import { useState, useMemo, useEffect } from "react";
+import { useUser, useFirestore, useCollection, useMemoFirebase, initializeFirebase } from "@/firebase";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
+import { collection, query, orderBy } from "firebase/firestore";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -48,12 +49,24 @@ export default function BrowseRequestsPage() {
   }, [firestore]);
   const { data: allCategories } = useCollection(categoriesQuery);
 
-  const requestsQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "istifhams"), where("status", "==", "active"), limit(100));
-  }, [firestore]);
-
-  const { data: rawRequests, isLoading } = useCollection(requestsQuery);
+  // SHR-03: مستند الاستفهام بقى للمسجلين فقط، فالزائر بيقرأ من دالة السيرفر (حقول آمنة للعرض بس)
+  const [rawRequests, setRawRequests] = useState<any[] | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const fn = httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "listPublicIstifhams");
+        const r: any = await fn({ limit: 100 });
+        if (alive) setRawRequests(r.data?.rows || []);
+      } catch (_) {
+        if (alive) setRawRequests([]);
+      } finally {
+        if (alive) setIsLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
   const { data: allUsers } = usePublicProfiles({ ids: (rawRequests || []).map((r: any) => r.mustafhemId) });
 
   const mainCategories = useMemo(() => allCategories?.filter(c => c.type === 'main' || !c.type) || [], [allCategories]);

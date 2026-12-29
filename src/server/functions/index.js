@@ -1158,6 +1158,7 @@ Object.assign(exports, require('./session-complaints'));
 Object.assign(exports, require('./session-money'));
 Object.assign(exports, require('./refund-core'));
 Object.assign(exports, require('./refund-policy'));
+Object.assign(exports, require('./public-istifhams'));
 Object.assign(exports, require('./progress'));
 Object.assign(exports, require('./course-quizzes'));
 Object.assign(exports, require('./course-files'));
