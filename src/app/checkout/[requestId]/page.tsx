@@ -69,23 +69,6 @@ function CheckoutContent() {
 
   const { data: request, isLoading: isRequestLoading } = useDoc(requestRef);
 
-  useEffect(() => {
-    const fetchBalance = async () => {
-      if (!firestore || !user?.uid) return;
-      const txSnap = await getDocs(collection(firestore, "users", user.uid, "transactions"));
-      let bal = 0;
-      txSnap.forEach(doc => {
-        const d = doc.data();
-        if (d.status !== 'rejected') {
-          if (d.type === 'deposit' || d.type === 'earning') bal += d.amount;
-          else bal -= d.amount;
-        }
-      });
-      setWalletBalance(bal);
-    };
-    fetchBalance();
-  }, [firestore, user?.uid]);
-
   const amountToPay = request?.amount || 0;
   const [commPct, setCommPct] = useState(0);
   useEffect(() => {

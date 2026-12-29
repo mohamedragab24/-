@@ -22,7 +22,7 @@ const SECTIONS = {
   finance: {
     label: 'المالية والمحافظ والكوبونات',
     functions: [
-      'adminAdjustWallet', 'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
+      'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
       'adminDecideRefund', 'adminDeleteGateway', 'adminListPendingPayments', 'adminRejectPayout',
       'adminReviewPayment', 'adminSaveGateway',
     ],
