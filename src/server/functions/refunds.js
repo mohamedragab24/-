@@ -1,8 +1,8 @@
 /**
  * إلغاء الاشتراك واسترداد المبلغ خلال 14 يومًا من إتمام الشراء، بشرط ألا يتجاوز التقدم 25% وألا يكون الكورس مكتملًا أو صدرت له شهادة (التقدم من courseProgress).
  * الحالات: pending (قيد المراجعة) → approved/refunding (جارٍ الاسترداد) → refunded (مسترد) | refund_failed (فشل الاسترداد) | rejected (مرفوض + سبب).
- * - الدفع من المحفظة: يُسترد تلقائيًا لمحفظة المستخدم داخل transaction ويُسجَّل رقم العملية.
- * - الدفع بوسيلة خارجية: يُحوَّل للإدارة لتنفيذ التحويل يدويًا ثم تأكيده بإيصال/ملاحظة.
+ * - مفيش محفظة ولا رصيد (SHR-18/41): كل استرداد بيتنفذ بذات وسيلة الدفع الأصلية يدويًا من الإدارة،
+ *   وبيتسجل سطر refund_due في دفتر المستحقات (SHR-43) والسطر الأصلي في payments_ledger بيتحول refunded.
  * لا يُعتبر المبلغ مستردًا بمجرد قبول الطلب؛ تُسجَّل نتيجة التنفيذ.
  */
 const { onCall, HttpsError } = require('./shim').https;
@@ -95,35 +95,32 @@ exports.adminDecideRefund = onCall(async (request) => {
   await db.collection('purchases').doc(id).set({ status: 'refunding', refundRequestedAt: FV.serverTimestamp() }, { merge: true });
   await rRef.update({ status: 'refunding', decidedBy: adminUid, decidedAt: FV.serverTimestamp() });
 
-  const isWallet = ['wallet', 'balance'].includes(String(r.paymentMethod));
-  if (!isWallet) return { ok: true, status: 'refunding', manual: true }; // يحتاج تحويل يدوي ثم adminCompleteRefund
-
-  // 2) استرداد تلقائي لمحفظة المستخدم داخل transaction
-  try {
-    const walletRef = db.collection('wallets').doc(r.uid);
-    const userRef = db.collection('users').doc(r.uid);
-    const txRef = userRef.collection('transactions').doc();
-    await db.runTransaction(async (tx) => {
-      const fresh = (await tx.get(rRef)).data();
-      if (fresh.status !== 'refunding' || fresh.refundTxId) throw new HttpsError('failed-precondition', 'تم تنفيذ الاسترداد من قبل');
-      const [w, u] = [await tx.get(walletRef), await tx.get(userRef)];
-      let b = Number(w.data()?.balance);
-      if (!Number.isFinite(b)) b = Number(u.data()?.balance);
-      if (!Number.isFinite(b)) b = 0;
-      const next = round2(b + Number(r.amount || 0));
-      tx.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-      tx.set(userRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-      tx.set(txRef, { amount: round2(r.amount), type: 'refund', status: 'completed', details: `استرداد اشتراك كورس: ${r.courseTitle || ''}`, courseId: r.courseId, timestamp: new Date().toISOString(), balanceAfter: next });
-      tx.update(rRef, { status: 'refunded', refundTxId: txRef.id, refundedAt: FV.serverTimestamp(), refundMethod: 'wallet' });
-      tx.set(db.collection('purchases').doc(id), { status: 'refunded' }, { merge: true });
-    });
-    return { ok: true, status: 'refunded' };
-  } catch (e) {
-    console.error('wallet refund failed', e);
-    await rRef.update({ status: 'refund_failed', refundError: String(e?.message || e).slice(0, 300) });
-    throw new HttpsError('internal', 'فشل الاسترداد التلقائي، الحالة: فشل الاسترداد');
-  }
+  // 2) مفيش استرداد تلقائي لأي محفظة: التحويل بيتم يدويًا بذات وسيلة الدفع ثم adminCompleteRefund
+  return { ok: true, status: 'refunding', manual: true };
 });
+
+/**
+ * SHR-43: انعكاس الاسترداد على الدفترين.
+ * - سطر refund_due في دفتر المستحقات (idempotent بمعرّف الطلب).
+ * - السطر الأصلي في payments_ledger بيتحول refunded للأثر (مش بيتمسح) وبالتالي يخرج من إجمالي «مدفوعات خالصة».
+ */
+async function reflectRefund(r, requestId) {
+  const amount = round2(r.amount);
+  if (!(amount > 0)) return;
+  try {
+    await db.collection('ledgerEntries').doc(`refund_due_${requestId}`).set({
+      kind: 'refund_due', source: String(r.source || 'course'), refId: String(r.courseId || r.refId || ''),
+      uid: String(r.uid || ''), amount, status: 'available', method: String(r.paymentMethod || ''),
+      note: `استرداد مستحق — ${String(r.courseTitle || '')}`.slice(0, 300), atMs: Date.now(), at: FV.serverTimestamp(),
+    }, { merge: true });
+  } catch (e) { console.error('refund_due ledger row failed', e?.message || e); }
+  if (r.paymentId) {
+    try {
+      const q = await db.collection('payments_ledger').where('paymentId', '==', String(r.paymentId)).limit(1).get();
+      if (!q.empty) await q.docs[0].ref.set({ status: 'refunded', refundedAt: FV.serverTimestamp(), refundRequestId: requestId }, { merge: true });
+    } catch (e) { console.error('payments_ledger refund mark failed', e?.message || e); }
+  }
+}
 
 /** الأدمن: تأكيد تنفيذ الاسترداد اليدوي (إيصال/رقم عملية) أو تسجيل فشله. data: { requestId, success, receiptUrl?, note? } */
 exports.adminCompleteRefund = onCall(async (request) => {
@@ -141,6 +138,7 @@ exports.adminCompleteRefund = onCall(async (request) => {
     if (!receiptUrl && !note) throw new HttpsError('invalid-argument', 'ارفق إيصال التحويل أو اكتب رقم العملية');
     await rRef.update({ status: 'refunded', refundedAt: FV.serverTimestamp(), refundMethod: 'manual', receiptUrl, refundNote: note, refundedBy: adminUid });
     await db.collection('purchases').doc(id).set({ status: 'refunded' }, { merge: true });
+    await reflectRefund(r, id);
   } else {
     await rRef.update({ status: 'refund_failed', refundError: note || 'فشل التحويل', refundedBy: adminUid });
   }

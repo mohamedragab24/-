@@ -1,6 +1,6 @@
 /**
- * شحن المحفظة عبر بوابة الدفع + مراجعة عمليات الدفع (للأدمن) + الاستعلام عن حالة العملية.
- * نفس مسار شراء الكورس: طلب pending_verification ← رسالة من تطبيق بوابة الدفع ← مطابقة ← تأكيد.
+ * مراجعة عمليات الدفع (للأدمن) + الاستعلام عن حالة العملية + الصرف من المستحقات (SHR-20).
+ * مفيش شحن محفظة ومفيش رصيد مخزّن (SHR-18/41): كل خدمة بتتدفع من وسيلة الدفع مباشرة.
  */
 const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
@@ -26,38 +26,6 @@ const accountsOf = (m) => {
   if (!out.length && m?.accountNumber) out.push({ label: String(m.name || ''), number: String(m.accountNumber) });
   return out;
 };
-
-/** طلب شحن محفظة: المستخدم يحوّل المبلغ لرقم المنصة، ويُضاف الرصيد تلقائيًا بعد وصول رسالة العملية المطابقة. */
-exports.createWalletTopup = onCall(async (request) => {
-  const uid = reqUid(request);
-  const amount = Math.round(Number(request.data?.amount) * 100) / 100;
-  const paymentMethod = String(request.data?.paymentMethod || '').trim();
-  const phone = String(request.data?.phone || '').trim();
-  if (!Number.isFinite(amount) || amount < 10 || amount > 100000) throw new HttpsError('invalid-argument', 'المبلغ يجب أن يكون بين 10 و100000 جنيه');
-  if (!paymentMethod || paymentMethod === 'balance') throw new HttpsError('invalid-argument', 'اختر طريقة الدفع');
-  if (phone.replace(/[^\d+]/g, '').length < 8) throw new HttpsError('invalid-argument', 'اكتب رقم الحساب أو الهاتف الذي سيتم التحويل منه');
-  const methodSnap = await db.collection('paymentMethods').doc(paymentMethod).get();
-  const method = methodSnap.exists ? (methodSnap.data() || {}) : null;
-  if (!method || method.active === false) throw new HttpsError('invalid-argument', 'طريقة الدفع غير مدعومة أو غير مفعلة');
-
-  const open = await db.collection('payments').where('uid', '==', uid).where('type', '==', 'wallet_topup').where('status', '==', 'pending_verification').get();
-  if (open.size >= 3) throw new HttpsError('resource-exhausted', 'لديك طلبات شحن معلّقة كثيرة. انتظر تأكيدها أو انتهاء مهلتها.');
-
-  const user = (await db.collection('users').doc(uid).get()).data() || {};
-  const ref = db.collection('payments').doc();
-  const orderNumber = `TP-${Date.now().toString(36).toUpperCase()}-${ref.id.slice(0, 6).toUpperCase()}`;
-  await ref.set({
-    type: 'wallet_topup', orderNumber, uid, courseId: '', courseName: 'شحن المحفظة', amount,
-    userName: String(user.fullName || user.name || request.auth.token?.name || ''),
-    email: String(request.auth.token?.email || user.email || ''), phone: String(user.phone || ''),
-    paymentPhone: phone, paymentPhoneKey: pv.phoneKey(phone), publicId: String(user.publicId || ''),
-    status: 'pending_verification', paymentMethod, paymentMethodName: String(method.name || paymentMethod),
-    paymentAccounts: accountsOf(method), providerKey: String(method.providerKey || ''), providerName: String(method.providerName || ''), serviceName: String(method.name || ''), paymentGroup: String(method.group || ''), source: String(request.data?.source || 'web'), createdAt: FV.serverTimestamp(),
-  });
-  let status = 'pending_verification';
-  try { status = (await pv.tryConfirmPayment(ref.id)).status; } catch (e) { console.error('instant topup verify failed', e); }
-  return { ok: true, pending: status !== 'completed', status, paymentId: ref.id, orderNumber, amount };
-});
 
 /**
  * مراجعة يدوية لعملية وصلت من بوابة الدفع (للأدمن):
@@ -178,81 +146,156 @@ exports.adminDeleteGateway = onCall(async (request) => {
   return { ok: true };
 });
 
-// ---------------------------------------------------------------- سحب الأرباح (مع إثبات تحويل)
+// ---------------------------------------------------------------- السحب من المستحقات (SHR-20)
+// مفيش رصيد مخزّن (SHR-18/41): السحب بيتحقق من مجموع سطور المستحقات المتاحة، مش من أي رصيد.
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const MIN_WITHDRAW = 50;
+const MIN_PAYOUT = 50;                 // حد أدنى للطلب (نفس القيمة السابقة) — مش مرتبط برصيد
+const E_WALLET_METHODS = ['wallet', 'balance', 'vodafone_cash', 'etisalat_cash', 'orange_cash', 'instapay_wallet', 'e_wallet', 'محفظة'];
+const PAYABLE_KINDS = ['istifham_share', 'session_share', 'course_share', 'refund_due', 'compensation'];
 
-/** الرصيد الحالي داخل transaction (نفس ترتيب المصادر المستخدم في شراء الكورس). */
-async function balanceInTx(tx, uid) {
-  const userRef = db.collection('users').doc(uid);
-  const walletRef = db.collection('wallets').doc(uid);
-  const [w, u] = [await tx.get(walletRef), await tx.get(userRef)];
-  let b = Number(w.data()?.balance);
-  if (!Number.isFinite(b)) b = Number(u.data()?.balance);
-  if (!Number.isFinite(b)) {
-    const txs = await tx.get(userRef.collection('transactions'));
-    b = txs.docs.reduce((acc, d) => {
-      const t = d.data() || {};
-      if (['rejected', 'pending', 'cancelled'].includes(String(t.status || ''))) return acc;
-      const n = Number(t.amount || 0);
-      return ['deposit', 'earning', 'refund'].includes(String(t.type || '')) ? acc + n : acc - n;
-    }, 0);
-  }
-  return { b: Number.isFinite(b) ? b : 0, userRef, walletRef };
+/**
+ * سطور المستحقات المتاحة للحساب (مش محجوزة لطلب سحب)، الأقدم الأول.
+ * sessionEarnings: حصص الجلسات (status=available). ledgerEntries: حصص الكورسات والاسترداد المستحق والتعويض.
+ */
+async function availableEarningRows(uid, tx) {
+  const out = [];
+  const collect = (coll, filter) => {
+    const q = db().collection(coll).where('uid', '==', uid).limit(300);
+    return (tx ? tx.get(q) : q.get()).then((snap) => {
+      snap.docs.forEach((d) => {
+        const r = d.data() || {};
+        if (!filter(r)) return;
+        out.push({ coll, ref: d.ref, id: d.id, amount: round2(r.amount), atMs: Number(r.heldAtMs || r.atMs || 0) || 0 });
+      });
+    });
+  };
+  await collect('sessionEarnings', (r) => String(r.status || '') === 'available' && !r.payoutId);
+  await collect('ledgerEntries', (r) => {
+    if (!PAYABLE_KINDS.includes(String(r.kind || ''))) return false;
+    const st = String(r.status || '');
+    return (st === 'available' || st === 'settled') && !r.payoutId;
+  });
+  return out.sort((a, b) => (a.atMs || 0) - (b.atMs || 0));
 }
 
-/** طلب سحب أرباح: يُحجز المبلغ فورًا من الرصيد ويظهر للمفهم وللأدمن حتى يتم التحويل. */
-exports.requestWithdrawal = onCall(async (request) => {
+/**
+ * طلب صرف من المستحقات على الحساب البنكي المسجل (SHR-20).
+ * data: { amount, bankName, accountNumber|iban, accountHolder?, method? }
+ * - الحساب البنكي إلزامي (اسم البنك + رقم الحساب/IBAN) — مفيش صرف على محفظة إلكترونية.
+ * - المبلغ لازم يكون متاح (sum available) — الزيادة مرفوضة برسالة فيها المتاح.
+ * - السطور بتتحجز بالـpayoutId فورًا، وبتتحول paid_out عند إتمام الصرف.
+ */
+exports.requestPayout = onCall(async (request) => {
   const uid = reqUid(request);
   const amount = round2(request.data?.amount);
-  const method = String(request.data?.method || '').slice(0, 40);
-  const target = String(request.data?.transferTarget || '').trim().slice(0, 80);
+  const bankName = String(request.data?.bankName || '').trim().slice(0, 80);
+  const accountNumber = String(request.data?.accountNumber || request.data?.iban || '').trim().slice(0, 60);
+  const accountHolder = String(request.data?.accountHolder || '').trim().slice(0, 80);
+  const method = String(request.data?.method || 'bank').trim().toLowerCase();
+
   const me = (await db.collection('users').doc(uid).get()).data() || {};
   const isMufhem = me.role === 'mufhem' || me.mode === 'mofahhem' || me.accountType === 'mofahhem' || me.isAdmin === true;
-  if (!isMufhem) throw new HttpsError('permission-denied', 'سحب الأرباح متاح للمفهمين فقط');
+  if (!isMufhem) throw new HttpsError('permission-denied', 'سحب المستحقات متاح للمفهمين فقط');
   await require('./identity')._requireVerifiedIdentity(uid, 'withdraw', me);
-  if (!Number.isFinite(amount) || amount < MIN_WITHDRAW) throw new HttpsError('invalid-argument', `أقل مبلغ للسحب ${MIN_WITHDRAW} جنيه`);
-  if (!method || target.replace(/\s/g, '').length < 6) throw new HttpsError('invalid-argument', 'اختر وسيلة السحب واكتب رقم الحساب/المحفظة');
-  const open = await db.collection('payoutRequests').where('userId', '==', uid).where('status', '==', 'pending').get();
-  if (open.size >= 3) throw new HttpsError('resource-exhausted', 'لديك طلبات سحب معلّقة كثيرة');
+
+  if (!Number.isFinite(amount) || amount <= 0 || amount < MIN_PAYOUT) throw new HttpsError('invalid-argument', `أقل مبلغ للسحب ${MIN_PAYOUT} جنيه`);
+  if (!bankName) throw new HttpsError('invalid-argument', 'اسم البنك مطلوب — الصرف على الحساب البنكي فقط');
+  if (accountNumber.replace(/[^0-9A-Za-z]/g, '').length < 6) throw new HttpsError('invalid-argument', 'رقم الحساب أو IBAN غير صحيح');
+  if (E_WALLET_METHODS.includes(method)) throw new HttpsError('failed-precondition', 'الصرف على الحساب البنكي فقط — مفيش صرف على محفظة إلكترونية');
+
+  const open = await db.collection('payoutRequests').where('userId', '==', uid).limit(20).get();
+  const openCount = open.docs.filter((d) => ['pending', 'approved'].includes(String(d.data()?.status || ''))).length;
+  if (openCount >= 3) throw new HttpsError('resource-exhausted', 'لديك طلبات سحب معلّقة كثيرة');
 
   const payoutRef = db.collection('payoutRequests').doc();
-  const txRef = db.collection('users').doc(uid).collection('transactions').doc();
+  let reservedCount = 0;
   await db.runTransaction(async (tx) => {
-    const { b, userRef, walletRef } = await balanceInTx(tx, uid);
-    if (b + 0.0001 < amount) throw new HttpsError('failed-precondition', `رصيدك غير كافٍ (${b.toFixed(2)} جنيه)`);
-    const next = round2(b - amount);
-    tx.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-    tx.set(userRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-    tx.set(txRef, { amount, type: 'withdrawal', status: 'pending', details: `طلب سحب أرباح (${method})`, method, transferTarget: target, payoutId: payoutRef.id, timestamp: new Date().toISOString(), balanceAfter: next });
-    tx.set(payoutRef, { userId: uid, userName: String(me.fullName || me.name || ''), userEmail: String(me.email || ''), method, transferTarget: target, phoneNumber: target, amount, status: 'pending', transactionId: txRef.id, timestamp: new Date().toISOString() });
+    const rows = await availableEarningRows(uid, tx);
+    const total = round2(rows.reduce((a, r) => a + r.amount, 0));
+    if (total + 0.001 < amount) throw new HttpsError('failed-precondition', `المتاح للسحب ${total.toFixed(2)} جنيه — المبلغ المطلوب أكبر من المتاح`);
+    let need = amount;
+    const picked = [];
+    for (const row of rows) {
+      if (need <= 0.001) break;
+      picked.push(row);
+      need = round2(need - row.amount);
+    }
+    reservedCount = picked.length;
+    const nowMs = Date.now();
+    tx.set(payoutRef, {
+      userId: uid,
+      userName: String(me.fullName || me.name || ''),
+      userEmail: String(me.email || ''),
+      amount,
+      status: 'pending',
+      method: 'bank',
+      bankName,
+      accountHolder: accountHolder || String(me.fullName || me.name || ''),
+      transferTarget: accountNumber,
+      accountMasked: `•••• ${accountNumber.replace(/[^0-9A-Za-z]/g, '').slice(-4)}`,
+      reservedRows: picked.map((r) => ({ coll: r.coll, id: r.id, amount: r.amount })),
+      requestedAtMs: nowMs,
+      timestamp: new Date(nowMs).toISOString(),
+    });
+    picked.forEach((r) => tx.update(r.ref, { payoutId: payoutRef.id, payoutReservedAtMs: nowMs }));
   });
-  return { ok: true, payoutId: payoutRef.id };
+  return { ok: true, payoutId: payoutRef.id, amount, reserved: reservedCount, status: 'pending' };
 });
 
-/** الأدمن: تأكيد دفع طلب السحب مع صورة إيصال التحويل (تظهر للمفهم وللأدمن). */
+/** توافق خلفي: الاسم القديم بيوصل لنفس الدالة (من المستحقات، مش من رصيد). */
+exports.requestWithdrawal = exports.requestPayout;
+
+/**
+ * الأدمن: مسارين على نفس الطلب (SHR-20 + WEB-18)
+ *  action='approve'  → pending ⇒ approved (قبل التحويل)
+ *  action='complete' → pending|approved ⇒ completed مع paidAt والإيصال، وسطور المستحقات المحجوزة تبقى paid_out
+ * الاتنين بيتسجلوا في adminLogs.
+ */
 exports.adminCompletePayout = onCall(async (request) => {
   reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
   const id = String(request.data?.payoutId || '').trim();
+  const action = String(request.data?.action || 'complete').trim();
   const receiptUrl = String(request.data?.receiptUrl || '').trim();
   const note = String(request.data?.note || '').trim().slice(0, 300);
   if (!id) throw new HttpsError('invalid-argument', 'الطلب غير محدد');
-  if (!receiptUrl && !note) throw new HttpsError('invalid-argument', 'ارفع صورة الإيصال أو اكتب رقم عملية التحويل');
   const ref = db.collection('payoutRequests').doc(id);
+
+  if (action === 'approve') {
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) throw new HttpsError('not-found', 'الطلب غير موجود');
+      if (String(s.data()?.status || '') !== 'pending') throw new HttpsError('failed-precondition', 'الطلب مش في حالة معلقة');
+      tx.update(ref, { status: 'approved', approvedAtMs: Date.now(), approvedBy: request.auth.uid });
+    });
+    await db.collection('adminLogs').add({ action: 'payout_approve', payoutId: id, adminUid: request.auth.uid, timestamp: FV.serverTimestamp() });
+    return { ok: true, status: 'approved' };
+  }
+
+  if (!receiptUrl && !note) throw new HttpsError('invalid-argument', 'ارفع صورة الإيصال أو اكتب رقم عملية التحويل');
+  let reserved = [];
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw new HttpsError('not-found', 'الطلب غير موجود');
-    const d = s.data();
-    if (d.status !== 'pending') throw new HttpsError('failed-precondition', 'تمت معالجة هذا الطلب من قبل');
-    tx.update(ref, { status: 'completed', receiptUrl, receiptNote: note, completedBy: request.auth.uid, completedAt: new Date().toISOString() });
-    if (d.transactionId) tx.update(db.collection('users').doc(d.userId).collection('transactions').doc(d.transactionId), { status: 'completed', details: 'تم تحويل أرباحك', receiptUrl, receiptNote: note });
+    const d = s.data() || {};
+    if (!['pending', 'approved'].includes(String(d.status || ''))) throw new HttpsError('failed-precondition', 'تمت معالجة هذا الطلب من قبل');
+    reserved = Array.isArray(d.reservedRows) ? d.reservedRows : [];
+    const nowMs = Date.now();
+    tx.update(ref, {
+      status: 'completed', receiptUrl, receiptNote: note, completedBy: request.auth.uid,
+      completedAt: new Date(nowMs).toISOString(), paidAtMs: nowMs,
+      ...(String(d.status) === 'pending' ? { approvedAtMs: nowMs, approvedBy: request.auth.uid } : {}),
+    });
+    reserved.forEach((row) => {
+      if (!row?.coll || !row?.id) return;
+      tx.set(db().collection(String(row.coll)).doc(String(row.id)), { status: 'paid_out', payoutId: id, paidOutAtMs: nowMs }, { merge: true });
+    });
   });
   await db.collection('adminLogs').add({ action: 'payout_complete', payoutId: id, adminUid: request.auth.uid, timestamp: FV.serverTimestamp() });
-  return { ok: true };
+  return { ok: true, status: 'completed', releasedRows: reserved.length };
 });
 
-/** الأدمن: رفض طلب سحب وإعادة المبلغ المحجوز للرصيد. */
+/** الأدمن: رفض طلب سحب — الحالة rejected والسبب يتسجل، والسطور المحجوزة بترجع متاحة (مفيش أي مبلغ بيرجع لرصيد). */
 exports.adminRejectPayout = onCall(async (request) => {
   reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
@@ -260,17 +303,19 @@ exports.adminRejectPayout = onCall(async (request) => {
   const reason = String(request.data?.reason || '').trim().slice(0, 300);
   if (!id || !reason) throw new HttpsError('invalid-argument', 'اكتب سبب الرفض');
   const ref = db.collection('payoutRequests').doc(id);
+  let reserved = [];
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw new HttpsError('not-found', 'الطلب غير موجود');
-    const d = s.data();
-    if (d.status !== 'pending') throw new HttpsError('failed-precondition', 'تمت معالجة هذا الطلب من قبل');
-    const { b, userRef, walletRef } = await balanceInTx(tx, d.userId);
-    const next = round2(b + Number(d.amount || 0));
-    tx.set(walletRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-    tx.set(userRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-    tx.update(ref, { status: 'rejected', rejectionReason: reason });
-    if (d.transactionId) tx.update(db.collection('users').doc(d.userId).collection('transactions').doc(d.transactionId), { status: 'rejected', details: `مرفوض: ${reason}` });
+    const d = s.data() || {};
+    if (!['pending', 'approved'].includes(String(d.status || ''))) throw new HttpsError('failed-precondition', 'تمت معالجة هذا الطلب من قبل');
+    reserved = Array.isArray(d.reservedRows) ? d.reservedRows : [];
+    tx.update(ref, { status: 'rejected', rejectionReason: reason, rejectedAtMs: Date.now(), rejectedBy: request.auth.uid });
+    reserved.forEach((row) => {
+      if (!row?.coll || !row?.id) return;
+      tx.set(db().collection(String(row.coll)).doc(String(row.id)), { payoutId: FV.delete(), payoutReservedAtMs: FV.delete() }, { merge: true });
+    });
   });
-  return { ok: true };
+  await db.collection('adminLogs').add({ action: 'payout_reject', payoutId: id, adminUid: request.auth.uid, reason, timestamp: FV.serverTimestamp() });
+  return { ok: true, status: 'rejected', releasedRows: reserved.length };
 });
