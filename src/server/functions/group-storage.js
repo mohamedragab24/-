@@ -242,8 +242,9 @@ async function notify(uid, title, body, extra = {}, docId) {
 }
 
 /**
- * شراء الإضافة: بينشئ طلب دفع (payments) — الدفع نفسه عبر بوابة الدفع، مفيش خصم من محفظة.
- * التفعيل بيحصل لما الدفع يتأكد (applyStorageAddonPayment).
+ * مسار قديم للويب فقط: بينشئ طلب دفع (payments) لإضافة المساحة.
+ * التطبيقات (أندرويد/ديسكتوب) مش بتستخدمها — بتستخدم `createPaymentIntent({ kind: 'storage_addon', id: groupId })`
+ * من طبقة الدفع الموحّدة. مفيش منطق طلب مكرر هنا: التفعيل في الحالتين بيتم بـactivateGroupStorageAddon.
  */
 exports.buyGroupStorageAddon = onCall(async (request) => {
   const uid = reqUid(request);
