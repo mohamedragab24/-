@@ -26,6 +26,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Link from "next/link";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 /**
  * صفحة مراجعة طلبات التوثيق الرسمية المرفوعة من قبل المستخدمين.
@@ -43,7 +44,7 @@ export default function AdminVerification() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   const canReadVerifications = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingVerQuery = useMemoFirebase(() => {

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Search, Edit3, Trash2, Eye, Layers, Loader2 } from "lucide-react";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 async function deleteCourseCompletely(db: any, courseId: string) {
   const lessonsSnap = await getDocs(collection(db, "courses", courseId, "lessons"));
@@ -39,7 +40,7 @@ export default function AdminCourseManagementPage() {
 
   const adminRef = useMemoFirebase(() => firestore && user ? doc(firestore, "users", user.uid) : null, [firestore, user]);
   const { data: profile } = useDoc(adminRef);
-  const isMasterAdmin = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"].includes(user?.email || "");
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   const isAdmin = !!profile?.isAdmin || profile?.role === "admin" || isMasterAdmin;
 
   const load = async () => {

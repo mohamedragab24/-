@@ -31,6 +31,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 /**
  * صفحة الملخص العام للوحة التحكم - تم إصلاح كافة الاستيرادات المفقودة.
@@ -73,7 +74,7 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
-    const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+    const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
     if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
       router.push("/");
     }
@@ -137,8 +138,7 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
-  
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 

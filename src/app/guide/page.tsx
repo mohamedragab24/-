@@ -28,6 +28,7 @@ import {
   Video,
   Star
 } from "lucide-react";
+import { LegalVersionBadge } from "@/lib/legal";
 
 export default function GuidePage() {
   const teacherPoints = [
@@ -83,7 +84,9 @@ export default function GuidePage() {
         <h1 className="text-4xl md:text-6xl font-black font-headline tracking-tight text-zinc-900">الدليل الإرشادي</h1>
         <p className="text-muted-foreground text-xl max-w-3xl mx-auto leading-relaxed font-bold">
           الدليل الشامل لمستخدمي منصة فهمت لضمان تجربة تعليمية مثمرة وسلسة للطرفين.
-        </p>
+        
+        <LegalVersionBadge />
+      </p>
       </div>
 
       <Tabs defaultValue="student" className="w-full">

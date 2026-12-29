@@ -165,7 +165,7 @@ exports.requestDeviceChange = onCall(async (request) => {
   const deviceName = String(request.data?.deviceName || '').slice(0, 80);
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
   if (!deviceId) throw new HttpsError('invalid-argument', 'معرّف الجهاز مفقود');
-  if (reason.length < 5) throw new HttpsError('invalid-argument', 'اكتب سبب طلب تغيير الجهاز (فقدان الجهاز، تغيير الهاتف...)');
+  // WEB-07: سبب التغيير اختياري — لو اتكتب بيوصل للإدارة كنص توضيحي
   const open = await db.collection('deviceChangeRequests').where('uid', '==', uid).where('status', '==', 'pending').get();
   if (!open.empty) throw new HttpsError('already-exists', 'لديك طلب قيد المراجعة بالفعل');
   const u = (await db.collection('users').doc(uid).get()).data() || {};
@@ -176,6 +176,27 @@ exports.requestDeviceChange = onCall(async (request) => {
     reason, ip: serverIp(request), status: 'pending', createdAt: FV.serverTimestamp(),
   });
   return { ok: true, requestId: ref.id };
+});
+
+/**
+ * WEB-07 — بيانات الجهاز المربوط بالحساب الحالي (لصفحة أمان الحساب).
+ * المتصفح مستثنى من ربط الجهاز، فالدالة بترجع linked=false لو مفيش جهاز مربوط.
+ */
+exports.getMyDeviceInfo = onCall(async (request) => {
+  const uid = reqUid(request);
+  const lock = (await db.collection('deviceLocks').doc(uid).get()).data() || null;
+  const u = (await db.collection('users').doc(uid).get()).data() || {};
+  const sec = u.security || {};
+  if (!lock) return { ok: true, linked: false, lastIp: sec.lastIp || '', lastIpAt: sec.lastIpAt?.toMillis?.() || 0 };
+  return {
+    ok: true,
+    linked: true,
+    deviceName: String(lock.deviceName || ''),
+    deviceId: String(lock.deviceId || ''),
+    lockedAtMs: lock.lockedAt?.toMillis?.() || 0,
+    lastSeenAtMs: lock.lastSeenAt?.toMillis?.() || 0,
+    lastIp: String(lock.lastIp || sec.lastIp || ''),
+  };
 });
 
 /** حالة آخر طلب لتغيير الجهاز (للمستخدم). */

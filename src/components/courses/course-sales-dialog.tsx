@@ -52,7 +52,7 @@ export function CourseSalesDialog({
           courseId: course.id,
           studentId: "st-1",
           studentName: "عبدالرحمن الشريف",
-          studentEmail: "abdelrahman@gmail.com",
+          studentEmail: "student@example.com",
           enrolledAt: "2025-02-12T14:30:00Z",
           amountPaid: course.price,
           progressPercent: 80,

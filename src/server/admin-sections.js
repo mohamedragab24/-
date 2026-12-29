@@ -29,7 +29,7 @@ const SECTIONS = {
   },
   content: {
     label: 'محتوى الموقع والمعرض والأقسام',
-    functions: ['createMediaUploadUrl', 'createR2UploadUrl', 'transferContentToMe'],
+    functions: ['createMediaUploadUrl', 'createR2UploadUrl', 'transferContentToMe', 'publishTermsVersion', 'getTermsAcceptanceReport'],
   },
   notifications: {
     label: 'الإشعارات وتحديثات التطبيق',
@@ -52,7 +52,7 @@ const SECTIONS = {
   jobs: { label: 'التوظيف', functions: [] },
   system: {
     label: 'النظام والفحص والذكاء الاصطناعي',
-    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds'],
+    functions: ['systemCheck', 'backfillCourseManifests', 'backfillPublicIds', 'syncAdminClaims', 'getMyClaims'],
   },
 };
 
@@ -86,6 +86,7 @@ const NAV = [
     { label: 'تسجيلات الجلسات (الشكاوى)', href: '/admin/session-recordings', section: 'complaints' },
     { label: 'تسجيلات المحاضرات والميتنجات', href: '/admin/lecture-recordings', section: 'complaints' },
     { label: 'شكاوى واتساب', href: '/admin/wa-complaints', section: 'complaints' },
+    { label: 'رسائل اتصل بنا', href: '/admin/support-messages', section: 'support' },
     { label: 'مركز الطعون', href: '/admin/appeals', section: 'complaints' },
   ] },
   { id: 'orders', title: 'الاستفهامات والجلسات', items: [
@@ -116,6 +117,7 @@ const NAV = [
     { label: 'أقسام المفهمين', href: '/admin/teacher-categories', section: 'content' },
     { label: 'التخصيص الأساسي', href: '/admin/customize', section: 'content' },
     { label: 'روابط التواصل', href: '/admin/social-management', section: 'content' },
+    { label: 'قبول الشروط والإصدارات', href: '/admin/terms', section: 'admin' },
     { label: 'إدارة المعرض', href: '/admin/portfolio-management', section: 'content' },
   ] },
   { id: 'support', title: 'التواصل والدعم', items: [

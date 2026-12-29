@@ -2,6 +2,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import { Info, ShieldCheck, Zap, Users, MessageSquare } from "lucide-react";
 
 export default function AboutPage() {
@@ -39,7 +40,7 @@ export default function AboutPage() {
           <li>الموقع الرسمي: fahemt.online، وتطبيق فهمت متاح لأجهزة أندرويد من صفحة التطبيق.</li>
           <li>الخدمات: شرح فوري في جلسات مباشرة، كورسات أونلاين بالعربي، مجموعات دراسة، وشهادات إتمام.</li>
           <li>لمن؟ الطلاب والمتعلمون والمعلمون والخبراء الناطقون بالعربية، وخاصة في مصر.</li>
-          <li>للتواصل: support@fahemt.online أو قناتنا على تليجرام.</li>
+          <li>للتواصل: <a className="underline" href={SUPPORT_MAILTO}>{SUPPORT_EMAIL}</a> أو قناتنا على تليجرام.</li>
         </ul>
         <p className="text-zinc-500 font-bold">اقرأ <a href="/faq" className="text-primary underline">الأسئلة الشائعة</a> لمعرفة كيف تبدأ.</p>
       </div>

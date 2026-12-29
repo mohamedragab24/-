@@ -545,7 +545,7 @@ function LoginContent() {
                 </Label>
               </div>
 
-              <Button onClick={handleSignUp} disabled={isProcessing} className="w-full h-20 text-2xl font-black rounded-3xl bg-accent shadow-xl">
+              <Button onClick={handleSignUp} disabled={isProcessing || !agreedToTerms} className="w-full h-20 text-2xl font-black rounded-3xl bg-accent shadow-xl disabled:opacity-50 disabled:cursor-not-allowed">
                 {isProcessing ? <><Loader2 className="animate-spin ml-3 h-8 w-8" /> جاري التحضير...</> : "التسجيل الآن"}
               </Button>
             </div>

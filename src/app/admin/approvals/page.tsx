@@ -38,6 +38,7 @@ import { Label } from "@/components/ui/label";
 import { updateDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CourseReviewPanel } from "@/app/admin/course-reviews/page";
+import { useAdminClaims } from "@/lib/admin-claims";
 
 export default function AdminApprovals() {
   const { user } = useUser();
@@ -64,7 +65,7 @@ export default function AdminApprovals() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   const canReadApprovals = adminProfile?.isAdmin || isMasterAdmin;
 
   const profilesQuery = useMemoFirebase(() => {

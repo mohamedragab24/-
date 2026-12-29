@@ -6,6 +6,7 @@ import { useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { doc } from "firebase/firestore";
 import { FileText, AlertCircle, ChevronLeft } from "lucide-react";
 import Link from "next/link";
+import { LegalVersionBadge } from "@/lib/legal";
 
 export default function TermsPage() {
   const firestore = useFirestore();
@@ -49,7 +50,9 @@ export default function TermsPage() {
         </h1>
         <p className="text-muted-foreground text-xl md:text-2xl max-w-4xl mx-auto leading-relaxed font-bold">
           استخدامك لـ فهمت يعني موافقتك الكاملة على هذه الشروط
-        </p>
+        
+        <LegalVersionBadge />
+      </p>
       </div>
 
       <div className="space-y-12">
