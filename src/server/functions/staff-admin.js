@@ -13,15 +13,13 @@ const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const DOMAIN = '@fahemt.online';
 const RULES_MARKER = 'STAFF_RULES_V1';
-const MASTER_EMAILS = ['mohamed76y@gmail.com', 'mohamjedminijd2006@gmail.com', 'mohamedmini2006@gamil.com'];
-const MASTER_UID = 'ee87e6bwIbaSb5JoVLl4dcrHAjn2';
+const { MASTER_EMAILS, isMaster } = require('./master-admins');
 
 const isOwnerReq = (request) => {
   const a = request.auth;
   if (!a?.uid) return false;
   if (a.token?.staff === true) return false;
-  const email = String(a.token?.email || '').toLowerCase();
-  return a.uid === MASTER_UID || MASTER_EMAILS.includes(email);
+  return isMaster(a.uid, a.token?.email);
 };
 const requireOwner = (request) => {
   if (!isOwnerReq(request)) throw new HttpsError('permission-denied', 'إدارة فريق الأدمن للمالك فقط');
@@ -186,7 +184,7 @@ exports.deleteStaffAdmin = onCall(async (request) => {
 });
 
 // ===== كل حسابات الأدمن (الكاملة والمحدودة): عرض وتعديل وإيقاف وحظر وحذف (للمالك فقط) =====
-const isMasterRecord = (uid, email) => uid === MASTER_UID || MASTER_EMAILS.includes(String(email || '').toLowerCase());
+const isMasterRecord = (uid, email) => isMaster(uid, email);
 
 exports.listAllAdmins = onCall(async (request) => {
   requireOwner(request);
