@@ -69,6 +69,8 @@ export default function SecurityPage() {
   const [reason, setReason] = useState("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState("");
+  const [browserLabel, setBrowserLabel] = useState("");
+  const [fp, setFp] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -81,6 +83,12 @@ export default function SecurityPage() {
     }
   }, []);
 
+  useEffect(() => {
+    // القيم دي بتتحسب في المتصفح بس (الصفحة بتتبني على السيرفر كمان)
+    setFp(browserFingerprint());
+    setBrowserLabel(`متصفح — ${navigator.userAgent.includes("Mobile") ? "موبايل" : "كمبيوتر"}`);
+  }, []);
+
   useEffect(() => { void load(); }, [load]);
 
   const submit = async () => {
@@ -88,9 +96,9 @@ export default function SecurityPage() {
     setSending(true);
     try {
       await httpsCallable(fns(), "requestDeviceChange")({
-        deviceId: browserFingerprint(),
-        fingerprint: browserFingerprint(),
-        deviceName: `متصفح — ${navigator.userAgent.includes("Mobile") ? "موبايل" : "كمبيوتر"}`,
+        deviceId: fp || browserFingerprint(),
+        fingerprint: fp || browserFingerprint(),
+        deviceName: browserLabel || "متصفح",
         reason: reason.trim(),
       });
       setOpen(false);
@@ -170,7 +178,7 @@ export default function SecurityPage() {
             </div>
             <div className="space-y-1">
               <Label className="font-black">الجهاز الجديد</Label>
-              <Input readOnly value={`متصفح — ${navigator.userAgent.includes("Mobile") ? "موبايل" : "كمبيوتر"}`} className="bg-muted font-bold" />
+              <Input readOnly value={browserLabel || "متصفح"} className="bg-muted font-bold" />
             </div>
             <div className="space-y-1">
               <Label className="font-black">سبب التغيير (اختياري)</Label>
