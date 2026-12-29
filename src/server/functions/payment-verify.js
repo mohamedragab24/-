@@ -206,27 +206,6 @@ async function rejectProviderMismatch(paymentId, txDocId) {
   });
 }
 
-/** رصيد المحفظة الحالي داخل transaction (نفس منطق adminAdjustWallet). كل القراءات هنا قبل أي كتابة. */
-async function readWalletState(t, uid) {
-  const db = getDb();
-  const userRef = db.collection('users').doc(uid);
-  const walletRef = db.collection('wallets').doc(uid);
-  const [walletSnap, userSnap] = await Promise.all([t.get(walletRef), t.get(userRef)]);
-  let balance = Number(walletSnap.data()?.balance);
-  if (!Number.isFinite(balance)) balance = Number(userSnap.data()?.balance);
-  if (!Number.isFinite(balance)) {
-    balance = 0;
-    const ledger = await t.get(userRef.collection('transactions'));
-    ledger.forEach((d) => {
-      const x = d.data() || {};
-      if (['rejected', 'pending', 'cancelled'].includes(String(x.status || ''))) return;
-      const n = Number(x.amount || 0);
-      if (['deposit', 'earning', 'refund'].includes(String(x.type || ''))) balance += n; else balance -= n;
-    });
-  }
-  return { balance: round2(balance), userRef, walletRef };
-}
-
 /**
  * يؤكد الطلب بشكل ذري: يفعّل الكورس أو يشحن المحفظة.
  * - منع التكرار: مفتاح (طريقة الدفع + رقم العملية) في paymentTxKeys؛ لو مستخدم من قبل يُرفض الطلب كعملية مكررة.
@@ -251,9 +230,14 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
     const keyRef = tx.txId && tx.providerKey ? db.collection('paymentTxKeys').doc(txKeyId(tx.providerKey, tx.txId)) : null;
     const keySnap = keyRef ? await t.get(keyRef) : null;
     const used = !!(keySnap && keySnap.exists && keySnap.data()?.paymentId !== paymentId);
-    const isTopup = payment.type === 'wallet_topup';
-    const wallet = (isTopup && !used) ? await readWalletState(t, payment.uid) : null;
     const now = FV().serverTimestamp();
+    // SHR-18/41: مفيش شحن محفظة — أي عملية نوعها wallet_topup بتترفض برسالة واضحة
+    if (payment.type === 'wallet_topup') {
+      t.update(payRef, { status: 'rejected', rejectReason: 'wallet_topup_disabled', rejectNote: 'تم إلغاء الشحن، يمكنك دفع العملية مباشرة', rejectedAt: now });
+      t.update(txRef, { used: true, reviewStatus: 'rejected', rejectReason: 'wallet_topup_disabled', rejectedPaymentId: paymentId, reviewedAt: now });
+      outcome = 'wallet_topup_disabled';
+      return;
+    }
 
     if (used) {
       t.update(payRef, { status: 'rejected', rejectReason: 'duplicate_transaction', rejectNote: 'رقم العملية مستخدم من قبل لنفس طريقة الدفع', rejectedAt: now });
@@ -261,6 +245,22 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
       outcome = 'duplicate';
       return;
     }
+
+    // SHR-16: سطر واحد في payments_ledger لحظة تأكيد العملية (idempotent على رقم عملية المزوّد)
+    await require('../payments/ledger').writeCharge(t, {
+      uid: payment.uid,
+      kind: String(payment.type || (payment.courseId ? 'course' : 'istifham')),
+      refId: String(payment.courseId || payment.requestId || payment.groupId || ''),
+      amount: Number(payment.amount || 0),
+      providerKey: String(tx.providerKey || payment.providerKey || ''),
+      providerTxId: String(tx.txId || ''),
+      orderNumber: String(payment.orderNumber || ''),
+      paymentId,
+      method: String(payment.paymentMethod || ''),
+      methodLabel: String(payment.paymentMethodName || ''),
+      source: String(payment.source || 'ingest'),
+      meta: { providerName: String(tx.providerName || '') },
+    });
 
     t.update(payRef, {
       status: 'completed', completedAt: now, verifiedBy: opts.force ? 'admin' : 'telegram',
@@ -271,23 +271,13 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
     t.update(txRef, {
       used: true, usedByPaymentId: paymentId, usedAt: now, reviewStatus: 'accepted',
       paymentId, uid: payment.uid, courseId: String(payment.courseId || ''), orderNumber: String(payment.orderNumber || ''),
-      kind: isTopup ? 'wallet_topup' : 'course', reviewedAt: now,
+      kind: String(payment.type || (payment.courseId ? 'course' : 'istifham')), reviewedAt: now,
       userName: String(payment.userName || ''), courseName: String(payment.courseName || ''), email: String(payment.email || ''), orderAmount: Number(payment.amount || 0),
       ...(opts.force ? { manualReview: true, reviewedBy: String(opts.adminUid || '') } : {}),
     });
     if (keyRef) t.set(keyRef, { providerKey: tx.providerKey, txId: String(tx.txId), paymentId, txDocId, uid: payment.uid, createdAt: now });
 
-    if (isTopup) {
-      const amount = round2(payment.amount);
-      const next = round2(wallet.balance + amount);
-      t.set(wallet.walletRef, { balance: next, updatedAt: now }, { merge: true });
-      t.set(wallet.userRef, { balance: next, updatedAt: now }, { merge: true });
-      t.set(wallet.userRef.collection('transactions').doc(`topup_${paymentId}`), {
-        amount, type: 'deposit', status: 'completed', details: `شحن المحفظة عبر ${tx.providerName || payment.paymentMethodName || 'بوابة الدفع'}`,
-        source: 'payment_gateway', paymentId, orderNumber: String(payment.orderNumber || ''), providerTxId: tx.txId || '',
-        paymentMethod: String(payment.paymentMethod || ''), timestamp: now, balanceAfter: next,
-      });
-    } else if (payment.type !== 'group_storage_addon') {
+    if (payment.type !== 'group_storage_addon' && payment.courseId) {
       t.set(db.collection('purchases').doc(`${payment.uid}_${payment.courseId}`), {
         uid: payment.uid, courseId: payment.courseId, status: 'completed', amountPaid: Number(payment.amount || 0),
         paymentId, orderNumber: String(payment.orderNumber || ''), paymentMethod: String(payment.paymentMethod || ''),
@@ -299,9 +289,10 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
   });
 
   if (outcome === 'duplicate') return { ok: false, duplicate: true };
+  if (outcome === 'wallet_topup_disabled') return { ok: false, duplicate: false, disabled: true, reason: 'wallet_topup_disabled' };
   if (!confirmed) return { ok: false, duplicate: false };
 
-  if (confirmed.type !== 'wallet_topup' && confirmed.courseId) await require('./course-validity').stampPurchaseExpiry(db, confirmed.uid, confirmed.courseId);
+  if (confirmed.courseId) await require('./course-validity').stampPurchaseExpiry(db, confirmed.uid, confirmed.courseId);
   // SHR-23: إضافة المساحة الشهرية بتتفعّل لما الدفع يتأكد (مش من المحفظة)
   if (confirmed.type === 'group_storage_addon') {
     try { await require('./group-storage')._storage.applyStorageAddonPayment(paymentId); } catch (e) { console.error('addon apply failed', e); }
@@ -310,14 +301,15 @@ async function confirmPaymentWithTx(paymentId, txDocId, opts = {}) {
 
   // إشعار داخل التطبيق (الـ triggers لا تعمل على Vercel، لذا نكتب الإشعار هنا)
   try {
-    const isTopup = confirmed.type === 'wallet_topup';
-    let title = 'الكورس';
-    if (!isTopup) { const courseSnap = await db.collection('courses').doc(confirmed.courseId).get(); title = courseSnap.data()?.title || confirmed.courseName || 'الكورس'; }
-    await db.collection('users').doc(confirmed.uid).collection('notifications').doc(`purchase_${paymentId}`).set({
-      title: isTopup ? 'تم شحن المحفظة' : 'تم تأكيد شراء الكورس',
-      body: isTopup ? `تمت إضافة ${round2(confirmed.amount)} جنيه إلى محفظتك.` : `تم تفعيل ${title} في حسابك ويمكنك بدء المشاهدة الآن.`,
-      type: isTopup ? 'wallet_topup' : 'purchase_completed', courseId: String(confirmed.courseId || ''), read: false, createdAt: FV().serverTimestamp(),
-    }, { merge: true });
+    if (confirmed.courseId) {
+      const courseSnap = await db.collection('courses').doc(confirmed.courseId).get();
+      const title = courseSnap.data()?.title || confirmed.courseName || 'الكورس';
+      await db.collection('users').doc(confirmed.uid).collection('notifications').doc(`purchase_${paymentId}`).set({
+        title: 'تم تأكيد شراء الكورس',
+        body: `تم تفعيل ${title} في حسابك ويمكنك بدء المشاهدة الآن.`,
+        type: 'purchase_completed', courseId: String(confirmed.courseId || ''), read: false, createdAt: FV().serverTimestamp(),
+      }, { merge: true });
+    }
   } catch (e) { console.error('payment notification failed', e); }
   return { ok: true, duplicate: false };
 }
@@ -346,6 +338,7 @@ async function tryConfirmPayment(paymentId) {
     }
     const r = await confirmPaymentWithTx(paymentId, d.id);
     if (r.ok) return { status: 'completed' };
+    if (r.disabled) return { status: 'rejected', reason: 'wallet_topup_disabled' };
     if (r.duplicate) return { status: 'rejected', reason: 'duplicate_transaction' };
   }
   return { status: 'pending_verification' };
