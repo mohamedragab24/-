@@ -77,21 +77,21 @@ export default function DeleteAccountPage() {
       </div>
 
       <Card className="rounded-3xl"><CardContent className="p-6 space-y-4">
-        <h2 className="text-xl font-black">إيه اللي هيتمسح؟</h2>
+        <h2 className="text-xl font-black">ما الذي سيتم حذفه؟</h2>
         <ul className="list-disc pr-6 space-y-1 font-bold text-zinc-700">
           <li>بيانات الملف الشخصي: الاسم، الإيميل، رقم الموبايل، الصورة، النبذة، تاريخ الميلاد.</li>
           <li>وثائق توثيق الهوية المرفوعة (صور البطاقة أو الجواز أو الرخصة).</li>
           <li>الإشعارات ورموز الإشعارات على أجهزتك.</li>
           <li>عضويتك في المجموعات، وحساب الدخول نفسه (لا يمكن استرجاعه).</li>
         </ul>
-        <h2 className="text-xl font-black pt-2">إيه اللي بيتحفظ؟</h2>
+        <h2 className="text-xl font-black pt-2">ما الذي سيتم حفظه؟</h2>
         <ul className="list-disc pr-6 space-y-1 font-bold text-zinc-700">
           <li>السجلات المالية والقانونية (المعاملات، المدفوعات، المشتريات، طلبات السحب والاسترداد) كما يلزم قانونًا ولحل أي نزاع، بدون اسمك وبياناتك الشخصية.</li>
           <li>تسجيلات الجلسات المرتبطة بنزاع أو شكوى مفتوحة لحين انتهائها، وفق سياسة الخصوصية.</li>
         </ul>
-        <h2 className="text-xl font-black pt-2">قبل ما تحذف</h2>
+        <h2 className="text-xl font-black pt-2">قبل الحذف</h2>
         <ul className="list-disc pr-6 space-y-1 font-bold text-zinc-700">
-          <li>لازم رصيد المحفظة يكون صفر، ومفيش طلب سحب أو شحن قيد التنفيذ.</li>
+          <li>يجب ألا توجد مستحقات معلقة أو طلب سحب قيد التنفيذ.</li>
           <li>لازم تقفل مجموعاتك النشطة، وتنهي أي استفهام أو جلسة شغالة، ومفيش كورس منشور عليه مشتريات.</li>
           <li>بعد الحذف مفيش استرداد للكورسات اللي اشتريتها، ومفيش رجوع.</li>
         </ul>
