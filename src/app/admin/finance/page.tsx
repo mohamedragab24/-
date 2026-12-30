@@ -125,6 +125,7 @@ export default function AdminFinance() {
 
   const [receiptPayout, setReceiptPayout] = useState<any>(null);
   // #23: إجماليات المدفوعات من دفتر المدفوعات
+  // TODO(بعد دمج السيرفر): احسب الإجماليات من `_ledgerView.buildPayments` بدل الخريطة المحلية.
   const ledgerQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "payments_ledger"), orderBy("createdAt", "desc"), limit(500)) : null), [firestore]);
   const { data: ledgerRows } = useCollection<any>(ledgerQ);
   const { paymentsSettled, paymentsPending } = useMemo(() => {

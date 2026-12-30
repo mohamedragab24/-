@@ -13,6 +13,9 @@ import { Search } from "lucide-react";
  *
  * كل سطر فيه رقم عملية المزود ومرجع المنصة والمبلغ والحالة وطريقة الدفع.
  * مفيش إيصالات مرفوعة ولا «نوع شحن» — المحفظة اتشالت من المنصة.
+ *
+ * TODO(بعد دمج السيرفر): استخدم `_ledgerView.buildPayments` من `src/server/functions/ledger-view.js`
+ * بدل خريطة الحالات المحلية هنا، عشان خريطة الحالات تبقى من مصدر واحد على السيرفر.
  */
 const ST: Record<string, { label: string; cls: string }> = {
   paid: { label: "مدفوع", cls: "bg-emerald-100 text-emerald-800" },
