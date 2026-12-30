@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { collection, query, orderBy, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, query, orderBy } from "firebase/firestore";
 import { useUser, useFirestore, useCollection, useMemoFirebase, initializeFirebase } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Card } from "@/components/ui/card";
@@ -48,12 +48,11 @@ export default function AdminComplaintsPage() {
   const fns = () => getFunctions(initializeFirebase().firebaseApp, "us-central1");
 
   const logOpen = async (row: any) => {
-    // #48: تسجيل مين فتح الشكوى وامتى (adminLogs — قراءة وكتابة للأدمن في القواعد)
-    if (!firestore) return;
+    // #48: تسجيل مين فتح الشكوى وامتى (N6: الكتابة من دالة السيرفر)
     try {
-      await addDoc(collection(firestore, "adminLogs"), {
-        action: "complaint_open", targetId: row.id, reference: String(row.referenceNumber || ""),
-        adminUid: user?.uid || "", adminEmail: user?.email || "", timestamp: serverTimestamp(),
+      await httpsCallable(fns(), "adminLogAction")({
+        action: "complaint_open", targetType: "sessionComplaint", targetId: row.id,
+        details: `مرجع: ${String(row.referenceNumber || "")}`,
       });
     } catch (_) {}
   };

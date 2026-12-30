@@ -3,7 +3,8 @@
 
 import { useState } from "react";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, doc } from "firebase/firestore";
+import { collection, query, where } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -37,16 +38,15 @@ export default function AdminAutoBans() {
     u.id?.includes(searchTerm)
   );
 
-  const handleUnban = (userId: string) => {
-    if (!firestore) return;
-    const uRef = doc(firestore, "users", userId);
-    updateDocumentNonBlocking(uRef, { 
-      status: 'active',
-      bannedBy: null,
-      banReason: null 
-    });
-    toast({ title: "تم فك الحظر", description: "تم استعادة الحساب بنجاح." });
-    setSelectedUser(null);
+  // #5: فك الحظر بيمر بدالة السيرفر unbanUser (مفيش كتابة مباشرة على users)
+  const handleUnban = async (userId: string) => {
+    try {
+      await httpsCallable(getFunctions(), "unbanUser")({ uid: userId });
+      toast({ title: "اتفك الحظر", description: "الحساب رجع نشط." });
+      setSelectedUser(null);
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر فك الحظر", description: e?.message });
+    }
   };
 
   return (

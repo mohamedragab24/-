@@ -71,12 +71,11 @@ export default function AdminDeployment() {
         deploymentStatus: "synced"
       });
 
-      // تسجيل في سجل الرقابة
-      await setDoc(doc(firestore, "adminLogs", `deploy_${Date.now()}`), {
-        action: "system_sync",
+      // تسجيل في سجل الرقابة (N6: من دالة السيرفر)
+      await httpsCallable(getFunctions(firebaseApp, "us-central1"), "adminLogAction")({
+        action: "system_sync", targetType: "system", targetId: "deployment",
         details: "تم تثبيت التعديلات ومزامنة النسخة مع مستودع GitHub",
-        timestamp: new Date().toISOString()
-      });
+      }).catch(() => {});
 
       setTimeout(() => {
         setProgress(100);
