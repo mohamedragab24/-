@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { 
-  Wallet, 
   Check,
   Smartphone, 
   CreditCard, 
@@ -36,9 +35,8 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { PaymentMethodPicker } from "@/components/payment/payment-method-picker";
 
-// قرار محمد (٣٠ ديسمبر): المحفظة رجعت كوسيلة دفع، وشحنها عبر باي موب.
-// وسائل الدفع = المحفظة + بوابات باي موب المفعّلة. اللي اتشال هي الطرق القديمة (فودافون كاش/تحويل بإيصال).
-type PaymentMethod = 'wallet' | (string & {});
+// قرار محمد (٣١ ديسمبر): الدفع عبر بوابة الدفع فقط — مفيش دفع من رصيد.
+type PaymentMethod = string;
 
 function CheckoutContent() {
   const params = useParams();
@@ -50,9 +48,9 @@ function CheckoutContent() {
   const firestore = useFirestore();
   const { toast } = useToast();
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('wallet');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('');
   const [isProcessing, setIsProcessing] = useState(false);
-  // وسائل الدفع المفعّلة من السيرفر (بوابات باي موب) + خيار المحفظة
+  // وسائل الدفع المفعّلة من السيرفر (بوابات باي موب)
   const [methods, setMethods] = useState<any[]>([]);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [agreedRefund, setAgreedRefund] = useState(false);
@@ -61,27 +59,13 @@ function CheckoutContent() {
   useEffect(() => {
     if (!firestore) return;
     getDocs(query(collection(firestore, "paymentMethods"), where("active", "==", true)))
-      .then((snap) => setMethods(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .then((snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setMethods(rows);
+        setPaymentMethod((cur) => cur || String(rows[0]?.id || ''));
+      })
       .catch(() => setMethods([]));
   }, [firestore]);
-
-  // رصيد المحفظة من السيرفر (getMyWallet) — مش قراءة مباشرة من المستند
-  const [walletBalance, setWalletBalance] = useState(0);
-  const [walletCurrency, setWalletCurrency] = useState("EGP");
-  useEffect(() => {
-    if (!user?.uid) return;
-    let ok = true;
-    const { firebaseApp } = initializeFirebase();
-    httpsCallable(getFunctions(firebaseApp, "us-central1"), "getMyWallet")({})
-      .then((r: any) => {
-        const d = r?.data || r || {};
-        if (!ok) return;
-        setWalletBalance(Number(d.balance || 0));
-        setWalletCurrency(String(d.currency || "EGP"));
-      })
-      .catch(() => { if (ok) setWalletBalance(0); });
-    return () => { ok = false; };
-  }, [user?.uid]);
 
   const requestRef = useMemoFirebase(() => {
     if (!firestore || !requestId) return null;
@@ -107,22 +91,17 @@ function CheckoutContent() {
       return;
     }
 
-    // التحقق النهائي من الرصيد على السيرفر — ده فحص سريع للواجهة بس
-    if (paymentMethod === 'wallet' && walletBalance < totalToPay) {
-      toast({ variant: "destructive", title: "الرصيد غير كافٍ", description: `المطلوب ${totalToPay} ج.م ورصيدك ${walletBalance} ج.م. اشحن المحفظة عبر باي موب الأول.` });
+    if (!paymentMethod) {
+      toast({ variant: "destructive", title: "اختر وسيلة الدفع" });
       return;
     }
 
     setIsProcessing(true);
     try {
-      // الدفع يتم في السيرفر: من المحفظة أو من بوابة باي موب حسب الاختيار
+      // الدفع بيتم على السيرفر عبر بوابة باي موب
       const { firebaseApp } = initializeFirebase();
-      // SHR-14: مفيش إيصال ولا فاتورة — رقم عملية المزوّد بيظهر في «مدفوعاتي» و«عمليات الدفع الخاصة بي»
-      // المحفظة: payFromWallet (السعر بيتحسب على السيرفر، خصم + دفتر + تفعيل في ترانزاكشن واحدة)
-      // البوابات: payIstifham بمعرّف بوابة باي موب
-      const call = paymentMethod === 'wallet'
-        ? httpsCallable(getFunctions(firebaseApp, "us-central1"), "payFromWallet")({ service: 'istifham', refId: requestId, meta: { offerId } })
-        : httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
+      // SHR-14: مفيش إيصال ولا فاتورة — رقم عملية المزوّد بيظهر في «مدفوعاتي»
+      const call = httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
       const paid: any = await call;
       const res = paid?.data || paid || {};
       if (res?.checkoutUrl) { window.location.href = res.checkoutUrl; return; }
@@ -169,34 +148,8 @@ function CheckoutContent() {
                 اختر وسيلة الدفع <Lock className="text-zinc-300" size={20} />
               </h3>
               
-              {/* المحفظة أول خيار، وتحتها بوابات باي موب المفعّلة */}
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('wallet')}
-                className={`w-full flex items-center gap-3 p-4 rounded-2xl border-2 bg-white text-right transition ${paymentMethod === 'wallet' ? 'border-primary/60 shadow-sm' : 'border-zinc-200 hover:border-zinc-300'}`}
-              >
-                <span className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-blue-500 to-indigo-600 text-white">
-                  <Wallet className="h-6 w-6" />
-                </span>
-                <span className="flex-1">
-                  <span className="block font-black text-base text-zinc-900">المحفظة</span>
-                  <span className="block text-xs font-bold text-zinc-500">
-                    رصيدك: {walletBalance} {walletCurrency === "EGP" ? "ج.م" : walletCurrency}
-                    {walletBalance < totalToPay ? ` — ناقص ${(Math.round((totalToPay - walletBalance) * 100) / 100)} ج.م` : ''}
-                  </span>
-                </span>
-                <span className={`h-6 w-6 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'wallet' ? 'border-primary bg-primary' : 'border-zinc-300 bg-white'}`}>
-                  {paymentMethod === 'wallet' && <Check className="h-3.5 w-3.5 text-white" />}
-                </span>
-              </button>
-              {paymentMethod === 'wallet' && walletBalance < totalToPay && (
-                <Link href="/wallet" className="block text-sm font-black text-primary underline text-center">
-                  اشحن المحفظة عبر باي موب
-                </Link>
-              )}
-
               <PaymentMethodPicker methods={methods} value={paymentMethod} onChange={(v) => setPaymentMethod(v as PaymentMethod)} />
-              {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">مفيش بوابة دفع مفعّلة حاليًا — تقدر تدفع من المحفظة، أو تواصل مع الدعم.</p>}
+              {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">مفيش بوابة دفع مفعّلة حاليًا — تواصل مع الدعم.</p>}
             </div>
 
             <div className="space-y-6 p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed">

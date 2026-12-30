@@ -160,12 +160,6 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
             />
           )}
           <ActionButton
-            label="ادفع من الرصيد"
-            detail={chosen ? `${chosen.students} طالب و${chosen.gb} جيجا — ${egp(after(chosen.price, pct))} من محفظتك` : "من رصيد محفظتك"}
-            disabled={busy !== null || !plan}
-            onClick={() => run("wal", "payFromWallet", paid && chosen && cur && chosen.price > cur.price ? { service: "group_tier", refId: groupId, meta: { planId: plan } } : { service: "group_plan", refId: groupId, meta: { planId: plan, months: 1 } }, "تم الدفع من رصيدك")}
-          />
-          <ActionButton
             label="حذف وإنهاء المجموعة"
             detail="سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلاتها نهائيًا"
             disabled={busy !== null}
@@ -181,7 +175,7 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
 
 /**
  * SHR-22هـ + SHR-23 + WEB-11 — شريط المساحة الحقيقي (من السيرفر) وتحذيرات 80/95/100%
- * وزر إضافة المساحة الشهرية (١٠ جيجا / ٢٥ جنيهًا) عبر سجل دفع، مش من المحفظة.
+ * وزر إضافة المساحة الشهرية (١٠ جيجا / ٢٥ جنيهًا) عبر سجل دفع.
  */
 export function StorageBar({ groupId, fallbackBytes, fallbackLimitGb }: { groupId: string; fallbackBytes: number; fallbackLimitGb?: number }) {
   const { toast } = useToast();
