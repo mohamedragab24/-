@@ -150,3 +150,18 @@ exports.adminSetCoursePricing = onCall(async (request) => {
 module.exports = Object.assign(exports, {
   _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
 });
+
+/**
+ * اسم بديل لبيانات محتوى الكورس (بعض العملاء بينادوها getCourseContentStats).
+ * نفس الحارس: صاحب الكورس أو الأدمن.
+ */
+exports.getCourseContentStats = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  const courseId = String(request.data?.courseId || '').trim();
+  const content = await computeCourseContent(courseId);
+  const course = (await db.collection('courses').doc(courseId).get()).data() || {};
+  const mine = [course.instructorId, course.ownerUid, course.instructorUid, course.createdBy].includes(uid);
+  if (!mine && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'هذا الكورس ليس لك');
+  return { ok: true, courseId, ...content };
+});

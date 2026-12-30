@@ -1012,6 +1012,8 @@ Object.assign(exports, require('./app-updates'));
 Object.assign(exports, require('./security'));
 Object.assign(exports, require('./istifham'));
 Object.assign(exports, require('./legal-public'));
+Object.assign(exports, require('./admin-ops'));
+Object.assign(exports, require('./support'));
 Object.assign(exports, require('./session'));
 Object.assign(exports, require('./refunds'));
 // SHR-01…12 · SHR-31 · SHR-32 — الجلسات والشكاوى والاسترداد (ملفات موديول منفصلة، بتتقدّم على أي دالة بنفس الاسم)

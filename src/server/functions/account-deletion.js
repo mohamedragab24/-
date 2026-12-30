@@ -232,7 +232,25 @@ exports.submitDeletionRequest = onCall(async (request) => {
 exports.adminListDeletionRequests = onCall(async (request) => {
   await isAdminCaller(request);
   const snap = await db.collection('accountDeletionRequests').orderBy('createdAtMs', 'desc').limit(100).get();
-  return { requests: snap.docs.map((x) => { const v = x.data(); return { id: x.id, email: v.email || '', phone: v.phone || '', note: v.note || '', status: v.status || 'pending', createdAtMs: v.createdAtMs || 0, resultNote: v.resultNote || '' }; }) };
+  const requests = snap.docs.map((x) => {
+    const v = x.data();
+    return {
+      id: x.id, source: 'form', uid: v.uid || '', email: v.email || '', phone: v.phone || '', note: v.note || '',
+      status: v.status || 'pending', createdAtMs: v.createdAtMs || 0,
+      scheduledForMs: Number(v.scheduledForMs || 0), resultNote: v.resultNote || '',
+    };
+  });
+  // المهلات المجدولة فعليًا (deletionRequests/{uid}) — دي اللي عليها scheduledForMs الحقيقي
+  const sched = await db.collection('deletionRequests').where('status', '==', 'pending').limit(100).get().catch(() => null);
+  const scheduled = sched ? sched.docs.map((x) => {
+    const v = x.data() || {};
+    return {
+      id: x.id, source: 'scheduled', uid: x.id, email: v.email || '', phone: v.phone || '', note: '',
+      status: 'scheduled', createdAtMs: Number(v.createdAtMs || 0),
+      scheduledForMs: Number(v.scheduledForMs || 0), resultNote: '',
+    };
+  }) : [];
+  return { requests: [...requests, ...scheduled] };
 });
 
 /** { id, action: 'lookup'|'delete'|'reject', reason? } — lookup بيرجّع الحساب المطابق (اسم/دور/عوائق) من غير تنفيذ */
