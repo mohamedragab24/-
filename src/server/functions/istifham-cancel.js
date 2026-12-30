@@ -84,7 +84,8 @@ exports.cancelIstifham = onCall(async (request) => {
   const snap = await reqRef.get();
   if (!snap.exists) throw new HttpsError('not-found', 'الاستفهام مش موجود');
   const r = snap.data() || {};
-  if (String(r.mustafhemId || '') !== uid) throw new HttpsError('permission-denied', 'الإلغاء للمفهم اللي استلم الاستفهام بس');
+  // mustafhemId = المستفهم (صاحب الطلب)، mufhemId = المفهم المسند. الإلغاء للمفهم بس
+  if (String(r.mufhemId || '') !== uid) throw new HttpsError('permission-denied', 'الإلغاء للمفهم اللي استلم الاستفهام بس');
   if (['paid', 'completed'].includes(String(r.status || ''))) throw new HttpsError('failed-precondition', 'الاستفهام مدفوع أو منتهي، استخدم مسار الاسترداد');
 
   const offers = await reqRef.collection('offers').where('mufhemId', '==', uid).where('status', '==', 'accepted').limit(1).get();
