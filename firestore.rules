@@ -239,8 +239,9 @@ service cloud.firestore {
       // SHR-03: مستند الجلسة فيه بيانات تسجيل — القراءة للمسجلين فقط (المسار العام للعروض بيمر من الدوال)
       allow read: if isSignedIn();
       allow create: if isSignedIn() && !deleting();
-      // SHR-21 + ج-٥: العميل مايلمسش الحالة ولا حقول الإلغاء ولا حقول الفلوس — دي بتتكتب من الدوال بس
+      // SHR-21 + ج-٥ + N1: التحديث لطرفي الاستفهام (المستفهم أو المفهم المسند) أو الأدمن بس
       allow update: if isAdmin() || (isSignedIn() && !deleting()
+        && (resource.data.get('mustafhemId', '') == request.auth.uid || resource.data.get('mufhemId', '') == request.auth.uid)
         && !request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(['status', 'cancelledBy', 'cancelledAtMs', 'cancelReasonCode', 'cancelReasonNote', 'cancelSubstantive',
                  'amount', 'amountPaid', 'mufhemShare', 'platformFee', 'studentFee', 'teacherFee', 'totalCharged',

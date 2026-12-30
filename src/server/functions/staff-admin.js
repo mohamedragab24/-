@@ -259,6 +259,8 @@ exports.updateAdminAccount = onCall(async (request) => {
     await ref.set({
       isAdmin: true,
       role: 'admin',
+      // N10: المصدر المعتمد للصلاحيات هو staffSections (القواعد بتقراه)؛ adminPermissions للواجهة القديمة بس
+      staffSections: perms,
       adminPermissions: perms,
       adminGrantedAt: new Date().toISOString(),
       adminGrantedBy: request.auth.uid,
