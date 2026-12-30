@@ -1,0 +1,54 @@
+name: Sync admin claims
+
+# مزامنة claims الأدمنة (WEB-22). الافتراضي dryRun: بيقرا بس ومبيكتبش حاجة.
+# التشغيل الفعلي محتاج input apply=true (بعد موافقة صريحة).
+# ملاحظة: الريبو عام، فالمخرجات مقنّعة (إيميل مقتطع + أول ٦ حروف من uid) — مفيش إيميلات كاملة في اللوج.
+#
+# ترتيب النشر المتفق عليه: dryRun -> (موافقة) -> apply -> الأدمنة يعملوا reload -> نشر firestore.rules.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "تنفيذ فعلي (false = dryRun قراءة فقط)"
+        required: true
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Check service account secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::error::Secret FIREBASE_SERVICE_ACCOUNT غير موجود في الريبو."
+            exit 1
+          fi
+
+      - name: Install
+        run: npm ci
+
+      - name: Run sync
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            node scripts/sync-admin-claims.js --apply
+          else
+            node scripts/sync-admin-claims.js
+          fi
