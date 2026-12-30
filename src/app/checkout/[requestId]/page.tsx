@@ -65,13 +65,23 @@ function CheckoutContent() {
       .catch(() => setMethods([]));
   }, [firestore]);
 
-  // رصيد المحفظة — المصدر الرسمي مستند users/{uid}/wallets/{uid} والقرار النهائي على السيرفر
-  const walletRef = useMemoFirebase(() => {
-    if (!firestore || !user?.uid) return null;
-    return doc(firestore, "users", user.uid, "wallets", user.uid);
-  }, [firestore, user?.uid]);
-  const { data: walletDoc } = useDoc(walletRef as any);
-  const walletBalance = Number((walletDoc as any)?.balance || 0);
+  // رصيد المحفظة من السيرفر (getMyWallet) — مش قراءة مباشرة من المستند
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [walletCurrency, setWalletCurrency] = useState("EGP");
+  useEffect(() => {
+    if (!user?.uid) return;
+    let ok = true;
+    const { firebaseApp } = initializeFirebase();
+    httpsCallable(getFunctions(firebaseApp, "us-central1"), "getMyWallet")({})
+      .then((r: any) => {
+        const d = r?.data || r || {};
+        if (!ok) return;
+        setWalletBalance(Number(d.balance || 0));
+        setWalletCurrency(String(d.currency || "EGP"));
+      })
+      .catch(() => { if (ok) setWalletBalance(0); });
+    return () => { ok = false; };
+  }, [user?.uid]);
 
   const requestRef = useMemoFirebase(() => {
     if (!firestore || !requestId) return null;
@@ -108,7 +118,12 @@ function CheckoutContent() {
       // الدفع يتم في السيرفر: من المحفظة أو من بوابة باي موب حسب الاختيار
       const { firebaseApp } = initializeFirebase();
       // SHR-14: مفيش إيصال ولا فاتورة — رقم عملية المزوّد بيظهر في «مدفوعاتي» و«عمليات الدفع الخاصة بي»
-      const paid: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
+      // المحفظة: payFromWallet (السعر بيتحسب على السيرفر، خصم + دفتر + تفعيل في ترانزاكشن واحدة)
+      // البوابات: payIstifham بمعرّف بوابة باي موب
+      const call = paymentMethod === 'wallet'
+        ? httpsCallable(getFunctions(firebaseApp, "us-central1"), "payFromWallet")({ service: 'istifham', refId: requestId, meta: { offerId } })
+        : httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
+      const paid: any = await call;
       const res = paid?.data || paid || {};
       if (res?.checkoutUrl) { window.location.href = res.checkoutUrl; return; }
       toast({ title: "تم تسجيل عملية الدفع", description: "بتتأكد خلال لحظات وتظهر في «مدفوعاتي» برقم عملية المزوّد." });
@@ -167,14 +182,19 @@ function CheckoutContent() {
                 <span className="flex-1">
                   <span className="block font-black text-base text-zinc-900">المحفظة</span>
                   <span className="block text-xs font-bold text-zinc-500">
-                    رصيدك: {walletBalance} ج.م
-                    {walletBalance < totalToPay ? ` — ناقص ${(Math.round((totalToPay - walletBalance) * 100) / 100)} ج.م، اشحن من صفحة المحفظة عبر باي موب` : ''}
+                    رصيدك: {walletBalance} {walletCurrency === "EGP" ? "ج.م" : walletCurrency}
+                    {walletBalance < totalToPay ? ` — ناقص ${(Math.round((totalToPay - walletBalance) * 100) / 100)} ج.م` : ''}
                   </span>
                 </span>
                 <span className={`h-6 w-6 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'wallet' ? 'border-primary bg-primary' : 'border-zinc-300 bg-white'}`}>
                   {paymentMethod === 'wallet' && <Check className="h-3.5 w-3.5 text-white" />}
                 </span>
               </button>
+              {paymentMethod === 'wallet' && walletBalance < totalToPay && (
+                <Link href="/wallet" className="block text-sm font-black text-primary underline text-center">
+                  اشحن المحفظة عبر باي موب
+                </Link>
+              )}
 
               <PaymentMethodPicker methods={methods} value={paymentMethod} onChange={(v) => setPaymentMethod(v as PaymentMethod)} />
               {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">مفيش بوابة دفع مفعّلة حاليًا — تقدر تدفع من المحفظة، أو تواصل مع الدعم.</p>}
