@@ -183,4 +183,33 @@ async function activateGroupStudents({ paymentId, groupId, studentsAdded, amount
   return { ok: true, already: !!out.already, studentsLimit: out.studentsLimit, expiresAtMs: out.periodEnd };
 }
 
-module.exports = { activateCoursePurchase, activateIstifhamPayment, activateGroupSubscription, activateGroupStudents };
+
+/**
+ * شحن المحفظة عبر بوابة الدفع. activateWalletTopup({ paymentId, userId, amount })
+ * → { ok, balance, already } — idempotent بنفس paymentId (نفس العملية ما تضيفش الرصيد مرتين).
+ */
+async function activateWalletTopup({ paymentId, userId, amount } = {}) {
+  const pid = String(paymentId || '').trim();
+  const uid = String(userId || '').trim();
+  if (!pid || !uid) throw new Error('activateWalletTopup: paymentId/userId مطلوبة');
+  const value = round2(amount);
+  if (!(value > 0)) throw new Error('activateWalletTopup: مبلغ غير صحيح');
+  const userRef = db.collection('users').doc(uid);
+  const walletRef = db.collection('wallets').doc(uid);
+  const out = await db.runTransaction(async (t) => {
+    const [w, u] = [await t.get(walletRef), await t.get(userRef)];
+    const raw = Number(w.data()?.balance);
+    const balance = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
+    const done = Array.isArray(w.data()?.topupPaymentIds) ? w.data().topupPaymentIds : [];
+    if (done.includes(pid)) return { already: true, balance: round2(balance) };
+    const next = round2(balance + value);
+    const ids = [...done, pid].slice(-200);
+    t.set(walletRef, { balance: next, topupPaymentIds: ids, updatedAt: FV.serverTimestamp() }, { merge: true });
+    t.set(userRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
+    return { already: false, balance: next };
+  });
+  if (!out.already) await notify(uid, 'تم شحن المحفظة', `تمت إضافة ${value} جنيه إلى رصيد محفظتك.`, { type: 'wallet_topup', amount: value }, `topup_${pid}`);
+  return { ok: true, already: out.already, balance: out.balance };
+}
+
+module.exports = { activateCoursePurchase, activateIstifhamPayment, activateGroupSubscription, activateGroupStudents, activateWalletTopup };

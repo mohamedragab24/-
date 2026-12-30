@@ -197,6 +197,11 @@ const REGISTRY = {
     }),
     fallback: groupFallback,
   },
+  wallet_topup: {
+    modulePath: '../functions/payments-activation',
+    fnName: 'activateWalletTopup',
+    build: (p) => ({ paymentId: p.id, userId: p.uid, amount: p.amount }),
+  },
   storage_addon: {
     modulePath: '../functions/group-storage',
     fnName: 'activateGroupStorageAddon',

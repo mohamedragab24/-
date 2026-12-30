@@ -30,7 +30,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useAppGate } from "@/components/app-gate";
 import { useRouter } from "next/navigation";
 import { R2MediaImage } from "@/components/r2-media-image";
-import { PaymentMethodPicker, GatewayLogo } from "@/components/payment/payment-method-picker";
 
 interface CoursePurchaseDialogProps {
   open: boolean;
@@ -44,11 +43,6 @@ interface CoursePurchaseDialogProps {
 }
 
 /** يوحّد حسابات الاستقبال: accounts[] الجديدة أو accountNumber القديمة */
-const accountsOf = (m: any): { label: string; number: string }[] => {
-  const list = Array.isArray(m?.accounts) ? m.accounts.map((a: any) => ({ label: String(a?.label || ""), number: String(a?.number || "") })).filter((a: any) => a.number) : [];
-  if (!list.length && m?.accountNumber) list.push({ label: "", number: String(m.accountNumber) });
-  return list;
-};
 
 export function CoursePurchaseDialog({
   open,
@@ -78,30 +72,13 @@ export function CoursePurchaseDialog({
     return ["deposit", "earning", "refund"].includes(String(tx.type || "")) ? acc + n : acc - n;
   }, 0);
 
-  const [paymentMethod, setPaymentMethod] = useState<string>("balance");
+  const [paymentMethod, setPaymentMethod] = useState<string>("paymob");
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentPhone, setPaymentPhone] = useState("");
   const [walletBalance, setWalletBalance] = useState(Number(currentBalance ?? 0));
-  const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
   useEffect(() => {
     if (typeof currentBalance === "number") setWalletBalance(currentBalance);
   }, [currentBalance]);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    (async () => {
-      try {
-        const { firebaseApp } = initializeFirebase();
-        const fs = getFirestore(firebaseApp);
-        const methodsSnap = await getDocs(query(collection(fs, "paymentMethods"), where("active", "==", true)));
-        const methods = methodsSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a:any,b:any) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0));
-        if (active) setPaymentMethods(methods);
-      } catch (e) {
-        console.error("Unable to load payment methods", e);
-      }
-    })();
-    return () => { active = false; };
-  }, [open]);
 
   useEffect(() => {
     const hasValue = (v: any) => v !== undefined && v !== null && Number.isFinite(Number(v));
@@ -148,21 +125,27 @@ export function CoursePurchaseDialog({
     try {
       const { firebaseApp } = initializeFirebase();
       const functions = getFunctions(firebaseApp, "us-central1");
+      if (paymentMethod === "balance") {
+        // الدفع من رصيد المحفظة — السعر والتفعيل على السيرفر
+        const res: any = await httpsCallable(functions, "payFromWallet")({ service: "course", refId: course.id, source: "web" });
+        const d = res?.data || res || {};
+        setIsProcessing(false);
+        toast({ title: "تم شراء الكورس من رصيدك", description: `المتبقي في محفظتك ${d.balance ?? ""} ج.م` });
+        onOpenChange(false);
+        if (onPurchaseSuccess) onPurchaseSuccess();
+        router.push(`/courses/${course.id}`);
+        return;
+      }
+      // باي موب: نيّة دفع والكورس بيتفعّل بعد التأكيد
       const purchaseCourse = httpsCallable(functions, "purchaseCourse");
-      const result: any = await purchaseCourse({ courseId: course.id, source: "web", paymentMethod, phone: paymentPhone.trim() });
-      if (!result.data?.ok) throw new Error("purchase_failed");
-      try { const fb = initializeFirebase(); await syncPurchasedCourses(fb.firestore, fb.auth?.currentUser?.uid); } catch (_) {}
+      const result: any = await purchaseCourse({ courseId: course.id, source: "web", method: "card" });
+      const data = result?.data || result || {};
+      if (!data?.ok) throw new Error("purchase_failed");
       setIsProcessing(false);
-      const pending = result.data?.pending === true;
-      toast({
-        title: pending ? "تم تسجيل الطلب" : "تم شراء الكورس بنجاح!",
-        description: pending
-          ? "حوّل المبلغ الآن إلى الرقم الظاهر، وسيتم تأكيد العملية تلقائيًا بمجرد وصولها."
-          : paymentMethod === "balance" ? "تم خصم المبلغ من المحفظة وتسجيل العملية." : "تم تأكيد العملية وتفعيل الكورس في كورساتي."
-      });
       onOpenChange(false);
-      if (onPurchaseSuccess) onPurchaseSuccess();
-      const paymentId = String(result.data?.paymentId || "");
+      if (data?.checkoutUrl) { window.location.href = data.checkoutUrl; return; }
+      toast({ title: "تم تسجيل الطلب", description: "هيتفعّل الكورس بعد تأكيد الدفع." });
+      const paymentId = String(data?.paymentId || "");
       router.push(paymentId ? `/order-complete?paymentId=${encodeURIComponent(paymentId)}` : `/courses/${course.id}`);
     } catch (error: any) {
       console.error("purchaseCourse failed", error);
@@ -273,38 +256,11 @@ export function CoursePurchaseDialog({
                   <div className="flex items-center justify-between mb-1"><span className="font-black text-sm text-zinc-900">محفظة فهمت</span><Wallet className="w-5 h-5 text-primary" /></div>
                   <p className="text-xs text-zinc-500 font-bold">الرصيد المتاح: {walletBalance} ج.م</p>
                 </div>
-                <PaymentMethodPicker methods={paymentMethods} value={paymentMethod} onChange={(id) => setPaymentMethod(id)} />
-                {paymentMethods.length === 0 && (
-                  <p className="text-xs font-bold text-amber-700 bg-amber-50 p-3 rounded-xl">لا توجد وسائل دفع إلكترونية مفعّلة حاليًا. يمكنك الدفع من محفظة فهمت.</p>
-                )}
-              </div>
-              {paymentMethod !== "balance" && (
-                <div className="mt-3 space-y-3 p-4 rounded-2xl bg-amber-50 border border-amber-100">
-                  {(() => {
-                    const selected = paymentMethods.find((m: any) => m.id === paymentMethod);
-                    const accs = accountsOf(selected);
-                    if (!accs.length) return null;
-                    return (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-center gap-2"><GatewayLogo m={selected} size={32} /><span className="font-black text-sm">{selected?.name}</span></div>
-                        <p className="text-xs text-zinc-600 font-bold text-center">حوّل مبلغ <span className="text-primary">{course.price} ج.م</span> إلى أحد الأرقام التالية:</p>
-                        {accs.map((a, i) => (
-                          <div key={i} className="p-3 rounded-xl bg-white border flex items-center justify-between gap-3">
-                            <span className="text-sm font-black text-zinc-800">{a.label || selected?.name}</span>
-                            <div className="flex items-center gap-2">
-                              <span className="text-lg font-black tracking-widest text-primary" dir="ltr">{a.number}</span>
-                              <Button type="button" size="sm" variant="outline" className="h-8 rounded-lg text-xs font-bold" onClick={() => { try { navigator.clipboard?.writeText(a.number); toast({ title: "تم نسخ الرقم" }); } catch (_) {} }}>نسخ</Button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                  <div><label htmlFor="payment-phone" className="text-sm font-bold text-zinc-700">رقم الحساب/الهاتف الذي تم الدفع منه *</label><input id="payment-phone" inputMode="tel" autoComplete="tel" value={paymentPhone} onChange={e => setPaymentPhone(e.target.value)} placeholder="01xxxxxxxxx" className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-right" />
-                    <p className="text-xs text-zinc-500 mt-1">اكتب الرقم الذي تم التحويل منه فقط، ولا نطلب اسم صاحب المحفظة.</p></div>
-                  <p className="text-xs text-emerald-700 bg-emerald-50 p-3 rounded-xl">اضغط «تأكيد الشراء» أولًا ثم حوّل المبلغ بالضبط من الرقم المكتوب أعلاه؛ يتم التأكيد وتفعيل الكورس تلقائيًا بمجرد وصول العملية.</p>
+                <div onClick={() => setPaymentMethod("paymob" as any)} className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${paymentMethod === "paymob" ? "border-primary bg-primary/5 shadow-sm" : "border-zinc-200 hover:border-zinc-300"}`}>
+                  <div className="flex items-center justify-between mb-1"><span className="font-black text-sm text-zinc-900">باي موب</span><CreditCard className="w-5 h-5 text-primary" /></div>
+                  <p className="text-xs text-zinc-500 font-bold">بطاقة أو محفظة إلكترونية — هيتحوّل على صفحة الدفع الآمنة.</p>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* تفاصيل الحساب والإجمالي بالجنيه المصري */}
@@ -336,7 +292,7 @@ export function CoursePurchaseDialog({
 
               <Button
                 onClick={handleConfirmPurchase}
-                disabled={isProcessing || purchaseStopped || (paymentMethod !== "balance" && paymentPhone.trim().replace(/[^\d+]/g, "").length < 8) || (paymentMethod === "balance" && walletBalance < Number(course.price || 0))}
+                disabled={isProcessing || purchaseStopped || (paymentMethod === "balance" && walletBalance < Number(course.price || 0))}
                 className="bg-primary hover:bg-primary/90 text-white font-black rounded-xl px-8 h-12 text-base gap-2"
               >
                 {isProcessing ? "جارٍ تسجيل الطلب..." : `تأكيد الشراء (${course.price} ج.م)`}

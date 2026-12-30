@@ -79,6 +79,15 @@ function requireUid(request) {
 
 /* ------------------------------ المدفوعات ------------------------------ */
 
+/** رصيد المحفظة الحالي (القراءة من wallets وإلا users.balance) — بيتعرض في «مدفوعاتي». */
+async function walletBalance(uid) {
+  return safe((async () => {
+    const [w, u] = await Promise.all([db().collection('wallets').doc(uid).get(), db().collection('users').doc(uid).get()]);
+    const raw = Number(w.data()?.balance);
+    return round2(Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0));
+  })(), 0, 'wallets');
+}
+
 async function readPaymentLedger(uid) {
   return safe((async () => {
     const snap = await db().collection('payments_ledger').where('uid', '==', uid).limit(500).get();
@@ -263,17 +272,18 @@ async function buildWithdrawals(uid) {
 /** SHR-43: {payments:{settled,pending,refunded}, earnings:{settled,pending}, withdrawals} — للحساب اللي في التوكن بس. */
 exports.getMyLedgers = onCall(async (request) => {
   const uid = requireUid(request);
-  const [payments, earnings, withdrawals] = await Promise.all([buildPayments(uid), buildEarnings(uid), buildWithdrawals(uid)]);
-  return { ok: true, currency: 'EGP', payments, earnings, withdrawals };
+  const [payments, earnings, withdrawals, balance] = await Promise.all([buildPayments(uid), buildEarnings(uid), buildWithdrawals(uid), walletBalance(uid)]);
+  return { ok: true, currency: 'EGP', wallet: { balance, currency: 'EGP' }, payments, earnings, withdrawals };
 });
 
 /** العقد القديم: قوايم مسطّحة {payments, earnings, withdrawals} — نفس البيانات بنفس الحساب. */
 exports.getMyLedger = onCall(async (request) => {
   const uid = requireUid(request);
-  const [payments, earnings, withdrawals] = await Promise.all([buildPayments(uid), buildEarnings(uid), buildWithdrawals(uid)]);
+  const [payments, earnings, withdrawals, balance] = await Promise.all([buildPayments(uid), buildEarnings(uid), buildWithdrawals(uid), walletBalance(uid)]);
   return {
     ok: true,
     currency: 'EGP',
+    wallet: { balance, currency: 'EGP' },
     payments: [...payments.settled.items, ...payments.pending.items, ...payments.refunded.items],
     earnings: [...earnings.settled.items, ...earnings.pending.items],
     withdrawals,

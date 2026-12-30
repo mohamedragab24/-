@@ -18,7 +18,7 @@ const { getLegal } = require('../functions/legal-settings');
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const DAY = 24 * 3600 * 1000;
 
-const SERVICE_KINDS = ['course', 'istifham', 'group_plan', 'group_tier', 'group_students', 'storage_addon'];
+const SERVICE_KINDS = ['course', 'istifham', 'group_plan', 'group_tier', 'group_students', 'storage_addon', 'wallet_topup'];
 
 const GROUP_PRICING_DEFAULTS = {
   tiers: [
@@ -93,6 +93,13 @@ async function resolveCharge({ service, refId, uid, meta = {}, currency = 'EGP' 
   const key = String(service || '').trim();
   if (!SERVICE_KINDS.includes(key)) throw new AmountError('invalid/service', `خدمة الدفع غير معروفة: ${key}`);
   const id = String(refId || '').trim();
+
+  // شحن المحفظة: المبلغ بيحدده المستخدم (الوحيد اللي مش بيتحسب من السيرفر) وبيتحقق هنا
+  if (key === 'wallet_topup') {
+    const amount = round2(Number(meta.amount));
+    if (!Number.isFinite(amount) || amount < 10 || amount > 100000) throw new AmountError('invalid/amount', 'مبلغ الشحن لازم يكون بين 10 و100000 جنيه');
+    return { service: key, kind: 'wallet_topup', refId: String(uid || id || ''), amount, currency, title: 'شحن محفظة فهمت', description: '', meta: { ...meta, amount } };
+  }
 
   if (key === 'course') {
     if (!id) throw new AmountError('invalid/ref', 'معرّف الكورس مطلوب');
