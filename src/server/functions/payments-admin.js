@@ -1,6 +1,6 @@
 /**
- * مراجعة عمليات الدفع (للأدمن) + الاستعلام عن حالة العملية + الصرف من المستحقات (SHR-20).
- * مفيش شحن محفظة ومفيش رصيد مخزّن (SHR-18/41): كل خدمة بتتدفع من وسيلة الدفع مباشرة.
+ * المحفظة (شحن عبر باي موب + دفع من الرصيد) + مراجعة عمليات الدفع (للأدمن) + الاستعلام عن الحالة
+ * + الصرف من المستحقات (SHR-20). باي موب هي الوسيلة الوحيدة: مفيش فودافون كاش ولا تحويل يدوي بإيصال.
  */
 const { onCall, HttpsError } = require('./shim').https;
 const admin = require('firebase-admin');
@@ -146,9 +146,139 @@ exports.adminDeleteGateway = onCall(async (request) => {
   return { ok: true };
 });
 
-// ---------------------------------------------------------------- السحب من المستحقات (SHR-20)
-// مفيش رصيد مخزّن (SHR-18/41): السحب بيتحقق من مجموع سطور المستحقات المتاحة، مش من أي رصيد.
+// ---------------------------------------------------------------- المحفظة (Paymob هي الوسيلة الوحيدة)
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** رصيد المحفظة الحالي (قراءة فقط). */
+async function readBalance(uid) {
+  const [w, u] = await Promise.all([
+    db.collection('wallets').doc(uid).get(),
+    db.collection('users').doc(uid).get(),
+  ]);
+  const raw = Number(w.data()?.balance);
+  const bal = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
+  return round2(bal);
+}
+
+/** getMyWallet → { ok, balance, currency } (للتلات منصات). */
+exports.getMyWallet = onCall(async (request) => {
+  const uid = reqUid(request);
+  return { ok: true, balance: await readBalance(uid), currency: 'EGP' };
+});
+
+/**
+ * شحن المحفظة عبر باي موب: نيّة دفع بمبلغ يحدده المستخدم (10–100000)، والرصيد بيتضاف
+ * لما العملية تتأكد (activateWalletTopup). مفيش أي وسيلة دفع قديمة هنا.
+ * data: { amount, method? , source? }
+ */
+exports.createWalletTopup = onCall(async (request) => {
+  const uid = reqUid(request);
+  const amount = round2(request.data?.amount);
+  if (!Number.isFinite(amount) || amount < 10 || amount > 100000) throw new HttpsError('invalid-argument', 'المبلغ يجب أن يكون بين 10 و100000 جنيه');
+  try {
+    const res = await require('../payments/adapter').createIntent({
+      uid,
+      service: 'wallet_topup',
+      refId: uid,
+      meta: { amount },
+      method: String(request.data?.method || 'card'),
+      source: String(request.data?.source || 'web'),
+      idempotencyKey: String(request.data?.idempotencyKey || ''),
+      customer: { name: request.auth?.token?.name || '', email: request.auth?.token?.email || '' },
+    });
+    return { ok: true, paymentId: res.paymentId, orderNumber: res.orderNumber, checkoutUrl: res.checkoutUrl, amount: res.amount, currency: res.currency };
+  } catch (e) {
+    const code = String(e?.code || '');
+    const msg = e?.message || 'تعذر بدء عملية الشحن';
+    throw new HttpsError(code.startsWith('config/') ? 'failed-precondition' : 'invalid-argument', msg);
+  }
+});
+
+/**
+ * الدفع من رصيد المحفظة لأي خدمة. السعر بيتحسب على السيرفر (amounts.resolveCharge)،
+ * والخصم والتفعيل في نفس العملية: لو التفعيل فشل المبلغ بيرجع للرصيد فورًا.
+ * data: { service|kind, refId|id, meta?, source? }
+ */
+exports.payFromWallet = onCall(async (request) => {
+  const uid = reqUid(request);
+  const service = String(request.data?.service || request.data?.kind || '').trim();
+  const refId = String(request.data?.refId || request.data?.id || '').trim();
+  const meta = request.data?.meta && typeof request.data.meta === 'object' ? request.data.meta : {};
+  if (!service) throw new HttpsError('invalid-argument', 'نوع الخدمة مطلوب');
+  if (service === 'wallet_topup') throw new HttpsError('invalid-argument', 'الشحن بيتعمل من بوابة الدفع مش من الرصيد');
+
+  let charge;
+  try {
+    charge = await require('../payments/amounts').resolveCharge({ service, refId, uid, meta });
+  } catch (e) {
+    throw new HttpsError('failed-precondition', e?.message || 'تعذر حساب المبلغ');
+  }
+
+  const userRef = db.collection('users').doc(uid);
+  const walletRef = db.collection('wallets').doc(uid);
+  const paymentRef = db.collection('payments').doc();
+  const orderNumber = `WL-${Date.now().toString(36).toUpperCase()}-${paymentRef.id.slice(0, 6).toUpperCase()}`;
+  const providerTxId = `wallet_${paymentRef.id}`;
+  let balanceAfter = 0;
+
+  await db.runTransaction(async (t) => {
+    const [w, u] = [await t.get(walletRef), await t.get(userRef)];
+    const raw = Number(w.data()?.balance);
+    const cur = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
+    if (cur + 0.0001 < charge.amount) {
+      throw new HttpsError('failed-precondition', `رصيد المحفظة غير كافٍ. المطلوب ${charge.amount} جنيه ورصيدك ${round2(cur)} جنيه.`);
+    }
+    balanceAfter = round2(cur - charge.amount);
+    // كل القراءات قبل أي كتابة
+    await require('../payments/ledger').writeCharge(t, {
+      uid, kind: charge.kind, refId: charge.refId, amount: charge.amount,
+      providerKey: 'wallet', providerTxId, orderNumber, paymentId: paymentRef.id,
+      method: 'wallet', methodLabel: 'رصيد المحفظة', source: String(request.data?.source || 'web'),
+    });
+    t.set(walletRef, { balance: balanceAfter, updatedAt: FV.serverTimestamp() }, { merge: true });
+    t.set(userRef, { balance: balanceAfter, updatedAt: FV.serverTimestamp() }, { merge: true });
+    t.set(paymentRef, {
+      orderNumber, uid, service: charge.service, kind: charge.kind, refId: charge.refId,
+      courseId: charge.kind === 'course' ? charge.refId : '',
+      courseName: charge.kind === 'course' ? charge.title : '',
+      title: charge.title, amount: charge.amount, currency: charge.currency,
+      status: 'completed', method: 'wallet', methodLabel: 'رصيد المحفظة', provider: 'wallet', providerKey: 'wallet',
+      providerTxId, meta: charge.meta || {}, source: String(request.data?.source || 'web'),
+      createdAt: FV.serverTimestamp(), paidAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+      ...(charge.kind === 'storage_addon' ? { addonGb: Number(charge.meta?.gb || 0), addonApplied: false } : {}),
+    });
+  });
+
+  const payment = {
+    id: paymentRef.id, uid, kind: charge.kind, service: charge.service, refId: charge.refId,
+    amount: charge.amount, currency: charge.currency, meta: charge.meta || {},
+    method: 'wallet', methodLabel: 'رصيد المحفظة', orderNumber,
+  };
+  const ent = await require('../payments/entitlements').applyEntitlement(payment, null)
+    .catch((e) => ({ state: 'failed', details: String(e?.message || e).slice(0, 300) }));
+
+  if (ent.state !== 'applied') {
+    await db.runTransaction(async (t) => {
+      const w = await t.get(walletRef);
+      const cur = Number(w.data()?.balance) || 0;
+      const back = round2(cur + charge.amount);
+      t.set(walletRef, { balance: back, updatedAt: FV.serverTimestamp() }, { merge: true });
+      t.set(userRef, { balance: back, updatedAt: FV.serverTimestamp() }, { merge: true });
+      t.set(paymentRef, {
+        status: 'refunded',
+        entitlement: { state: 'failed', details: String(ent.details || '').slice(0, 300), atMs: Date.now() },
+        refundReason: 'entitlement_failed',
+      }, { merge: true });
+    });
+    throw new HttpsError('internal', 'تعذر تفعيل الخدمة — تم إرجاع المبلغ إلى رصيدك');
+  }
+
+  await paymentRef.set({ entitlement: { state: ent.state, handler: String(ent.handler || ''), atMs: Date.now() } }, { merge: true });
+  return { ok: true, paymentId: paymentRef.id, orderNumber, amount: charge.amount, balance: balanceAfter, kind: charge.kind };
+});
+
+// ---------------------------------------------------------------- السحب من المستحقات (SHR-20)
+// السحب بيتحقق من مجموع سطور المستحقات المتاحة، مش من رصيد المحفظة.
 const MIN_PAYOUT = 50;                 // حد أدنى للطلب (نفس القيمة السابقة) — مش مرتبط برصيد
 const E_WALLET_METHODS = ['wallet', 'balance', 'vodafone_cash', 'etisalat_cash', 'orange_cash', 'instapay_wallet', 'e_wallet', 'محفظة'];
 const PAYABLE_KINDS = ['istifham_share', 'session_share', 'course_share', 'refund_due', 'compensation'];
