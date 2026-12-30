@@ -48,3 +48,9 @@ exports.listInstructorCourses = onCall(async (request) => {
   const courses = Array.from(out.values()).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   return { ok: true, count: courses.length, courses };
 });
+
+/**
+ * اسم بديل لنفس الدالة (بعض العملاء بينادوها getMyTeachingCourses).
+ * نفس السلوك بالحرف: كورسات المستخدم الحالي بس، من الأربع حقول، ومفيش أي fallback بيرجّع الكل.
+ */
+exports.getMyTeachingCourses = exports.listInstructorCourses;

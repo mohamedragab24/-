@@ -358,7 +358,17 @@ service cloud.firestore {
 
     // الكورسات الجاهزة والدروس والاشتراكات
     match /courses/{courseId} {
-      allow read: if true;
+      // SEC-COURSE-VIS: القراءة العامة للمنشور بس. المسودة/المعتمد لصاحبها أو الأدمن.
+      // قبل كده كانت allow read: if true — أي حد كان يقرا أي كورس حتى المسودات.
+      function coursePublished(d) {
+        return d.get('isPublished', false) == true || d.get('status', '') in ['published', 'approved'];
+      }
+      function courseOwner(d) {
+        return isSignedIn() && request.auth.uid in [
+          d.get('instructorId', ''), d.get('ownerUid', ''), d.get('instructorUid', ''), d.get('createdBy', '')
+        ];
+      }
+      allow read: if coursePublished(resource.data) || isAdmin() || staffCol('courses') || courseOwner(resource.data);
 
       // إنشاء الكورس مسموح للمفهم المسجل فقط (أو للمسؤول).
       // نقبل role=mufhem أو mode=mofahhem لأن المنصة القديمة والجديدة
@@ -376,12 +386,14 @@ service cloud.firestore {
         )
       );
 
+      // التعديل: صاحب الكورس لين ما يتنشر. أي كورس منشور/معتمد للقراءة بس حتى لصاحبه،
+      // وأي تغيير بعده يمر من مسار الأدمن. صاحب الكورس ميقدرش ينشر بنفسه.
       allow update: if isAdmin() || (
         isSignedIn() &&
-        request.auth.uid == resource.data.instructorId &&
-        request.resource.data.instructorId == resource.data.instructorId &&
-        request.resource.data.isPublished == resource.data.isPublished &&
-        request.resource.data.status == resource.data.status &&
+        request.auth.uid == resource.data.get('instructorId', '') &&
+        !coursePublished(resource.data) &&
+        !coursePublished(request.resource.data) &&
+        request.resource.data.get('instructorId', '') == resource.data.get('instructorId', '') &&
         (
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "mufhem" ||
           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.mode == "mofahhem" ||
