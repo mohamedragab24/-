@@ -37,6 +37,16 @@ export default function MufhemPublicProfilePage() {
       if (profile.accountDeleted === true || profile.status === "deleted") return null;
       const uid = docSnap.id;
 
+      // التقييم وعدد المتابعين مش متخزنين في profiles (مفيش أرقام قديمة) — بنجيبهم لايف.
+      // من فشل الاستدعاء: الأرقام تختفي، ما بنعرضش قيمة محفوظة.
+      try {
+        const live: any = await httpsCallable(getFunctions(), "getPublicProfile")({ publicId, worksLimit: 1, coursesLimit: 1 });
+        const lp = live?.data?.profile || {};
+        if (typeof lp.rating === "number") profile.rating = lp.rating;
+        if (typeof lp.ratingCount === "number") profile.ratingCount = lp.ratingCount;
+        if (typeof lp.followersCount === "number") profile.followersCount = lp.followersCount;
+      } catch (_) { /* الأرقام الحيّة اختيارية */ }
+
       // الأعمال المعتمدة والكورسات المنشورة: مجموعتان مقروءتان للعامة أصلًا.
       const [worksSnap, coursesSnap] = await Promise.all([
         getDocs(query(collection(firestore, "portfolio"), where("mufhemId", "==", uid), limit(300))).catch(() => null),

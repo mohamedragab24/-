@@ -9,9 +9,13 @@
  * المصدر الوحيد للكتابة: المفهم نفسه من صفحة /profile، أو الإدارة عند اعتماد الصورة
  * أو من صفحة المفهمين (مزامنة). مجموعة `users` تبقى للمالك والأدمن فقط.
  */
-import { doc, setDoc } from "firebase/firestore";
+import { deleteField, doc, setDoc } from "firebase/firestore";
 
-/** الحقول المسموح ظهورها للعامة — أي حقل غير موجود هنا لا يُنسخ أبدًا. */
+/**
+ * الحقول الثابتة المسموح ظهورها للعامة — أي حقل غير موجود هنا لا يُنسخ أبدًا.
+ * التقييم وعدد المتابعين مقصود إنهم برّه: بيتقروا لايف على صفحة البروفايل
+ * عشان مفيش رقم قديم يبان.
+ */
 export const PUBLIC_PROFILE_FIELDS = [
   "fullName",
   "profilePictureUrl",
@@ -19,10 +23,10 @@ export const PUBLIC_PROFILE_FIELDS = [
   "bio",
   "gender",
   "isVerified",
-  "rating",
-  "ratingCount",
-  "followersCount",
 ] as const;
+
+/** حقول كانت بتتخزن زمان وبتتشال من المستند عند أي مزامنة. */
+const STALE_FIELDS = ["rating", "ratingCount", "followersCount"];
 
 export type PublicProfile = {
   uid: string;
@@ -31,6 +35,9 @@ export type PublicProfile = {
   role: "mufhem";
   updatedAt: string;
 } & Partial<Record<(typeof PUBLIC_PROFILE_FIELDS)[number], any>>;
+
+/** الأرقام الحيّة (مش متخزنة في profiles) */
+export type PublicProfileLiveNumbers = { rating?: number | null; ratingCount?: number | null; followersCount?: number | null };
 
 const isMufhem = (u: any) => !!u && (u.role === "mufhem" || u.mode === "mofahhem");
 
@@ -47,6 +54,7 @@ export function buildPublicProfile(uid: string, u: any): PublicProfile | null {
   for (const k of PUBLIC_PROFILE_FIELDS) {
     if (u[k] !== undefined) out[k] = u[k];
   }
+  for (const k of STALE_FIELDS) out[k] = deleteField();
   return out as PublicProfile;
 }
 
