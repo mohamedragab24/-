@@ -84,6 +84,24 @@ async function computeCourseContent(courseId) {
   };
 }
 
+/** أقل سعر لعرض الصحاب — من settings (friendsPricing أولًا، وبعدها coursePricing/legal). */
+async function getFriendsFloor() {
+  const read = async (name) => (await db.collection('settings').doc(name).get().catch(() => null))?.data() || {};
+  const friends = await read('friendsPricing');
+  for (const k of ['friendsFloor', 'friendsMinPrice', 'minPrice', 'floor']) {
+    const v = Number(friends[k]);
+    if (Number.isFinite(v) && v > 0) return v;
+  }
+  for (const name of ['coursePricing', 'legal']) {
+    const d = await read(name);
+    for (const k of ['friendsFloor', 'friendsMinPrice']) {
+      const v = Number(d[k]);
+      if (Number.isFinite(v) && v > 0) return v;
+    }
+  }
+  return 0;
+}
+
 /** SHR-28/29: التسعير الكامل لكورس (عدّادات + شريحة سعة + حد أدنى للسعر). */
 exports.getCoursePricing = onCall(async (request) => {
   const uid = reqUid(request);
@@ -102,6 +120,7 @@ exports.getCoursePricing = onCall(async (request) => {
     maxBytes: Number(settings.maxGb) * GB, overCapacity: !!tier.over,
     minPrice: Number(tier.price), priceOk: Number(content.price) >= Number(tier.price),
     tiers: settings.tiers,
+    friendsFloor: await getFriendsFloor(),
   };
 });
 
