@@ -19,6 +19,7 @@ import {
   AlertCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CancelOfferDialog } from "@/components/istifham/cancel-offer-dialog";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 
@@ -32,6 +33,9 @@ export default function MySentOffersPage() {
   const router = useRouter();
   const [myFullOffers, setMyFullOffers] = useState<any[]>([]);
   const [isLoadingOffers, setIsLoadingOffers] = useState(true);
+  // ج-٧: حوار إلغاء الاستفهام + إعادة تحميل القايمة بعد الإلغاء
+  const [cancelTarget, setCancelTarget] = useState<any | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     const fetchMyOffers = async () => {
@@ -66,7 +70,7 @@ export default function MySentOffersPage() {
     };
 
     fetchMyOffers();
-  }, [firestore, user]);
+  }, [firestore, user, reloadTick]);
 
   if (isUserLoading || isLoadingOffers) return (
     <div className="p-20 text-center animate-pulse flex flex-col items-center gap-4 bg-white min-h-screen" dir="rtl">
@@ -89,8 +93,8 @@ export default function MySentOffersPage() {
               <div className="p-8 md:p-10 flex flex-col md:flex-row justify-between gap-10">
                 <div className="flex-1 space-y-6 text-right">
                   <div className="flex items-center gap-3 justify-end md:justify-start">
-                    <Badge className={item.offer.status === 'accepted' ? 'bg-green-100 text-green-600 border-none font-black px-4 py-1' : 'bg-orange-100 text-orange-600 border-none font-black px-4 py-1'}>
-                      {item.offer.status === 'accepted' ? <><CheckCircle2 size={12} className="ml-1"/> مقبول</> : <><Clock size={12} className="ml-1"/> قيد المراجعة</>}
+                    <Badge className={item.offer.status === 'accepted' ? 'bg-green-100 text-green-600 border-none font-black px-4 py-1' : item.offer.status?.startsWith('cancelled') ? 'bg-zinc-200 text-zinc-700 border-none font-black px-4 py-1' : 'bg-orange-100 text-orange-600 border-none font-black px-4 py-1'}>
+                      {offerStatusLabel(item.offer.status)}
                     </Badge>
                     <span className="text-[10px] text-zinc-400 font-bold">قدمت العرض في: {new Date(item.offer.createdAt).toLocaleDateString('ar-EG')}</span>
                   </div>
@@ -130,6 +134,11 @@ export default function MySentOffersPage() {
                   <Button variant="outline" onClick={() => router.push('/messages')} className="h-14 rounded-2xl font-black text-primary border-primary hover:bg-primary/5">
                     متابعة الدردشة
                   </Button>
+                  {item.offer.status === 'accepted' && (
+                    <Button variant="outline" className="h-12 rounded-2xl font-black text-red-600 border-red-200 hover:bg-red-50" onClick={() => setCancelTarget(item)}>
+                      إلغاء الاستفهام
+                    </Button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -147,6 +156,29 @@ export default function MySentOffersPage() {
           </div>
         )}
       </div>
+
+      <CancelOfferDialog
+        open={!!cancelTarget}
+        onOpenChange={(v) => { if (!v) setCancelTarget(null); }}
+        requestId={String(cancelTarget?.request?.id || "")}
+        onCancelled={() => { setCancelTarget(null); setReloadTick((t) => t + 1); }}
+      />
     </div>
+  );
+}
+
+// ج-٧: نص البادج لكل حالة عرض — نفس الحالات على الويب والتطبيقين
+function offerStatusLabel(status?: string) {
+  const label: Record<string, string> = {
+    accepted: "مقبول",
+    pending: "قيد المراجعة",
+    cancelled_by_mufhem: "ملغي بواسطتك",
+    cancelled: "ملغي",
+  };
+  return (
+    <>
+      {status === "accepted" ? <CheckCircle2 size={12} className="ml-1" /> : <Clock size={12} className="ml-1" />}
+      {label[String(status || "")] || "قيد المراجعة"}
+    </>
   );
 }

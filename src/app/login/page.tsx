@@ -34,6 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { COUNTRIES, validatePhone, normalizePhoneInput, buildWaNumber } from "@/lib/phone";
+import { isEligibleAge } from "@/lib/age";
 
 
 
@@ -217,8 +218,8 @@ function LoginContent() {
       toast({ variant: "destructive", title: "تنبيه", description: "يرجى إدخال تاريخ الميلاد." });
       return;
     }
-    const birthYear = new Date(birthDate).getFullYear();
-    if (birthYear > 2011) {
+    const birth = new Date(birthDate);
+    if (Number.isNaN(birth.getTime()) || !isEligibleAge(birth)) {
       toast({ 
         variant: "destructive", 
         title: "عذراً", 
@@ -273,6 +274,7 @@ function LoginContent() {
           gender,
           isProfileApproved: false,
           birthDate: new Date(birthDate).toISOString(),
+          birthDateMs: new Date(birthDate).getTime(),
           status: "active",
           createdAt: new Date().toISOString(),
           needsProfileCompletion: true

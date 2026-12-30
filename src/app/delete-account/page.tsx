@@ -3,17 +3,19 @@
 import { useEffect, useState } from "react";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/contact";
 import Link from "next/link";
-import { getAuth, EmailAuthProvider, reauthenticateWithCredential, signOut } from "firebase/auth";
+import { getAuth, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { useUser } from "@/firebase";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Trash2, ShieldAlert, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { Trash2, ShieldAlert, CheckCircle2, Loader2, Mail, Clock } from "lucide-react";
 
 const PHRASE = "حذف حسابي";
+const DELETION_DAYS = 14;
 type Pre = { canDelete: boolean; blockers: { code: string; message: string }[]; warnings: string[]; balance: number };
+type Status = { status: "none" | "pending" | "blocked"; scheduledForMs: number; canCancel: boolean };
 
 export default function DeleteAccountPage() {
   const { user, isUserLoading } = useUser();
@@ -22,8 +24,15 @@ export default function DeleteAccountPage() {
   const [loadingPre, setLoadingPre] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [codeInfo, setCodeInfo] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  // ب-١١: طلب مجدول + عداد + إلغاء
+  const [scheduledForMs, setScheduledForMs] = useState(0);
+  const [pending, setPending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   // طلب بدون تسجيل دخول
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -31,18 +40,46 @@ export default function DeleteAccountPage() {
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
 
+  const hasPassword = !!user?.providerData?.some((p: any) => p.providerId === "password");
+
+  // العدّاد بيتحدّث كل دقيقة
   useEffect(() => {
-    if (!user) { setPre(null); return; }
+    if (!pending) return;
+    const t = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, [pending]);
+
+  const runPreflight = () => {
     setLoadingPre(true);
     httpsCallable(getFunctions(), "getDeletionPreflight")({})
       .then((r: any) => setPre(r.data))
       .catch((e: any) => toast({ variant: "destructive", title: "تعذّر فحص الحساب", description: e?.message || "" }))
       .finally(() => setLoadingPre(false));
+  };
+
+  // عند فتح الصفحة: حالة الحذف الأول — لو pending بتتعرض البطاقة دي بدل الفحص المسبق وزر الحذف
+  useEffect(() => {
+    if (!user) { setPre(null); setPending(false); setScheduledForMs(0); return; }
+    httpsCallable(getFunctions(), "getDeletionStatus")({})
+      .then((r: any) => {
+        const d = (r.data || {}) as Status;
+        if (d.status === "pending") {
+          setPending(true);
+          setScheduledForMs(Number(d.scheduledForMs || 0));
+        } else {
+          setPending(false);
+          setScheduledForMs(0);
+          runPreflight();
+        }
+      })
+      .catch(() => runPreflight());
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hasPassword = !!user?.providerData?.some((p: any) => p.providerId === "password");
+  const daysLeft = scheduledForMs > 0 ? Math.max(0, Math.ceil((scheduledForMs - nowMs) / 86400000)) : DELETION_DAYS;
+  const scheduledDate = scheduledForMs ? new Date(scheduledForMs).toLocaleDateString("ar-EG") : "";
 
-  const doDelete = async () => {
+  // خطوة ١: كود التأكيد على الإيميل
+  const requestCode = async () => {
     setBusy(true);
     try {
       const auth = getAuth();
@@ -50,13 +87,51 @@ export default function DeleteAccountPage() {
         if (!password) { toast({ variant: "destructive", title: "اكتب كلمة السر" }); setBusy(false); return; }
         await reauthenticateWithCredential(auth.currentUser as any, EmailAuthProvider.credential(auth.currentUser!.email!, password));
       }
-      await httpsCallable(getFunctions(), "deleteMyAccount")({ confirm: confirm.trim() });
-      setDone(true);
-      try { await signOut(auth); } catch {}
+      const r: any = await httpsCallable(getFunctions(), "requestDeletionOtp")({ channel: "email" });
+      setCodeSent(true);
+      setCodeInfo(String(r.data?.sentTo || ""));
+      toast({ title: "بعتنالك كود التأكيد", description: "الكود صالح ١٠ دقائق." });
     } catch (e: any) {
       const wrong = /wrong-password|invalid-credential/.test(String(e?.code || ""));
-      toast({ variant: "destructive", title: wrong ? "كلمة السر غير صحيحة" : "تعذّر حذف الحساب", description: wrong ? "" : (e?.message || "") });
+      const reauth = /reauth-required|أعد تسجيل الدخول/.test(String(e?.message || ""));
+      toast({
+        variant: "destructive",
+        title: wrong ? "كلمة السر غير صحيحة" : reauth ? "أعد تسجيل الدخول" : "تعذّر إرسال الكود",
+        description: wrong || reauth ? "" : (e?.message || "")
+      });
     } finally { setBusy(false); }
+  };
+
+  // خطوة ٢: تأكيد الطلب — قفل فوري وجدولة الحذف بعد ١٤ يوم (مفيش signOut هنا)
+  const doDelete = async () => {
+    if (!code.trim()) { toast({ variant: "destructive", title: "اكتب كود التأكيد" }); return; }
+    setBusy(true);
+    try {
+      const r: any = await httpsCallable(getFunctions(), "confirmDeletionRequest")({ code: code.trim() });
+      const ms = Number(r.data?.scheduledForMs || 0);
+      setScheduledForMs(ms);
+      setNowMs(Date.now());
+      setPending(true);
+      setCodeSent(false);
+      setCode("");
+      setPassword("");
+      setConfirm("");
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذّر تأكيد الحذف", description: e?.message || "" });
+    } finally { setBusy(false); }
+  };
+
+  const cancelRequest = async () => {
+    setCancelling(true);
+    try {
+      await httpsCallable(getFunctions(), "cancelDeletionRequest")({});
+      setPending(false);
+      setScheduledForMs(0);
+      toast({ title: "اتلغى طلب الحذف", description: "حسابك رجع شغال زي الأول." });
+      runPreflight();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذّر إلغاء الطلب", description: e?.message || "" });
+    } finally { setCancelling(false); }
   };
 
   const sendRequest = async () => {
@@ -99,9 +174,17 @@ export default function DeleteAccountPage() {
         <p className="text-sm text-muted-foreground font-bold">راجع <Link href="/privacy-policy" className="underline">سياسة الخصوصية</Link> للتفاصيل.</p>
       </CardContent></Card>
 
-      {done ? (
-        <Card className="rounded-3xl border-green-200 bg-green-50"><CardContent className="p-6 flex items-center gap-3 font-black text-green-800">
-          <CheckCircle2 /> تم حذف حسابك وبياناتك الشخصية. شكرًا لوقتك معانا.
+      {pending ? (
+        <Card className="rounded-3xl border-amber-200 bg-amber-50"><CardContent className="p-6 space-y-4">
+          <div className="flex items-center gap-3 font-black text-amber-900 text-xl">
+            <Clock /> الحساب مقفول وهيتحذف يوم {scheduledDate || "…"}
+          </div>
+          <p className="font-bold text-amber-900">
+            هيتحذف نهائيًا بعد {daysLeft} يوم. تقدر تلغي الطلب في أي وقت قبل الميعاد، وحسابك يرجع شغال زي الأول.
+          </p>
+          <Button onClick={cancelRequest} disabled={cancelling} variant="outline" className="w-full h-12 rounded-xl font-black border-2">
+            {cancelling ? <Loader2 className="animate-spin" /> : "إلغاء الطلب"}
+          </Button>
         </CardContent></Card>
       ) : user ? (
         <Card className="rounded-3xl border-red-200"><CardContent className="p-6 space-y-4">
@@ -118,11 +201,27 @@ export default function DeleteAccountPage() {
               {pre.warnings.length > 0 && <ul className="list-disc pr-6 font-bold text-zinc-600 text-sm">{pre.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
               {pre.canDelete && (
                 <div className="space-y-3">
+                  <p className="font-bold text-zinc-600 text-sm">
+                    الحساب بيتقفل فورًا، وبيتحذف نهائيًا بعد {DELETION_DAYS} يوم، وتقدر تلغي الطلب في أي وقت خلال المدة.
+                  </p>
                   {hasPassword && <Input type="password" placeholder="كلمة السر (للتأكيد)" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12 rounded-xl" />}
                   <Input placeholder={`اكتب: ${PHRASE}`} value={confirm} onChange={(e) => setConfirm(e.target.value)} className="h-12 rounded-xl" />
-                  <Button variant="destructive" className="w-full h-12 rounded-xl font-black" disabled={busy || confirm.trim() !== PHRASE} onClick={doDelete}>
-                    {busy ? <Loader2 className="animate-spin" /> : "احذف حسابي نهائيًا"}
-                  </Button>
+                  {!codeSent ? (
+                    <Button variant="destructive" className="w-full h-12 rounded-xl font-black" disabled={busy || confirm.trim() !== PHRASE} onClick={requestCode}>
+                      {busy ? <Loader2 className="animate-spin" /> : "إرسال كود التأكيد"}
+                    </Button>
+                  ) : (
+                    <>
+                      <p className="text-xs text-zinc-500 font-bold">الكود اتبعت على {codeInfo || "إيميلك"}، صالح ١٠ دقائق.</p>
+                      <Input inputMode="numeric" placeholder="كود التأكيد" value={code} onChange={(e) => setCode(e.target.value)} className="h-12 rounded-xl text-center tracking-widest" dir="ltr" />
+                      <Button variant="destructive" className="w-full h-12 rounded-xl font-black" disabled={busy || !code.trim()} onClick={doDelete}>
+                        {busy ? <Loader2 className="animate-spin" /> : "تأكيد الحذف"}
+                      </Button>
+                      <Button variant="ghost" className="w-full h-11 rounded-xl font-bold text-zinc-500" disabled={busy} onClick={requestCode}>
+                        إعادة إرسال الكود
+                      </Button>
+                    </>
+                  )}
                   {!hasPassword && <p className="text-xs text-muted-foreground font-bold">حسابك مش بكلمة سر. سجّل خروج وادخل من جديد ثم أكد الحذف خلال 10 دقايق.</p>}
                 </div>
               )}
@@ -136,7 +235,7 @@ export default function DeleteAccountPage() {
         </CardContent></Card>
       )}
 
-      {!user && !isUserLoading && !done && (
+      {!user && !isUserLoading && !pending && (
         <Card className="rounded-3xl"><CardContent className="p-6 space-y-4">
           <h2 className="text-xl font-black flex items-center gap-2"><Mail /> مش قادر تدخل؟ ابعت طلب حذف</h2>
           <p className="text-sm font-bold text-muted-foreground">اكتب الإيميل أو رقم الموبايل المسجّل بيه الحساب. الفريق بيراجع الطلب وبينفّذه، وممكن نتواصل معاك للتأكد إن الحساب بتاعك.</p>

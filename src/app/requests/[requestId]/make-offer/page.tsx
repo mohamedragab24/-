@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
+import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 /**
  * صفحة تقديم عرض تفهيم - تم تحديثها للفترة المجانية واختيار موعد محدد.
@@ -38,6 +39,9 @@ export default function MakeOfferPage() {
   const router = useRouter();
   const { user } = useUser();
   const firestore = useFirestore();
+  // ج-٧: التقييد بيقفل التقديم — الشرط نفسه اللي في القواعد (ج-٦)
+  const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
+  const restrictionDays = restrictionDaysLeft(restrictionUntilMs);
   const { toast } = useToast();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -59,6 +63,14 @@ export default function MakeOfferPage() {
       return;
     }
 
+    if (cancelRestricted) {
+      toast({
+        variant: "destructive",
+        title: "تقديم العروض مقفول مؤقتًا",
+        description: `بسبب تكرار الإلغاء، تقديم العروض الجديدة مقفول ${restrictionDays} يوم كمان.`,
+      });
+      return;
+    }
     setIsSubmitting(true);
     try {
       // التفهيم لنفس الجنس فقط: الذكر لا يقدّم لمستفهمة، والأنثى لا تقدّم لمستفهم
@@ -179,7 +191,16 @@ export default function MakeOfferPage() {
 
               <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} hint="بيتحدد مع العرض، وبيتفعّل على الاستفهام عند قبول عرضك ودفعه." />
 
-              <Button type="submit" disabled={isSubmitting} className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all">
+              {cancelRestricted && (
+                <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
+                  <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا</p>
+                  <p className="font-bold text-amber-800 text-sm">
+                    اتقفل تقديم العروض الجديدة {restrictionDays} يوم كمان بسبب تكرار الإلغاء.
+                  </p>
+                </div>
+              )}
+
+              <Button type="submit" disabled={isSubmitting || cancelRestricted} className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all">
                 {isSubmitting ? <><Loader2 className="animate-spin ml-3 h-8 w-8" /> جاري الإرسال...</> : "إرسال العرض"}
               </Button>
             </form>

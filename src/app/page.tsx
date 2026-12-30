@@ -37,6 +37,7 @@ import { doc, collection, query, limit, where, orderBy, addDoc } from "firebase/
 import { signOut } from "firebase/auth";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
@@ -111,7 +112,30 @@ export default function HomePage() {
     return <LandingPage router={router} settings={settings} />;
   }
 
-  if (profile.status === 'blocked') {
+  // ب-١٢: طلب حذف قائم — بطاقة «الحساب مقفول بسبب طلب حذف» وزر إلغاء، بدل شاشة الحظر والطعن
+const deletionMs = Number(profile.deletionScheduledForMs || 0);
+const days = deletionMs > 0 ? Math.max(0, Math.ceil((deletionMs - Date.now()) / 86400000)) : 0;
+
+if (profile.status === 'pending_deletion') {
+return (
+<div dir="rtl" className="flex min-h-screen items-center justify-center p-6">
+<Card className="w-full max-w-xl rounded-[2rem] border-t-8 border-amber-500 p-8 text-center space-y-4">
+<CardContent className="space-y-4 p-0">
+<h1 className="text-2xl font-black">الحساب مقفول بسبب طلب حذف</h1>
+<p className="font-bold text-zinc-600">
+هيتحذف نهائياً بعد {days} يوم {deletionMs ? ` (${new Date(deletionMs).toLocaleDateString('ar-EG')})` : ''}.
+</p>
+<Button onClick={async () => {
+await httpsCallable(getFunctions(), 'cancelDeletionRequest')({});
+window.location.reload();
+}} className="w-full h-12 font-bold">إلغاء طلب الحذف</Button>
+</CardContent>
+</Card>
+</div>
+);
+}
+
+if (profile.status === 'blocked') {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen p-6 bg-zinc-50" dir="rtl">
         <Card className="w-full max-w-2xl shadow-2xl rounded-[3rem] border-t-8 border-red-600 overflow-hidden bg-white">

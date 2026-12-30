@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
 import { ActionButton } from "@/components/ui/action-button";
+import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -91,6 +92,10 @@ export default function RequestDetailsPage() {
   const ownerRef = useMemoFirebase(() => (firestore && request?.mustafhemId) ? doc(firestore, "users", request.mustafhemId) : null, [firestore, request?.mustafhemId]);
   const { data: ownerProfile } = useDoc(ownerRef);
 
+  // ج-٧: التقييد بيتقرا من مستند المستخدم — بيقفل زر تقديم العرض ويظهر بانر بالمدة
+  const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
+  const restrictionDays = restrictionDaysLeft(restrictionUntilMs);
+
   const acceptOffer = (offer: any) => {
     router.push(`/checkout/${requestId}?offerId=${offer.id}`);
   };
@@ -119,9 +124,10 @@ export default function RequestDetailsPage() {
           </Button>
           <Badge className={`px-6 py-2 rounded-xl text-md font-black shadow-sm ${
             request.status === 'paid' ? 'bg-green-100 text-green-600' : 
+            request.status === 'cancelled' ? 'bg-zinc-200 text-zinc-700' :
             request.status === 'accepted' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'
           }`}>
-            {request.status === 'paid' ? 'مدفوع وجاهز' : request.status === 'accepted' ? 'بانتظار الدفع' : 'مفتوح للعروض'}
+            {request.status === 'paid' ? 'مدفوع وجاهز' : request.status === 'cancelled' ? 'اتلغى بواسطة المفهم' : request.status === 'accepted' ? 'بانتظار الدفع' : 'مفتوح للعروض'}
           </Badge>
         </div>
 
@@ -165,11 +171,19 @@ export default function RequestDetailsPage() {
 
                 {!isOwner && isMufhem && request.status === 'active' && !myOffer && (
                   <div className="pt-10 space-y-2">
+                    {cancelRestricted && (
+                      <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
+                        <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا</p>
+                        <p className="font-bold text-amber-800 text-sm">
+                          اتقفل تقديم العروض الجديدة {restrictionDays} يوم كمان بسبب تكرار الإلغاء. تقدر تتصفح وتقرا الطلبات، وترجع تقدّم عروض بعد المدة.
+                        </p>
+                      </div>
+                    )}
                     <ActionButton
                       block
                       label="قدّم عرضك"
-                      detail="اختر سعرك وموعدك"
-                      disabled={genderBlocked}
+                      detail={cancelRestricted ? `مقفول مؤقتًا ${restrictionDays} يوم` : "اختر سعرك وموعدك"}
+                      disabled={genderBlocked || cancelRestricted}
                       onClick={() => router.push(`/requests/${requestId}/make-offer`)}
                       className="h-20 rounded-[2rem] text-2xl bg-primary shadow-2xl hover:scale-[1.02] transition-all"
                     />
@@ -287,6 +301,9 @@ export default function RequestDetailsPage() {
                                       {offerer?.isVerified && <VerifiedBadge size={16} className="text-blue-500" />}
                                     </h4>
                                     <Badge className="bg-yellow-50 text-yellow-600 border-none font-black text-[10px]">5.0 <Star size={10} className="fill-yellow-500 mr-1"/></Badge>
+                                    {offer.status?.startsWith('cancelled') && (
+                                      <Badge className="bg-zinc-200 text-zinc-700 border-none font-black text-[10px]">ملغي</Badge>
+                                    )}
                                   </div>
                                   <p className="text-sm text-zinc-600 font-medium mt-1 line-clamp-2">"{offer.details}"</p>
                                   <div className="flex gap-4 mt-3 text-[10px] font-bold text-zinc-400">
