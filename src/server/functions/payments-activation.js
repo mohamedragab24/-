@@ -80,7 +80,15 @@ async function activateIstifhamPayment({ paymentId, requestId, offerId, amount, 
     if (['paid', 'completed'].includes(String(r.status || '')) && String(r.paymentId || '') === pid) {
       return { already: true, invoiceNumber: r.invoiceNumber || '', mufhemShare: Number(r.mufhemShare || 0), platformFee: Number(r.platformFee || 0) };
     }
-    const price = round2(Number(amount) || Number(r.amount) || 0);
+    // العمولة بتتحسب على المدفوع فعلًا — مش على السعر المعلن (r.amount).
+    // لو الكالي مابعتش المبلغ، بنقراه من مستند الدفع نفسه؛ ومفيش رجوع للسعر المعلن.
+    let paidAmount = Number(amount) || 0;
+    if (!(paidAmount > 0)) {
+      const paySnap = await db.collection('payments').doc(pid).get().catch(() => null);
+      paidAmount = Number(paySnap?.data()?.amount || 0);
+    }
+    const price = round2(paidAmount);
+    if (!(price > 0)) throw new Error('activateIstifhamPayment: المبلغ المدفوع غير معروف — مفيش حساب عمولة على السعر المعلن');
     const teacherPct = Number(legal.sessionPlatformPercent);
     const studentPct = legal.chargeStudentFees ? Number(legal.studentPct) : 0;
     const teacherFee = round2(price * teacherPct / 100);
