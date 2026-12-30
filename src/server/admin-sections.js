@@ -32,7 +32,7 @@ const SECTIONS = {
   finance: {
     label: 'المالية والمستحقات والكوبونات',
     functions: [
-      'adminAdjustWallet', 'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
+      'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
       'adminDecideRefund', 'adminDeleteGateway', 'adminListPendingPayments', 'adminRejectPayout',
       'adminReviewPayment', 'adminSaveGateway',
       'adminGetGroupPricing', 'adminSetGroupPricing',
