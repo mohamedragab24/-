@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
+    // firebase-admin لازم يتهيّأ قبل تحميل index.js (الموديول بينادي admin.firestore() وهو بيتحمّل)
+    ensureServerAdmin();
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const fns = require("../../../../server/functions/index.js");
     const result = await fns._purgeScheduledDeletions();
