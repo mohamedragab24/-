@@ -53,14 +53,6 @@ export default function AboutPage() {
         <FeatureItem icon={Users} title="خبراء موثقون" desc="نخبة من المفهمين المعتمدين." />
       </div>
 
-      <div className="text-center pt-10 border-t-2 border-dashed">
-        <p className="text-zinc-500 text-lg font-black">
-          من تطوير{" "}
-          <Link href="/mohamed-ragab" className="text-primary underline">
-            محمد رجب
-          </Link>
-        </p>
-      </div>
     </div>
   );
 }
