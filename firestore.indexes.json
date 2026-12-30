@@ -38,6 +38,21 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "//": "payments: تسوية الدفع في /api/cron/tick (where status == pending orderBy createdAt) — طلبها أول تشغيل حقيقي للكرون",
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
