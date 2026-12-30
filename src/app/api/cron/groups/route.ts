@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest) {
   }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
+    ensureServerAdmin();
     require("../../../../server/functions/index.js");
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const groups = require("../../../../server/functions/groups.js");

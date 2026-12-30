@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
   }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
+    ensureServerAdmin();
     const fns = require("../../../../server/functions/index.js");
     const [cleanup, earnings, refunds, offers] = await Promise.all([
       fns._cleanupExpiredRecordings().catch((e: any) => ({ error: String(e?.message || e) })),
