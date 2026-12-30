@@ -76,14 +76,14 @@ export default function StaffPage() {
 
   const validateRules = async () => {
     setBusy("validate");
-    try { await call("publishFirestoreRules", { dryRun: true }); toast({ title: "القواعد سليمة الصياغة ✅ (لم تُنشر)" }); }
+    try { await call("publishFirestoreRules", { dryRun: true }); toast({ title: "الصلاحيات سليمة ✅ (لسه ما اتنشرتش)" }); }
     catch (e: any) { toast({ variant: "destructive", title: "في خطأ في القواعد", description: errMsg(e) }); }
     finally { setBusy(""); }
   };
   const publishRules = async () => {
-    if (!window.confirm("هتنشر قواعد Firestore الجديدة على المنصة كلها. متأكد؟")) return;
+    if (!window.confirm("هتنشر الصلاحيات الجديدة على المنصة كلها. متأكد؟")) return;
     setBusy("publish");
-    try { await call("publishFirestoreRules", { confirm: true }); toast({ title: "تم نشر القواعد ✅" }); await load(); }
+    try { await call("publishFirestoreRules", { confirm: true }); toast({ title: "اتنشرت الصلاحيات ✅" }); await load(); }
     catch (e: any) { toast({ variant: "destructive", title: "لم تُنشر", description: errMsg(e) }); }
     finally { setBusy(""); }
   };
@@ -101,15 +101,15 @@ export default function StaffPage() {
             {rulesOk ? <CheckCircle2 className="text-emerald-600 shrink-0" /> : <AlertTriangle className="text-amber-600 shrink-0" />}
             <div>
               {rulesOk
-                ? "قواعد Firestore الجديدة منشورة: الأدمن المحدود محمي من جهة قاعدة البيانات."
+                ? "الصلاحيات الجديدة منشورة والأدمن المحدود محمي."
                 : rulesReadable
-                  ? "قواعد Firestore الجديدة لسه غير منشورة. لازم تنشرها قبل إنشاء أي أدمن محدود (وإلا الحساب يقدر يوصل لقاعدة البيانات كأدمن كامل). النشر يغيّر قواعد المنصة كلها."
-                  : "تعذر قراءة القواعد المنشورة من Firebase. تقدر تفحص القواعد ثم تنشرها."}
+                  ? "الصلاحيات الجديدة لسه غير منشورة. انشرها قبل إنشاء أي أدمن محدود."
+                  : "تعذر قراءة الصلاحيات المنشورة. تقدر تفحصها وبعدين تنشرها."}
             </div>
           </div>
           {!rulesOk && (
             <div className="flex gap-2">
-              <Button variant="outline" onClick={validateRules} disabled={!!busy}>{busy === "validate" ? <Loader2 className="animate-spin" /> : "فحص القواعد (من غير نشر)"}</Button>
+              <Button variant="outline" onClick={validateRules} disabled={!!busy}>{busy === "validate" ? <Loader2 className="animate-spin" /> : "فحص من غير نشر"}</Button>
               <Button onClick={publishRules} disabled={!!busy}>{busy === "publish" ? <Loader2 className="animate-spin" /> : "نشر القواعد"}</Button>
             </div>
           )}

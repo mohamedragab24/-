@@ -43,14 +43,14 @@ export default function AdminDeployment() {
   const { data: settings } = useDoc(settingsRef);
 
   const handleBackfillCourseManifests = async () => {
-    if (!firebaseApp) { toast({ variant: "destructive", title: "Firebase غير جاهز" }); return; }
+    if (!firebaseApp) { toast({ variant: "destructive", title: "المنصة مش جاهزة، جرّب تاني" }); return; }
     setSyncingCourses(true);
     try {
       const fn = httpsCallable(getFunctions(firebaseApp, "us-central1"), "backfillCourseManifests");
       const result: any = await fn({});
-      toast({ title: "تمت مزامنة الكورسات", description: `تم تحديث بيانات ${Number(result.data?.count || 0)} كورس منشور في Cloudflare R2.` });
+      toast({ title: "تمت مزامنة الكورسات", description: `اتحدّثت بيانات ${Number(result.data?.count || 0)} كورس منشور.` });
     } catch (e: any) {
-      toast({ variant: "destructive", title: "تعذرت مزامنة الكورسات", description: e?.message || "تأكد من صلاحيات الأدمن وأسرار R2 ونشر الدوال." });
+      toast({ variant: "destructive", title: "تعذرت مزامنة الكورسات", description: "جرّب تاني." });
     } finally { setSyncingCourses(false); }
   };
 

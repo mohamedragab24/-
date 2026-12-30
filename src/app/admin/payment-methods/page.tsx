@@ -84,8 +84,8 @@ export default function AdminPaymentMethodsPage() {
   return (
     <div className="p-6 md:p-10 space-y-8" dir="rtl">
       <div className="border-r-8 border-primary pr-5">
-        <h1 className="text-4xl font-black">إدارة المحافظ</h1>
-        <p className="text-muted-foreground font-bold mt-2">أضف بوابات الدفع ووسائل التحصيل التي تظهر للمستخدم عند الشراء. يتم تأكيد الدفع تلقائيًا إذا تطابق اسم مزود الخدمة بين المنصة وتطبيق البوابة والبوت، وإلا تُرفض العملية.</p>
+        <h1 className="text-4xl font-black">بوابات الدفع ووسائل التحصيل</h1>
+        <p className="text-muted-foreground font-bold mt-2">اللي بتظهر للمستخدم عند الشراء.</p>
       </div>
 
       <Card className="rounded-[2rem] shadow-lg">

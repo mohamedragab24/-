@@ -76,7 +76,7 @@ export default function AdminGroupPricingPage() {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex items-center gap-3 border-r-8 border-primary pr-4"><Users2 className="text-primary" /><div><h1 className="text-3xl font-black">تسعيرة واشتراكات المجموعات</h1><p className="text-sm text-zinc-500 font-bold">اشتراك شهري مقدم بشرائح، خصم تعدد المجموعات، وأسبوع مجاني لأول مجموعة. المحاسبة تتم من رصيد المحفظة بدون خصم تلقائي.</p></div></div>
+      <div className="flex items-center gap-3 border-r-8 border-primary pr-4"><Users2 className="text-primary" /><div><h1 className="text-3xl font-black">تسعيرة واشتراكات المجموعات</h1><p className="text-sm text-zinc-500 font-bold">اشتراك شهري مقدم بشرائح، وخصم لتعدد المجموعات، وأسبوع مجاني لأول مجموعة.</p></div></div>
       <Tabs defaultValue="subs">
         <TabsList className="rounded-2xl h-auto flex-wrap">
           <TabsTrigger value="subs" className="font-black">الاشتراكات</TabsTrigger>

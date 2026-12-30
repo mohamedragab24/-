@@ -71,7 +71,7 @@ export default function AdminCourseManagementPage() {
       await deleteCourseCompletely(firestore, deleteTarget.id);
       setCourses((prev) => prev.filter((c) => c.id !== deleteTarget.id));
       setDeleteTarget(null);
-      toast({ title: "تم حذف الكورس", description: "تم حذف الكورس ودروسه من قاعدة البيانات. سجلات المشتريات لم تُحذف حفاظاً على السجل المالي." });
+      toast({ title: "تم حذف الكورس", description: "اتحذف الكورس ودروسه. سجلات المشتريات باقية." });
     } catch (e: any) {
       console.error(e);
       toast({ variant: "destructive", title: "تعذر حذف الكورس", description: e?.message || "حدث خطأ أثناء الحذف." });

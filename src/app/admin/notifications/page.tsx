@@ -64,7 +64,7 @@ export default function AdminNotifications() {
   }, [firestore]);
 
   const call = async (name: string, data: any) => {
-    if (!firebaseApp) throw new Error("Firebase غير جاهز");
+    if (!firebaseApp) throw new Error("المنصة مش جاهزة، جرّب تاني");
     const fn = httpsCallable(getFunctions(firebaseApp, "us-central1"), name);
     const res: any = await fn(data);
     return res?.data;

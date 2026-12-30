@@ -76,7 +76,7 @@ export default function AdminPaymentReviewPage() {
 
   return (
     <div className="space-y-6" dir="rtl">
-      <div className="flex items-center gap-3 border-r-8 border-primary pr-4"><FileCheck className="text-primary" /><div><h1 className="text-3xl font-black">مراجعة عمليات الدفع</h1><p className="text-sm text-zinc-500 font-bold">العمليات تُقبل تلقائيًا ولا تحتاج مراجعة يدوية. هذه الصفحة للمتابعة عند حدوث مشكلة: اعرف هل العملية مقبولة أم مرفوضة وابحث برقم العملية أو مزود الخدمة أو رقم المحوِّل.</p></div></div>
+      <div className="flex items-center gap-3 border-r-8 border-primary pr-4"><FileCheck className="text-primary" /><div><h1 className="text-3xl font-black">مراجعة عمليات الدفع</h1><p className="text-sm text-zinc-500 font-bold">متابعة العمليات لما تحصل مشكلة.</p></div></div>
 
       <Tabs defaultValue="txs">
         <TabsList className="rounded-2xl h-auto flex-wrap">
@@ -123,7 +123,6 @@ export default function AdminPaymentReviewPage() {
               <div className="space-y-1"><Label className="font-black">أو رقم الطلب</Label><Input dir="ltr" value={qOrder} onChange={(e) => setQOrder(e.target.value)} placeholder="FH-… / TP-…" className="h-11 rounded-xl" /></div>
             </div>
             <Button onClick={() => check()} disabled={busy === "check"} className="rounded-xl font-black gap-2">{busy === "check" ? <Loader2 className="animate-spin" /> : <Search size={16} />} تحقق</Button>
-            <p className="text-xs text-zinc-500 font-bold">الاستعلام يعتمد على سجلات النظام (رسائل بوابة الدفع والطلبات)، ويستعلم من واجهة المزود الرسمية فقط إن كانت مضبوطة (PAYMENT_STATUS_ENDPOINTS).</p>
             {result && (<div className={`rounded-2xl border-2 p-4 space-y-2 ${STATUS_COLORS[result.status] || ""}`}>
               <p className="text-2xl font-black">{result.label}</p>
               {result.details?.note && <p className="text-sm font-bold">{result.details.note}</p>}

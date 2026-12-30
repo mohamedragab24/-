@@ -190,7 +190,7 @@ export default function AdminAccountManagement() {
 
           <div className="p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed space-y-5">
             <h3 className="text-2xl font-black flex items-center gap-2 justify-end"><ShieldCheck className="text-primary"/> إضافة أدمن لحساب موجود</h3>
-            <p className="text-sm text-muted-foreground font-bold text-right">لا يتم إنشاء حساب جديد ولا يتم طلب اسم أو كلمة مرور. استخدم UID أو البريد الإلكتروني أو رقم الهاتف لحساب موجود في Firebase Authentication.</p>
+            <p className="text-sm text-muted-foreground font-bold text-right">مفيش حساب جديد بيتعمل هنا، ومفيش كلمة مرور بتتطلب. ابحث بمعرّف الحساب أو بريده أو رقمه.</p>
             <div className="grid md:grid-cols-3 gap-4">
               <select className="h-12 rounded-xl border px-3 bg-white" value={adminType} onChange={e=>setAdminType(e.target.value as any)}>
                 <option value="auto">تحديد تلقائي</option><option value="uid">UID</option><option value="email">البريد الإلكتروني</option><option value="phone">رقم الهاتف</option>
