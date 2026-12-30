@@ -53,13 +53,20 @@ export default function AdminDashboard() {
 
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
 
-  const [stats, setStats] = useState({
+  // #20: أرقام المال null لحد ما adminFinanceOverview ترد — مفيش صفر مضلّل
+  const [stats, setStats] = useState<{
+    mufahems: number; mustafhems: number; pendingApprovals: number; pendingVerifications: number;
+    totalVolume: number; platformRevenue: number | null; mufaheemEarnings: number | null; paymentsTotal: number | null;
+    totalUsers: number; pendingPayouts: number; avgRating: number;
+  }>({
     mufahems: 0,
     mustafhems: 0,
     pendingApprovals: 0,
     pendingVerifications: 0,
     totalVolume: 0,
-    platformRevenue: 0,
+    platformRevenue: null,
+    mufaheemEarnings: null,
+    paymentsTotal: null,
     totalUsers: 0,
     pendingPayouts: 0,
     avgRating: 5.0
@@ -115,16 +122,24 @@ export default function AdminDashboard() {
           }
         });
 
-        // #20: مفيش أي حساب نسب في الواجهة — الأرقام بتجيلها من الدفتر على السيرفر.
-        // لو adminFinanceOverview مش متاحة بعد، بنعرض null (وتظهر «—») بدل رقم مخترع.
-        let platformRevenue: number | null = null;
-        let mufaheemEarnings: number | null = null;
+        // #20: مفيش أي نسبة محسوبة في الواجهة. كل الأرقام من adminFinanceOverview على السيرفر،
+        // واللي بيتحسب هنا طرح مجموعين من الدفترين (مدفوعات − مستحقات) مش نسبة على رقم مخترع.
+        // لو الدالة مش متاحة (قبل الدمج) بنعرض null وتظهر «—».
+        let finance: any = null;
         try {
           const ov: any = await httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "adminFinanceOverview")({});
           const d = ov?.data || {};
-          platformRevenue = Number.isFinite(Number(d.platformRevenue)) ? Number(d.platformRevenue) : null;
-          mufaheemEarnings = Number.isFinite(Number(d.earnings?.total)) ? Number(d.earnings.total) : null;
-        } catch (_) { /* الدالة لسه مش منشورة */ }
+          const pTotal = Number(d.payments?.total);
+          const eTotal = Number(d.earnings?.total);
+          finance = {
+            payments: { settled: Number(d.payments?.settled) || 0, pending: Number(d.payments?.pending) || 0, total: Number.isFinite(pTotal) ? pTotal : null },
+            earnings: { settled: Number(d.earnings?.settled) || 0, pending: Number(d.earnings?.pending) || 0, total: Number.isFinite(eTotal) ? eTotal : null },
+          };
+          finance.platformRevenue = Number.isFinite(pTotal) && Number.isFinite(eTotal) ? Math.round((pTotal - eTotal) * 100) / 100 : null;
+        } catch (_) { finance = null; }
+        const platformRevenue = finance?.platformRevenue ?? null;
+        const mufaheemEarnings = finance?.earnings?.total ?? null;
+        const paymentsTotal = finance?.payments?.total ?? null;
 
         setStats({
           mufahems: mufSnap.size,
@@ -134,6 +149,7 @@ export default function AdminDashboard() {
           totalVolume: totalVolume,
           platformRevenue,
           mufaheemEarnings,
+          paymentsTotal,
           totalUsers: mufSnap.size + musSnap.size,
           pendingPayouts: payoutSnap.size,
           avgRating: ratedCount > 0 ? totalRatings / ratedCount : 5.0
@@ -153,9 +169,11 @@ export default function AdminDashboard() {
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 
+  // #20: كل القيم من الدفترين على السيرفر — null يعني «مش متاح» وتظهر «—» بدل صفر مضلّل
+  const money = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString("ar-EG")} ج.م`);
   const chartData = [
-    { name: "إجمالي المدفوعات", value: stats.totalVolume, color: "hsl(var(--primary))" },
-    { name: "إيرادات المنصة", value: stats.platformRevenue, color: "hsl(var(--accent))" },
+    { name: "إجمالي المدفوعات", value: (stats as any).paymentsTotal ?? 0, color: "hsl(var(--primary))" },
+    { name: "إيرادات المنصة", value: stats.platformRevenue ?? 0, color: "hsl(var(--accent))" },
     { name: "المستحقات", value: (stats as any).mufaheemEarnings ?? 0, color: "#10b981" },
   ];
 
@@ -172,10 +190,11 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
         <StatCard title="إجمالي المستخدمين" value={stats.totalUsers} icon={Users2} color="bg-blue-500" />
-        <StatCard title="إيرادات المنصة" value={`${stats.platformRevenue.toLocaleString()} ج.م`} icon={BadgeCent} color="bg-green-600" />
-        <StatCard title="طلبات سحب معلقة" value={stats.pendingPayouts} icon={Download} color="bg-orange-500" />
+        <StatCard title="إيرادات المنصة" value={money(stats.platformRevenue)} icon={BadgeCent} color="bg-green-600" />
+        <StatCard title="إجمالي المدفوعات" value={money(stats.paymentsTotal)} icon={BadgeCent} color="bg-primary" />
+        <StatCard title="المستحقات" value={money(stats.mufaheemEarnings)} icon={Download} color="bg-orange-500" />
         <StatCard title="معدل تقييم المنصة" value={stats.avgRating.toFixed(1)} icon={Star} color="bg-yellow-500" />
       </div>
 
