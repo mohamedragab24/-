@@ -156,7 +156,7 @@ export async function uploadToR2(
     onProgress?.(100);
   } catch {
     throw new Error(
-      "تعذر الاتصال بخدمة Cloudflare R2. تأكد أن Worker يعمل وأن CORS يسمح بالرفع من المنصة."
+      "خدمة الرفع مش متاحة دلوقتي. جرّب بعد شوية."
     );
   }
 

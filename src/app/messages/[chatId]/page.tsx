@@ -176,7 +176,7 @@ export default function ChatRoomPage() {
             </div>
           </form>
           <p className="text-[10px] text-center text-muted-foreground font-bold mt-3 italic">
-            * تنبيه: تواصلك المباشر محمي ببروتوكولات الأمان. تجنب طلب الدفع الخارجي لضمان حقك المالي.
+            ادفع من داخل المنصة بس عشان حقك يفضل محفوظ.
           </p>
         </div>
       </div>

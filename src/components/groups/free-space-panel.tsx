@@ -93,7 +93,7 @@ export function FreeSpacePanel({
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs font-bold text-muted-foreground">
-          اختار اللي مش محتاجه وامسحه بدل ما تقم بترقية الشريحة أو تضيف مساحة.
+          اختار اللي مش محتاجه وامسحه بدل ما ترقّي الشريحة أو تزوّد المساحة.
         </p>
 
         <div className="max-h-72 overflow-y-auto divide-y rounded-xl border">

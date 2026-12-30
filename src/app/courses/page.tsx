@@ -44,7 +44,7 @@ import {
   isUserEnrolled,
   syncPurchasedCourses
 } from "@/lib/courses-data";
-import { listAllCourses, listPublishedCourses } from "@/lib/course-service";
+import { attachLessonCounts, listInstructorCourses, listPublishedCourses } from "@/lib/course-service";
 import { CourseEditorDialog } from "@/components/courses/course-editor-dialog";
 import { R2MediaImage } from "@/components/r2-media-image";
 import { CourseSalesDialog } from "@/components/courses/course-sales-dialog";
@@ -101,9 +101,15 @@ export default function CoursesPage() {
       if (!isMufhem && user?.uid) {
         await syncPurchasedCourses(firestore, user.uid);
       }
-      const remoteCourses = isMufhem
-        ? await listAllCourses(firestore)
-        : await listAllCourses(firestore);
+      // SEC-7: قايمة الكورسات من مستندات الكورسات بس، وعدد الدروس من getCourseLessons
+      const published = await listPublishedCourses(firestore);
+      let pool = published;
+      if (isMufhem && user?.uid) {
+        const mine = await listInstructorCourses();
+        const seen = new Set(published.map((c) => c.id));
+        pool = [...published, ...mine.filter((c) => !seen.has(c.id))];
+      }
+      const remoteCourses = await attachLessonCounts(firestore, pool);
       setCourses(remoteCourses.filter((c) => isMufhem || c.isPublished || isUserEnrolled(c.id, currentUserId)));
     } catch (error) {
       console.error("Failed to load courses from Firebase", error);
@@ -184,9 +190,6 @@ export default function CoursesPage() {
               <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight">
                 الكورسات
               </h1>
-              <p className="text-zinc-300 font-bold text-sm md:text-base leading-relaxed">
-                ارفع شروحاتك وفيديوهاتك مباشرة من جهازك، حدد سعر الكورس بالجنيه المصري، وتحكم في النشر وتابع مبيعاتك والطلاب المشتركين.
-              </p>
             </div>
 
             <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
@@ -217,9 +220,6 @@ export default function CoursesPage() {
               <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight">
                 الكورسات
               </h1>
-              <p className="text-zinc-300 font-bold text-sm md:text-base leading-relaxed">
-                تصفح أفضل الكورسات التعليمية المسجلة من قِبل نخبة من المفهمين المعتمدين، واشترك لتشاهد الدروس المحمية مباشرة داخل المنصة.
-              </p>
             </div>
 
             <div className="relative z-10 flex items-center gap-3 shrink-0">
@@ -295,7 +295,7 @@ export default function CoursesPage() {
               <div className="py-20 text-center bg-white rounded-3xl border-2 border-dashed space-y-4">
                 <Layers className="w-12 h-12 text-zinc-300 mx-auto" />
                 <h3 className="font-black text-xl text-zinc-700">لا توجد كورسات مضافة حالياً في هذا التصنيف</h3>
-                <p className="text-zinc-500 font-bold text-sm">جرب اختيار تصنيف آخر أو ابحث بكلمات مختلفة.</p>
+                <p className="text-zinc-500 font-bold text-sm">جرّب تصنيف تاني أو كلمة بحث مختلفة.</p>
                 {isMufhem && (
                   <Button 
                     onClick={() => {
@@ -411,7 +411,6 @@ export default function CoursesPage() {
             <div className="flex items-center justify-between text-right">
               <div>
                 <h3 className="text-2xl font-black text-zinc-900">الكورسات التي اشتركت بها</h3>
-                <p className="text-zinc-500 text-sm font-bold">يمكنك المشاهدة فوراً بدون الحاجة لتحميل الفيديو بحماية كاملة.</p>
               </div>
             </div>
 
@@ -483,9 +482,6 @@ export default function CoursesPage() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-right">
               <div>
                 <h3 className="text-2xl font-black text-zinc-900">الكورسات التي قمت بإنشائها</h3>
-                <p className="text-zinc-500 text-sm font-bold">
-                  أدر دروس وفيديوهات كل كورس، حدد السعر بالجنيه المصري، واطلع على مبيعاتك وقائمة الطلاب المشتركين.
-                </p>
               </div>
 
               <Button
@@ -503,9 +499,6 @@ export default function CoursesPage() {
               <div className="py-20 text-center bg-white rounded-3xl border-2 border-dashed space-y-4">
                 <Video className="w-12 h-12 text-zinc-300 mx-auto" />
                 <h3 className="font-black text-xl text-zinc-700">لم تقم بإنشاء أي كورس بعد</h3>
-                <p className="text-zinc-500 font-bold text-sm max-w-md mx-auto">
-                  بصفتك مُفهم معتمد، يمكنك رفع فيديوهات وشروحات دروسك وتحديد أسعارها ونشرها فوراً للطلاب.
-                </p>
                 <Button
                   onClick={() => {
                     setCourseToEdit(null);

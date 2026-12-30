@@ -36,11 +36,37 @@ export async function listAllCourses(db: Firestore) {
   return out.filter(Boolean);
 }
 
-export async function listInstructorCourses(db: Firestore, instructorId: string) {
-  const snap = await getDocs(query(collection(db, 'courses'), where('instructorId', '==', instructorId)));
+/**
+ * SEC-7: الصفحات العامة بتعرض عدد الدروس بس — والعدد ده بييجي من getCourseLessons
+ * (ميتاداتا من غير videoUrl/r2Key/storagePath) بدل قراءة كوليكشن lessons من المتصفح.
+ */
+export async function attachLessonCounts(db: Firestore, courses: Course[], concurrency = 6): Promise<Course[]> {
   const out: Course[] = [];
-  for (const d of snap.docs) out.push(mapCourse(d.id, d.data()));
+  let cursor = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, courses.length)) }, async () => {
+    while (cursor < courses.length) {
+      const c = courses[cursor++];
+      let lessons: any[] = [];
+      try {
+        const r: any = await httpsCallable(getFunctions(), "getCourseLessons")({ courseId: c.id });
+        lessons = Array.isArray(r?.data?.lessons) ? r.data.lessons : [];
+      } catch { lessons = []; }
+      out.push({ ...c, lessons });
+    }
+  });
+  await Promise.all(workers);
   return out;
+}
+
+/**
+ * كورسات المفهم نفسه (بما فيها غير المنشورة) من السيرفر.
+ * الملكية ممكن تكون في instructorId أو ownerUid أو instructorUid أو createdBy،
+ * فالسؤال في المتصفح على حقل واحد كان بينسى كورسات. الدالة بتجمع الأربعة.
+ */
+export async function listInstructorCourses(): Promise<Course[]> {
+  const r: any = await httpsCallable(getFunctions(), "listInstructorCourses")({});
+  const rows = Array.isArray(r?.data?.courses) ? r.data.courses : [];
+  return rows.map((d: any) => mapCourse(String(d.id), d));
 }
 
 export async function uploadCourseFile(storage: FirebaseStorage, file: File, courseId: string, kind: 'cover' | 'lesson', lessonNumber?: number) {

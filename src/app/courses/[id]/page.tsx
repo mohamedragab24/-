@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { usePublicProfiles } from "@/lib/public-profiles";
 import Link from "next/link";
 import { 
   ArrowLeft, 
@@ -72,8 +73,9 @@ export default function CourseDetailPage() {
   const [isEnrolled, setIsEnrolled] = useState(false);
   const [userEnrollment, setUserEnrollment] = useState<CourseEnrollment | null>(null);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
-  const instructorRef = useMemoFirebase(() => (firestore && course?.instructorId) ? doc(firestore, "users", course.instructorId) : null, [firestore, course?.instructorId]);
-  const { data: instructorProfile } = useDoc(instructorRef);
+  // N7: بيانات المفهم العامة من الخادم — مفيش قراءة مباشرة لمستند users بتاع حد تاني
+  const { data: instructorPublic } = usePublicProfiles({ ids: course?.instructorId ? [course.instructorId] : [] });
+  const instructorProfile = (instructorPublic || []).find((p: any) => p.id === course?.instructorId) || null;
   const followersQuery = useMemoFirebase(() => (firestore && course?.instructorId) ? collection(firestore, "users", course.instructorId, "followers") : null, [firestore, course?.instructorId]);
   const { data: followers } = useCollection(followersQuery);
 
@@ -108,6 +110,9 @@ export default function CourseDetailPage() {
   const [isFollowing, setIsFollowing] = useState(false);
   // نسبة التقدم الرسمية من الخادم (نفس النسبة المستخدمة في قاعدة الاسترداد والشهادة)
   const [serverProgress, setServerProgress] = useState<{ percent: number; completedLessons: number; totalLessons: number } | null>(null);
+  // SEC-7: رابط الفيديو بيتطلب من السيرفر لكل درس (بيفحص الشراء ومفتاح التشغيل والصلاحية)
+  const [playbackUrl, setPlaybackUrl] = useState("");
+  const [playbackBusy, setPlaybackBusy] = useState(false);
   useEffect(() => {
     if (!user?.uid || !courseId) return;
     let alive = true;
@@ -194,6 +199,22 @@ export default function CourseDetailPage() {
   const activeLessonLocked = isLessonLocked(selectedLessonIndex);
   // المعاينة المجانية (الدرس الأول) تعمل للزائر وللمشترك أيضًا؛ المشترك لا يتقيّد بحد الدقيقتين
   const canPlayActiveLesson = !activeLessonLocked && Boolean(activeLesson?.isFreePreview);
+
+  useEffect(() => {
+    if (!canPlayActiveLesson || !activeLesson?.id || !courseId) { setPlaybackUrl(""); return; }
+    let live = true;
+    setPlaybackBusy(true);
+    setPlaybackUrl("");
+    httpsCallable(getFunctions(), "getSignedVideoUrl")({ courseId, lessonId: activeLesson.id })
+      .then((r: any) => { if (live) setPlaybackUrl(String(r?.data?.url || "")); })
+      .catch((e: any) => {
+        if (!live) return;
+        setPlaybackUrl("");
+        toast({ variant: "destructive", title: "مش هينفع نشغّل الدرس", description: e?.message || "جرّب تاني بعد شوية." });
+      })
+      .finally(() => { if (live) setPlaybackBusy(false); });
+    return () => { live = false; };
+  }, [canPlayActiveLesson, activeLesson?.id, courseId]);
   const isCurrentCompleted = userEnrollment?.completedLessonIds?.includes(activeLesson?.id || "") || false;
 
   const handleToggleLessonComplete = () => {
@@ -287,8 +308,19 @@ export default function CourseDetailPage() {
           <div className="lg:col-span-2 space-y-6">
             {canPlayActiveLesson ? (
               <div className="space-y-4">
+                {playbackBusy && (
+                  <div className="aspect-video rounded-3xl bg-zinc-900 text-white flex items-center justify-center font-bold">
+                    جاري تحضير الفيديو…
+                  </div>
+                )}
+                {!playbackBusy && !playbackUrl && (
+                  <div className="aspect-video rounded-3xl bg-zinc-900 text-white flex items-center justify-center font-bold">
+                    الفيديو مش متاح دلوقتي.
+                  </div>
+                )}
+                {!playbackBusy && playbackUrl && (
                 <ProtectedVideoPlayer
-                  videoUrl={String(activeLesson.videoUrl || "")}
+                  videoUrl={playbackUrl}
                   lessonTitle={activeLesson.title}
                   courseTitle={course.title}
                   studentName={currentUserName}
@@ -304,10 +336,11 @@ export default function CourseDetailPage() {
                   isCompleted={false}
                   previewLimitSeconds={isEnrolled || isInstructor ? undefined : 120}
                 />
+                )}
                 {!isEnrolled && <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between text-right gap-4">
                   <div className="space-y-0.5">
                     <h5 className="font-black text-amber-900 text-sm">معاينة مجانية لمدة دقيقتين</h5>
-                    <p className="text-xs text-amber-700 font-bold">المشاهدة الكاملة لجميع الحلقات متاحة داخل تطبيق فهمت بعد تسجيل الدخول بالحساب المشتري.</p>
+                    <p className="text-xs text-amber-700 font-bold">سجّل الدخول في التطبيق بالحساب اللي اشتريت بيه.</p>
                   </div>
                   <Button onClick={() => setPurchaseOpen(true)} disabled={course.purchaseEnabled === false} className="bg-primary text-white font-black text-xs h-10 px-5 rounded-xl shrink-0">{course.purchaseEnabled === false ? "شراء هذا الكورس متوقف حاليًا" : `شراء الكورس (${course.price} ج.م)`}</Button>
                 </div>}
@@ -375,7 +408,7 @@ export default function CourseDetailPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-zinc-500 font-bold">
-                      مُقدم هذا الكورس • يمكنك متابعته واستلام إشعارات كورساته القادمة فور نزولها
+                      مقدم الكورس
                     </p>
                   </div>
                 </div>
@@ -461,7 +494,7 @@ export default function CourseDetailPage() {
                   <Badge className="bg-primary/10 text-primary border-none font-bold text-xs">أنت ناشر هذا الكورس</Badge>
                   <h4 className="font-black text-lg text-zinc-900">صلاحيات كاملة للمفهم</h4>
                   <p className="text-xs text-zinc-500 font-bold leading-relaxed">
-                    بصفتك المفهم وناشر الكورس، يمكنك مشاهدة كافة الأجزاء والفيديوهات بحرية بدون شراء، وإدارة المحتوى ومتابعة إحصائيات طلابك.
+                    ده كورسك: تقدر تشوف كل الدروس وتعدّلها.
                   </p>
                 </div>
                 <div className="pt-2 border-t flex flex-col gap-2">
@@ -486,7 +519,7 @@ export default function CourseDetailPage() {
 
                 {isEnrolled && (
                   <Button variant="outline" className="w-full font-black text-red-600" onClick={async () => {
-                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 14 يومًا من الشراء بشرط ألا يتجاوز تقدمك 25% وألا تكون أنهيت الكورس). اكتب السبب (اختياري):");
+                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 14 يومًا من الشراء ولم تشاهد أكثر من 30% من الكورس). سبب الإلغاء (اختياري):");
                     if (reason === null) return;
                     try {
                       const { firebaseApp } = initializeFirebase();

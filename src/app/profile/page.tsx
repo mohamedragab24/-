@@ -169,9 +169,21 @@ export default function ProfilePage() {
     if (!userRef || !profile) return;
     setIsSaving(true);
     try {
+      // تاريخ الميلاد مش بيتعدل من هنا: بيتقفل بعد أول تسجيل، وأي تصحيح بيمشي بمراجعة الإدارة
+      const originalBirth = profile.birthDate ? new Date(profile.birthDate).getTime() : 0;
+      const typedBirth = formData.birthDate ? new Date(formData.birthDate).getTime() : 0;
+      if (typedBirth && typedBirth !== originalBirth) {
+        toast({
+          variant: "destructive",
+          title: "تاريخ الميلاد مش بيتعدل",
+          description: "لو فيه خطأ في تاريخ الميلاد، راسل الدعم لتصحيحه."
+        });
+        setIsSaving(false);
+        return;
+      }
+
       const updateData: any = {
         fullName: formData.fullName,
-        birthDate: formData.birthDate ? new Date(formData.birthDate).toISOString() : null,
         bio: formData.bio,
         phoneNumber: formData.phoneNumber ? fullPhone : "",
         ...(phoneChanged ? { phoneVerified: false } : {}),

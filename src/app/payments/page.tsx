@@ -137,7 +137,6 @@ function PaymentsContent() {
     <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8 mb-20" dir="rtl">
       <div className="border-r-8 border-primary pr-6 space-y-1">
         <h1 className="text-4xl md:text-5xl font-black font-headline">حسابي المالي</h1>
-        <p className="text-muted-foreground font-bold">كل مدفوعاتك ومستحقاتك في مكان واحد. الأرقام من السيرفر.</p>
       </div>
 
       <div className="flex gap-3 flex-wrap">

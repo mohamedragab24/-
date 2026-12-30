@@ -67,7 +67,7 @@ export default function ForgotPasswordPage() {
           <div className="space-y-3 px-6">
             <CardTitle className="text-4xl md:text-5xl font-black text-zinc-900 tracking-tight">استعادة الدخول</CardTitle>
             <CardDescription className="text-xl font-bold text-zinc-500 leading-relaxed max-w-sm mx-auto">
-              أدخل بريدك الإلكتروني وسنرسل لك رابطاً لتعيين كلمة مرور جديدة.
+              هنبعتلك على الإيميل رابط تغيّر بيه كلمة المرور.
             </CardDescription>
           </div>
         </CardHeader>
@@ -98,7 +98,7 @@ export default function ForgotPasswordPage() {
               <div className="space-y-4">
                 <h3 className="text-4xl font-black">تم إرسال الرابط!</h3>
                 <p className="text-xl font-bold text-zinc-500 leading-relaxed px-4">
-                  تحقق من بريدك الآن واتبع التعليمات لتعيين كلمة المرور الجديدة.
+                  افتح الرابط اللي وصلك على الإيميل.
                 </p>
               </div>
               <Button asChild className="w-full h-20 rounded-[2rem] text-2xl font-black bg-zinc-900">

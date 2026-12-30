@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 export default function BrowseRequestsPage() {
   const firestore = useFirestore();
@@ -42,6 +43,10 @@ export default function BrowseRequestsPage() {
   const [selectedMain, setSelectedMain] = useState("all");
   const [selectedSub, setSelectedSub] = useState("all");
   const [selectedOpt, setSelectedOpt] = useState("all");
+
+  // ج-٧: بانر التقييد — مفهم متقيّد يشوف المدة، وزر التقديم مقفول في صفحة الطلب
+  const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
+  const restrictionDays = restrictionDaysLeft(restrictionUntilMs);
 
   const categoriesQuery = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -117,6 +122,12 @@ export default function BrowseRequestsPage() {
           </div>
         </div>
       </div>
+
+      {cancelRestricted && (
+        <div className="rounded-3xl border-2 border-amber-200 bg-amber-50 p-6 text-right space-y-1">
+          <p className="font-black text-amber-900 text-lg">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
+        </div>
+      )}
 
       <div className="space-y-6 bg-white p-8 rounded-[3rem] shadow-sm border-2 border-primary/5">
         <div className="space-y-2">

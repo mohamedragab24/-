@@ -131,7 +131,6 @@ export default function GroupsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="border-r-8 border-primary pr-5">
           <h1 className="text-3xl md:text-4xl font-black">المجموعات</h1>
-          <p className="text-zinc-500 font-bold mt-1">المجموعات التي أنشأتها والمجموعات التي انضممت إليها</p>
         </div>
         <Button onClick={() => setCreateOpen(true)} className="h-12 rounded-2xl font-black gap-2"><Plus size={18} /> إنشاء مجموعة جديدة</Button>
       </div>
@@ -190,7 +189,7 @@ export default function GroupsPage() {
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="rounded-[2rem]" dir="rtl">
-          <DialogHeader><DialogTitle className="text-right text-2xl font-black">إنشاء مجموعة جديدة</DialogTitle><DialogDescription className="text-right">يمكنك بعدها رفع المحتوى ودعوة الطلاب برقمهم التعريفي.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle className="text-right text-2xl font-black">إنشاء مجموعة جديدة</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2"><Label className="font-black">اسم المجموعة</Label><Input value={name} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border-2" maxLength={80} /></div>
             <div className="space-y-2"><Label className="font-black">وصف (اختياري)</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} className="rounded-xl border-2" maxLength={500} /></div>

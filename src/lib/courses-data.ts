@@ -1,5 +1,6 @@
 import { Course, CourseEnrollment } from "./types";
 import { doc, getDoc, getDocs, collection, orderBy, query, type Firestore } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 const R2_MANIFEST_BASE = "https://fahmny-r2.mohamedragabewiess.workers.dev";
 
@@ -228,8 +229,14 @@ export async function fetchCourseRemote(id: string, firestore?: Firestore | null
     try {
       const snap = await getDoc(doc(firestore, "courses", id));
       if (snap.exists()) {
-        const lessonsSnap = await getDocs(query(collection(firestore, "courses", id, "lessons"), orderBy("order")));
-        found = toCourse(id, { ...snap.data(), lessons: lessonsSnap.docs.map(l => ({ id: l.id, ...l.data() })) });
+        // SEC-7: ميتاداتا الدروس من السيرفر بس — مستند الدرس فيه videoUrl/r2Key/storagePath
+        // وقراءته من المتصفح كانت بتكشف روابط الفيديو لأي زائر. الفيديو نفسه بيجي من getSignedVideoUrl.
+        let lessons: any[] = [];
+        try {
+          const r: any = await httpsCallable(getFunctions(), "getCourseLessons")({ courseId: id });
+          lessons = Array.isArray(r?.data?.lessons) ? r.data.lessons : [];
+        } catch (_) { lessons = []; }
+        found = toCourse(id, { ...snap.data(), lessons });
       }
     } catch (_) {}
   }

@@ -40,7 +40,6 @@ export default function ContactUsPage() {
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-16 mb-20" dir="rtl">
       <div className="text-center space-y-4">
         <h1 className="text-4xl md:text-7xl font-black font-headline tracking-tight text-zinc-900">اتصل بنا</h1>
-        <p className="text-muted-foreground text-xl md:text-2xl font-bold">نحن دائماً بالقرب منك، يسعدنا تواصلك معنا.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">

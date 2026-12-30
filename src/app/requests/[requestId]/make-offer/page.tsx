@@ -28,6 +28,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
+import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 /**
  * صفحة تقديم عرض تفهيم - تم تحديثها للفترة المجانية واختيار موعد محدد.
@@ -38,6 +40,9 @@ export default function MakeOfferPage() {
   const router = useRouter();
   const { user } = useUser();
   const firestore = useFirestore();
+  // ج-٧: التقييد بيقفل التقديم — الشرط نفسه اللي في القواعد (ج-٦)
+  const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
+  const restrictionDays = restrictionDaysLeft(restrictionUntilMs);
   const { toast } = useToast();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -59,16 +64,25 @@ export default function MakeOfferPage() {
       return;
     }
 
+    if (cancelRestricted) {
+      toast({
+        variant: "destructive",
+        title: "تقديم العروض مقفول مؤقتًا",
+        description: `باقي ${restrictionDays} يوم، بسبب تكرار الإلغاء.`,
+      });
+      return;
+    }
     setIsSubmitting(true);
     try {
       // التفهيم لنفس الجنس فقط: الذكر لا يقدّم لمستفهمة، والأنثى لا تقدّم لمستفهم
-      const [meSnap, ownerSnap] = await Promise.all([
+      // N7: مستند المستخدم بتاع صاحب الطلب مش بيتقرا من المتصفح — الحقول العامة من الخادم
+      const [meSnap, ownerPub] = await Promise.all([
         getDoc(doc(firestore, "users", user.uid)),
-        getDoc(doc(firestore, "users", (request as any).mustafhemId)),
+        httpsCallable(getFunctions(), "getPublicProfiles")({ ids: [String((request as any).mustafhemId || "")] }),
       ]);
       const norm = (g: any) => { const v = String(g || "").trim().toLowerCase(); if (!v) return ""; if (v.startsWith("f") || v.includes("أنث") || v.includes("انث")) return "female"; if (v.startsWith("m") || v.includes("ذكر")) return "male"; return ""; };
       const myGender = norm(meSnap.data()?.gender);
-      const ownerGender = norm(ownerSnap.data()?.gender);
+      const ownerGender = norm((ownerPub as any)?.data?.profiles?.[0]?.gender);
       if (myGender && ownerGender && myGender !== ownerGender) {
         toast({ variant: "destructive", title: "غير مسموح", description: "لا يمكنك تقديم عرض لهذا المستخدم" });
         setIsSubmitting(false);
@@ -107,7 +121,6 @@ export default function MakeOfferPage() {
       <div className="flex items-center justify-between border-r-8 border-primary pr-6">
         <div className="space-y-2">
           <h1 className="text-3xl md:text-4xl font-black font-headline text-zinc-900">تقديم عرض تفهيم</h1>
-          <p className="text-muted-foreground text-lg font-bold">ضع خطة الشرح الخاصة بك وموعد جاهزيتك لإقناع المستفهم.</p>
         </div>
         <Button variant="ghost" onClick={() => router.back()} className="h-14 rounded-2xl font-bold gap-2">
           <ChevronRight className="h-5 w-5" /> <span>رجوع</span>
@@ -155,7 +168,7 @@ export default function MakeOfferPage() {
                     onChange={(e) => setFormData({...formData, readyAt: e.target.value})} 
                     required 
                   />
-                  <p className="text-[10px] text-muted-foreground font-bold text-center">(يرجى الالتزام بالموعد الذي حدده المستفهم قدر الإمكان لزيادة فرصة قبول عرضك)</p>
+                  <p className="text-[10px] text-muted-foreground font-bold text-center">الأقرب لموعد المستفهم فرصته أكبر</p>
                 </div>
               </div>
 
@@ -163,7 +176,7 @@ export default function MakeOfferPage() {
                 <Label className="font-black text-lg flex items-center gap-2 justify-end">تفاصيل العرض <FileText size={18} className="text-primary"/></Label>
                 <Textarea 
                   className="h-48 rounded-[2rem] border-2 p-6 text-lg font-medium leading-relaxed focus:border-primary" 
-                  placeholder="(اشرح اسلوبك ومؤهلاتك والأدوات التي ستستخدمها ووضح لماذا انت الأنسب لهذه المهمة)"
+                  placeholder="هتشرح إزاي؟ وإيه خبرتك؟"
                   value={formData.details} 
                   onChange={(e) => setFormData({...formData, details: e.target.value})} 
                   required 
@@ -173,13 +186,19 @@ export default function MakeOfferPage() {
               <div className="p-6 bg-blue-50 rounded-2xl border-2 border-dashed border-blue-200 space-y-4">
                 <AlertCircle size={24} className="shrink-0 mt-1 text-blue-600" />
                 <p className="text-xs font-bold leading-relaxed text-blue-800">
-                  تنبيه: التزامك بالموعد والجودة المحددة في العرض هو أساس الثقة في فهمت. لا يحق لك طلب مبالغ إضافية خارج المنصة.
+                  ممنوع تطلب أي مبلغ إضافي بره المنصة.
                 </p>
               </div>
 
               <PlaybackPolicySelect value={playbackPolicy} onChange={(v) => setPlaybackPolicy(v)} hint="بيتحدد مع العرض، وبيتفعّل على الاستفهام عند قبول عرضك ودفعه." />
 
-              <Button type="submit" disabled={isSubmitting} className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all">
+              {cancelRestricted && (
+                <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
+                  <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
+                </div>
+              )}
+
+              <Button type="submit" disabled={isSubmitting || cancelRestricted} className="w-full h-24 rounded-[2.5rem] text-3xl font-black bg-primary shadow-2xl hover:scale-[1.02] transition-all">
                 {isSubmitting ? <><Loader2 className="animate-spin ml-3 h-8 w-8" /> جاري الإرسال...</> : "إرسال العرض"}
               </Button>
             </form>

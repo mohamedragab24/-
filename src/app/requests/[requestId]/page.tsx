@@ -31,6 +31,8 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
 import { ActionButton } from "@/components/ui/action-button";
+import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
+import { usePublicProfiles } from "@/lib/public-profiles";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -76,11 +78,6 @@ export default function RequestDetailsPage() {
 
   const { data: offers } = useCollection(offersQuery);
 
-  const usersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "users"));
-  }, [firestore]);
-  const { data: allUsers } = useCollection(usersQuery);
 
   const userRef = useMemoFirebase(() => {
     if (!firestore || !currentUser?.uid) return null;
@@ -88,8 +85,15 @@ export default function RequestDetailsPage() {
   }, [firestore, currentUser?.uid]);
 
   const { data: profile } = useDoc(userRef);
-  const ownerRef = useMemoFirebase(() => (firestore && request?.mustafhemId) ? doc(firestore, "users", request.mustafhemId) : null, [firestore, request?.mustafhemId]);
-  const { data: ownerProfile } = useDoc(ownerRef);
+  // N7: بيانات الناس المعروضة في الصفحة من الخادم (حقول عامة بس) — مفيش قراءة لمجموعة users من المتصفح
+  const { data: publicUsers } = usePublicProfiles({
+    ids: Array.from(new Set([...(offers || []).map((o: any) => o.mufhemId), request?.mustafhemId].filter(Boolean))) as string[],
+  });
+  const ownerProfile = (publicUsers || []).find((u: any) => u.id === request?.mustafhemId) || null;
+
+  // ج-٧: التقييد بيتقرا من مستند المستخدم — بيقفل زر تقديم العرض ويظهر بانر بالمدة
+  const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
+  const restrictionDays = restrictionDaysLeft(restrictionUntilMs);
 
   const acceptOffer = (offer: any) => {
     router.push(`/checkout/${requestId}?offerId=${offer.id}`);
@@ -119,9 +123,10 @@ export default function RequestDetailsPage() {
           </Button>
           <Badge className={`px-6 py-2 rounded-xl text-md font-black shadow-sm ${
             request.status === 'paid' ? 'bg-green-100 text-green-600' : 
+            request.status === 'cancelled' ? 'bg-zinc-200 text-zinc-700' :
             request.status === 'accepted' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'
           }`}>
-            {request.status === 'paid' ? 'مدفوع وجاهز' : request.status === 'accepted' ? 'بانتظار الدفع' : 'مفتوح للعروض'}
+            {request.status === 'paid' ? 'مدفوع وجاهز' : request.status === 'cancelled' ? 'اتلغى بواسطة المفهم' : request.status === 'accepted' ? 'بانتظار الدفع' : 'مفتوح للعروض'}
           </Badge>
         </div>
 
@@ -165,11 +170,16 @@ export default function RequestDetailsPage() {
 
                 {!isOwner && isMufhem && request.status === 'active' && !myOffer && (
                   <div className="pt-10 space-y-2">
+                    {cancelRestricted && (
+                      <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
+                        <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
+                      </div>
+                    )}
                     <ActionButton
                       block
                       label="قدّم عرضك"
-                      detail="اختر سعرك وموعدك"
-                      disabled={genderBlocked}
+                      detail={cancelRestricted ? `مقفول مؤقتًا ${restrictionDays} يوم` : "اختر سعرك وموعدك"}
+                      disabled={genderBlocked || cancelRestricted}
                       onClick={() => router.push(`/requests/${requestId}/make-offer`)}
                       className="h-20 rounded-[2rem] text-2xl bg-primary shadow-2xl hover:scale-[1.02] transition-all"
                     />
@@ -271,7 +281,7 @@ export default function RequestDetailsPage() {
                     </h3>
                     <div className="grid gap-6">
                       {offers?.map((offer: any) => {
-                        const offerer = allUsers?.find(u => u.id === offer.mufhemId);
+                        const offerer = (publicUsers || []).find((u: any) => u.id === offer.mufhemId);
                         return (
                           <Card key={offer.id} className="rounded-3xl border-2 hover:border-primary/20 transition-all shadow-md overflow-hidden bg-white">
                             <CardContent className="p-6 flex flex-col md:flex-row justify-between items-center gap-6">
@@ -287,6 +297,9 @@ export default function RequestDetailsPage() {
                                       {offerer?.isVerified && <VerifiedBadge size={16} className="text-blue-500" />}
                                     </h4>
                                     <Badge className="bg-yellow-50 text-yellow-600 border-none font-black text-[10px]">5.0 <Star size={10} className="fill-yellow-500 mr-1"/></Badge>
+                                    {offer.status?.startsWith('cancelled') && (
+                                      <Badge className="bg-zinc-200 text-zinc-700 border-none font-black text-[10px]">ملغي</Badge>
+                                    )}
                                   </div>
                                   <p className="text-sm text-zinc-600 font-medium mt-1 line-clamp-2">"{offer.details}"</p>
                                   <div className="flex gap-4 mt-3 text-[10px] font-bold text-zinc-400">

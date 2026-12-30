@@ -37,6 +37,7 @@ import { doc, collection, query, limit, where, orderBy, addDoc } from "firebase/
 import { signOut } from "firebase/auth";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
@@ -111,7 +112,30 @@ export default function HomePage() {
     return <LandingPage router={router} settings={settings} />;
   }
 
-  if (profile.status === 'blocked') {
+  // ب-١٢: طلب حذف قائم — بطاقة «الحساب مقفول بسبب طلب حذف» وزر إلغاء، بدل شاشة الحظر والطعن
+const deletionMs = Number(profile.deletionScheduledForMs || 0);
+const days = deletionMs > 0 ? Math.max(0, Math.ceil((deletionMs - Date.now()) / 86400000)) : 0;
+
+if (profile.status === 'pending_deletion') {
+return (
+<div dir="rtl" className="flex min-h-screen items-center justify-center p-6">
+<Card className="w-full max-w-xl rounded-[2rem] border-t-8 border-amber-500 p-8 text-center space-y-4">
+<CardContent className="space-y-4 p-0">
+<h1 className="text-2xl font-black">الحساب مقفول بسبب طلب حذف</h1>
+<p className="font-bold text-zinc-600">
+هيتحذف نهائياً بعد {days} يوم {deletionMs ? ` (${new Date(deletionMs).toLocaleDateString('ar-EG')})` : ''}.
+</p>
+<Button onClick={async () => {
+await httpsCallable(getFunctions(), 'cancelDeletionRequest')({});
+window.location.reload();
+}} className="w-full h-12 font-bold">إلغاء طلب الحذف</Button>
+</CardContent>
+</Card>
+</div>
+);
+}
+
+if (profile.status === 'blocked') {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen p-6 bg-zinc-50" dir="rtl">
         <Card className="w-full max-w-2xl shadow-2xl rounded-[3rem] border-t-8 border-red-600 overflow-hidden bg-white">
@@ -209,7 +233,7 @@ function LandingPage({ router, settings }: any) {
                 {settings?.heroTitle || "أول منصة عربية لخدمات الشرح الفوري"}
               </h1>
               <p className="text-xl md:text-4xl text-zinc-100 font-bold max-w-3xl mx-auto leading-relaxed drop-shadow-lg">
-                {settings?.heroSubtitle || "اربط عقلك بأفضل الخبراء واحصل على شرح مخصص لك في جلسات تفاعلية مباشرة."}
+                {settings?.heroSubtitle || "مش فاهم حاجة؟ متخصص يشرحهالك في جلسة مباشرة."}
               </p>
             </div>
 
@@ -241,7 +265,6 @@ function LandingPage({ router, settings }: any) {
           <div className="space-y-10">
             <div className="space-y-4 text-right">
               <h2 className="text-4xl md:text-6xl font-black text-zinc-900 leading-tight">كيف يعمل فهمت؟</h2>
-              <p className="text-xl text-zinc-500 font-bold leading-relaxed">خطوات بسيطة تفصلك عن المعلومة التي تبحث عنها بأسلوب ميسر وشرح بشري مباشر.</p>
             </div>
             
             <div className="space-y-8">
@@ -285,7 +308,7 @@ function LandingPage({ router, settings }: any) {
                 كورسات جاهزة ومسجلة
               </h2>
               <p className="text-xl text-zinc-500 font-bold leading-relaxed">
-                اشترك وشاهد الكورس مباشرة من داخل المنصة بدون انتظار وبأعلى درجات الأمان ومكافحة التسريب وحماية حقوق المفهمين.
+                اشترك وابدأ المشاهدة على طول.
               </p>
             </div>
 
@@ -302,9 +325,6 @@ function LandingPage({ router, settings }: any) {
                 <PlayCircle size={28} />
               </div>
               <h4 className="text-2xl font-black text-zinc-800">مشاهدة فورية داخل المنصة</h4>
-              <p className="text-base text-zinc-600 font-bold leading-relaxed">
-                بمجرد إتمام الدفع، يظهر لك الكورس مباشرة وتبدأ المشاهدة دون الحاجة لتحميل ملفات الفيديو الكبيرة.
-              </p>
             </Card>
 
             <Card className="rounded-[2.5rem] border-2 bg-zinc-50/50 p-8 space-y-4 text-right hover:border-primary/30 transition-all shadow-sm">
@@ -313,7 +333,7 @@ function LandingPage({ router, settings }: any) {
               </div>
               <h4 className="text-2xl font-black text-zinc-800">حماية فائقة للمحتوى</h4>
               <p className="text-base text-zinc-600 font-bold leading-relaxed">
-                تقنيات ذكية تمنع تصوير وتسجيل الشاشة وتحميل الفيديو المباشر، مع علامة مائية ديناميكية بهوية المشاهد.
+                الفيديو محمي من التسجيل والتحميل، وعليه علامة مائية باسم المشاهد.
               </p>
             </Card>
 
@@ -323,7 +343,7 @@ function LandingPage({ router, settings }: any) {
               </div>
               <h4 className="text-2xl font-black text-zinc-800">للمفهمين: اربح من خبرتك</h4>
               <p className="text-base text-zinc-600 font-bold leading-relaxed">
-                ارفع دوراتك، حدد أسعارك، وتابع أرباحك وقوائم المشتركين ومعدلات الإنجاز بكل شفافية وسهولة.
+                ارفع كورسك وحدد سعره وتابع أرباحك وطلابك.
               </p>
             </Card>
           </div>
@@ -372,7 +392,6 @@ function MustafhemView({ profile, router }: any) {
           <div className="bg-white/20 w-14 h-14 rounded-2xl flex items-center justify-center"><Plus size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black">عندك سؤال؟</h2>
-            <p className="text-primary-foreground/80 font-bold text-sm">اطرح استفهامك واحصل على شرح فوري.</p>
           </div>
           <Button className="bg-white text-primary hover:bg-zinc-100 font-black rounded-xl h-12 text-sm w-full">طلب استفهام جديد</Button>
         </Card>
@@ -381,7 +400,6 @@ function MustafhemView({ profile, router }: any) {
           <div className="bg-emerald-50 text-emerald-600 w-14 h-14 rounded-2xl flex items-center justify-center"><Layers size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black text-zinc-800">كورسات جاهزة</h2>
-            <p className="text-muted-foreground font-bold text-sm">تصفح الكورسات المسجلة وابدأ المشاهدة المحمية.</p>
           </div>
           <Button variant="outline" className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 font-black rounded-xl h-12 text-sm w-full">استعراض الكورسات</Button>
         </Card>
@@ -390,7 +408,6 @@ function MustafhemView({ profile, router }: any) {
           <div className="bg-primary/10 w-14 h-14 rounded-2xl flex items-center justify-center text-primary"><Search size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black text-zinc-800">تصفح المفهمين</h2>
-            <p className="text-muted-foreground font-bold text-sm">استكشف نخبة الخبراء الموثقين في كافة التخصصات.</p>
           </div>
           <Button variant="outline" className="border-primary text-primary hover:bg-primary/5 font-black rounded-xl h-12 text-sm w-full">استكشاف الخبراء</Button>
         </Card>
@@ -430,7 +447,6 @@ function MufhemView({ profile, router }: any) {
           <div className="bg-white/20 w-14 h-14 rounded-2xl flex items-center justify-center"><Layout size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black">أضف لعملك</h2>
-            <p className="text-accent-foreground/80 font-bold text-sm">انشر نماذج من شرحك لزيادة ثقة الطلاب بك.</p>
           </div>
           <Button className="bg-white text-accent hover:bg-zinc-100 font-black rounded-xl h-12 text-sm w-full">إضافة عمل للمعرض</Button>
         </Card>
@@ -439,7 +455,6 @@ function MufhemView({ profile, router }: any) {
           <div className="bg-primary/10 text-primary w-14 h-14 rounded-2xl flex items-center justify-center"><Layers size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black text-zinc-800">كورسات جاهزة</h2>
-            <p className="text-muted-foreground font-bold text-sm">أنشئ كورساً، ارفع الدروس، وتابع مبيعاتك.</p>
           </div>
           <Button variant="outline" className="border-primary text-primary hover:bg-primary/5 font-black rounded-xl h-12 text-sm w-full">إدارة كورساتي</Button>
         </Card>
@@ -448,7 +463,6 @@ function MufhemView({ profile, router }: any) {
           <div className="bg-accent/10 w-14 h-14 rounded-2xl flex items-center justify-center text-accent"><Zap size={28} /></div>
           <div className="space-y-1">
             <h2 className="text-2xl font-black text-zinc-800">فرص التفهيم</h2>
-            <p className="text-muted-foreground font-bold text-sm">تصفح طلبات الطلاب وقدم عروضك الآن.</p>
           </div>
           <Button variant="outline" className="border-accent text-accent hover:bg-accent/5 font-black rounded-xl h-12 text-sm w-full">تصفح الاستفهامات</Button>
         </Card>
