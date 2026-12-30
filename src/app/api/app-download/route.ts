@@ -63,7 +63,10 @@ export async function GET(req: NextRequest) {
   try {
     url = (r2 as any).presignedUrl({ method: "GET", key: rel.r2Key, expiresSeconds });
   } catch (e: any) {
-    return NextResponse.json({ error: "إعدادات التخزين غير مكتملة" }, { status: 500 });
+    const msg = String(e?.message || e);
+    console.error("[app-download] presign failed:", msg);
+    const missing = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"].filter((k) => !process.env[k]);
+    return NextResponse.json({ error: "إعدادات التخزين غير مكتملة", missing, reason: msg.slice(0, 120) }, { status: 500 });
   }
 
   const res = NextResponse.redirect(url, 302);
