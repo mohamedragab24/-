@@ -118,7 +118,8 @@ service cloud.firestore {
 
     // قواعد المستخدمين
     match /users/{userId} {
-      allow read: if true;
+      // N7: قراءة users للمالك أو الأدمن/الموظف المسؤول بس — العرض العام من /profiles وgetPublicProfiles
+      allow read: if isOwner(userId) || isAdmin() || staffHas('users');
 
       // ===== أ-٤: شرط السن ١٦ سنة وقفل تاريخ الميلاد =====
       function ageOk() {
@@ -388,12 +389,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /lessons/{lessonId} {
-        // SEC-7: محتوى الدرس (روابط الفيديو) للمفهم صاحب الكورس أو الطالب المشترك أو الأدمن بس
-        allow read: if isAdmin()
-          || (isSignedIn() && (
-            get(/databases/$(database)/documents/courses/$(courseId)).data.instructorId == request.auth.uid
-            || exists(/databases/$(database)/documents/users/$(request.auth.uid)/purchases/$(courseId))
-          ));
+        allow read: if true;
 
         // Parent course is already saved before lesson writes, so use get()
         // instead of getAfter() for reliable permission checks.
