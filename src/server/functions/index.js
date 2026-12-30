@@ -1056,3 +1056,4 @@ Object.assign(exports, require('./istifham-cancel'));
 Object.assign(exports, require('./finance-overview'));
 Object.assign(exports, require('./course-lessons'));
 Object.assign(exports, require('./direct-chat'));
+Object.assign(exports, require('./wallet-admin'));
