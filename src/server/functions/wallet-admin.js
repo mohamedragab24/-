@@ -56,14 +56,16 @@ exports.adminListWalletTopUps = onCall(async (request) => {
       createdAt: p.createdAt || null,
       meta: p.meta || {},
     }));
-  return { ok: true, count: requests.length, requests };
+  // سطح المكتب بينادي {items} — بنرجّع الاتنين للتوافق
+  return { ok: true, count: requests.length, items: requests, requests };
 });
 
 /** adminDecideWalletTopUp({ paymentId, action:'approve'|'reject', note? }) → { ok, status } */
 exports.adminDecideWalletTopUp = onCall(async (request) => {
   const adminUid = await requireAdmin(request);
   const paymentId = String(request.data?.paymentId || request.data?.id || '').trim();
-  const action = String(request.data?.action || '').trim().toLowerCase();
+  const action = String(request.data?.decision || request.data?.action || '').trim().toLowerCase();
+  const alreadyDone = (st) => ({ ok: true, alreadyDone: true, status: st });
   const note = String(request.data?.note || '').trim().slice(0, 300);
   if (!paymentId) throw new HttpsError('invalid-argument', 'رقم العملية مطلوب');
   if (!['approve', 'reject'].includes(action)) throw new HttpsError('invalid-argument', 'الإجراء لازم يكون approve أو reject');
@@ -74,13 +76,14 @@ exports.adminDecideWalletTopUp = onCall(async (request) => {
   const p = snap.data() || {};
   if (!isTopup(p)) throw new HttpsError('failed-precondition', 'العملية دي مش شحن محفظة');
   if (['completed', 'rejected', 'refunded'].includes(String(p.status || ''))) {
-    throw new HttpsError('failed-precondition', 'العملية دي اتعالجت قبل كده');
+    // سطح المكتب بيتوقع {alreadyDone} بدل خطأ لما العملية تكون اتعالجت
+    return alreadyDone(String(p.status || ''));
   }
 
   if (action === 'reject') {
     await ref.set({ status: 'rejected', rejectedAtMs: Date.now(), rejectedBy: adminUid, rejectionNote: note, updatedAt: FV.serverTimestamp() }, { merge: true });
     await db.collection('adminLogs').add({ action: 'wallet_topup_reject', paymentId, targetUserId: String(p.uid || ''), amount: round2(p.amount), note, adminUid, timestamp: FV.serverTimestamp() });
-    return { ok: true, status: 'rejected' };
+    return { ok: true, alreadyDone: false, status: 'rejected' };
   }
 
   // موافقة = إعادة تحقق من المزوّد. مفيش أي كتابة رصيد يدوية.
@@ -93,8 +96,28 @@ exports.adminDecideWalletTopUp = onCall(async (request) => {
     amount: round2(p.amount), providerResult: String(res?.status || ''), note,
     adminUid, timestamp: FV.serverTimestamp(),
   });
-  if (String(after.status || '') === 'completed') return { ok: true, status: 'completed' };
+  if (String(after.status || '') === 'completed') return { ok: true, alreadyDone: false, status: 'completed' };
   throw new HttpsError('failed-precondition',
     `المزوّد لسه ما أكّدش العملية (${String(res?.status || 'unknown')}). الرصيد ما اتزودش — جرّب تاني بعد ما الدفع يتأكد.`,
     { providerStatus: String(res?.status || '') });
+});
+
+/**
+ * createWalletTopUpReceiptUrl({ fileName, contentType, size }) → { url, key, publicUrl }
+ * رابط رفع موقّع قصير العمر لإيصال التحويل اليدوي (R2). الملف بيمر على الـWorker للعرض العام.
+ */
+exports.createWalletTopUpReceiptUrl = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  const fileName = String(request.data?.fileName || 'receipt').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+  const contentType = String(request.data?.contentType || 'image/jpeg').slice(0, 80);
+  const size = Number(request.data?.size || 0);
+  if (size > 10 * 1024 * 1024) throw new HttpsError('invalid-argument', 'أقصى حجم للإيصال 10 ميجا');
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { presignedUrl } = require('./r2');
+  const key = `wallet-receipts/${uid}/${Date.now()}-${fileName}`;
+  const signed = presignedUrl({ method: 'PUT', key, expiresSeconds: 900 });
+  const url = typeof signed === 'string' ? signed : String(signed?.url || '');
+  const base = process.env.R2_PUBLIC_BASE_URL || 'https://fahmny-r2.mohamedragabewiess.workers.dev';
+  return { ok: true, url, key, publicUrl: `${base}/${key}`, contentType, expiresAtMs: signed?.expiresAtMs || Date.now() + 900000 };
 });
