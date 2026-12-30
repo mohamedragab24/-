@@ -201,3 +201,27 @@ exports.adminDeleteLectureRecording = onCall(async (request) => {
   await logAction(adminId, 'lecture_recording_deleted', 'lectureRecording', id, `files removed: ${removed.length}, failed: ${failed.length}`);
   return { ok: true, id, removedFiles: removed.length, failedFiles: failed.length };
 });
+
+/**
+ * { uid, title, body, type? } — إشعار لمستخدم واحد (أدمن أو سيرفر بس).
+ * scheduleNotification بيبعت للكل، وده للقرارات الفردية (اعتماد/رفض).
+ */
+exports.notifyUser = onCall(async (request) => {
+  const adminId = await requireAdmin(request);
+  const d = request.data || {};
+  const uid = String(d.uid || d.userId || '').trim();
+  const title = String(d.title || '').trim().slice(0, 140);
+  const body = String(d.body || d.message || '').trim().slice(0, 900);
+  const type = String(d.type || 'admin_notice').slice(0, 60);
+  if (!uid) throw new HttpsError('invalid-argument', 'uid مطلوب');
+  if (!title || !body) throw new HttpsError('invalid-argument', 'العنوان والنص مطلوبين');
+  const col = db.collection('users').doc(uid).collection('notifications');
+  const ref = col.doc();
+  const payload = { userId: uid, title, body, message: body, type, read: false, createdAt: FV.serverTimestamp(), createdAtMs: Date.now() };
+  const batch = db.batch();
+  batch.set(ref, payload);
+  batch.set(db.collection('notifications').doc(`${uid}_${ref.id}`), payload);
+  await batch.commit();
+  await logAction(adminId, 'notify_user', 'user', uid, `${type}: ${title}`);
+  return { ok: true, notificationId: ref.id };
+});
