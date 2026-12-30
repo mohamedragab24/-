@@ -98,6 +98,8 @@ export function CourseEditorDialog({
   const [price, setPrice] = useState<number>(courseToEdit?.price || 100);
   const [category, setCategory] = useState(courseToEdit?.category || "البرمجة والتقنية");
   const [isPublished, setIsPublished] = useState<boolean>(courseToEdit ? courseToEdit.isPublished : false);
+  // SHR-37: الكورس المنشور مقفول نهائيًا — التعديل بيبقى بنسخة جديدة للمراجعة
+  const editLocked = Boolean(courseToEdit?.isPublished);
   const [purchaseEnabled, setPurchaseEnabled] = useState<boolean>(courseToEdit ? courseToEdit.purchaseEnabled !== false : true);
   // صلاحية الكورس: رقم 1–100 + وحدة (يوم/شهر/سنة) أو مدى الحياة
   const [lifetime, setLifetime] = useState<boolean>(courseToEdit ? (courseToEdit as any).lifetime !== false && !(courseToEdit as any).validityValue ? true : !!(courseToEdit as any).lifetime : false);
@@ -319,7 +321,8 @@ export function CourseEditorDialog({
     setPreviewResolvedUrl(resolved);
   };
 
-  const handleSaveCourse = async () => {
+  const handleSaveCourse = async (mode: "draft" | "submit" = "submit") => {
+    if (editLocked) return;
     if (!gate.guard("upload_course")) return;
     if (isProcessingCover || isProcessingVideo) {
       toast({
@@ -359,8 +362,8 @@ export function CourseEditorDialog({
       instructorId: courseToEdit?.instructorId || getAuth(getApp()).currentUser?.uid || instructorId || "",
       instructorName: courseToEdit?.instructorName || instructorName || "المُفهم المتخصص",
       instructorAvatar: courseToEdit?.instructorAvatar || instructorAvatar || "",
-      isPublished: courseToEdit ? (canManagePublication ? isPublished : courseToEdit.isPublished) : false,
-      status: courseToEdit ? ((canManagePublication ? isPublished : courseToEdit.isPublished) ? "published" : "pending") : "pending",
+      isPublished: canManagePublication ? isPublished : Boolean(courseToEdit?.isPublished),
+      status: canManagePublication && isPublished ? "published" : (mode === "draft" ? "draft" : "pending"),
       purchaseEnabled,
       ...( {
         lifetime,
@@ -371,7 +374,8 @@ export function CourseEditorDialog({
       playback_policy: playbackPolicy,
       createdAt: courseToEdit?.createdAt || new Date().toISOString(),
       totalEnrollments: courseToEdit?.totalEnrollments || 0,
-      rating: courseToEdit?.rating || 5.0
+      rating: courseToEdit?.rating || 5.0,
+      ...(mode === "submit" && !canManagePublication ? { submittedAt: new Date().toISOString() } : {}),
     };
 
     try {
@@ -384,10 +388,11 @@ export function CourseEditorDialog({
       await saveCourseWithLessons(db, { ...courseData, instructorId: courseData.instructorId }, normalizedLessons, courseToEdit?.lessons?.map(l => l.id) || []);
       // Keep local cache only for backward compatibility with the old UI.
       upsertCourse(courseData);
-      toast({
-        title: "تم الحفظ بنجاح",
-        description: "الكورس اتحفظ."
-      });
+      toast(
+        mode === "draft"
+          ? { title: "تم الحفظ كمسودة — لم يتم النشر بعد، ويمكنك تعديلها في أي وقت" }
+          : { title: "تم إرسال الكورس للمراجعة" }
+      );
     } catch (error: any) {
       console.error("[CourseEditor] save failed", error);
       const code = String(error?.code || "");
@@ -876,9 +881,18 @@ export function CourseEditorDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)} className="rounded-xl font-bold">
               إلغاء
             </Button>
-            <Button onClick={handleSaveCourse} disabled={isProcessingCover || isProcessingVideo} className="bg-primary hover:bg-primary/90 text-white font-black rounded-xl px-8 disabled:opacity-60">
-              {courseToEdit ? "حفظ التعديلات" : "حفظ ونشر الكورس"}
-            </Button>
+            {editLocked ? (
+              <span className="text-sm font-black text-zinc-500">الكورس منشور — التعديل مقفول، أنشئ نسخة جديدة للمراجعة</span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" onClick={() => handleSaveCourse("draft")} disabled={isProcessingCover || isProcessingVideo} className="rounded-xl font-black px-6 disabled:opacity-60">
+                  حفظ كمسودة
+                </Button>
+                <Button onClick={() => handleSaveCourse("submit")} disabled={isProcessingCover || isProcessingVideo} className="bg-primary hover:bg-primary/90 text-white font-black rounded-xl px-8 disabled:opacity-60">
+                  إرسال للمراجعة
+                </Button>
+              </div>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

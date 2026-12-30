@@ -62,6 +62,13 @@ const CATEGORIES = [
   "التصميم والمونتاج"
 ];
 
+/** ملكية الكورس بالمعرّفات بس (زي listInstructorCourses على السيرفر) */
+function isCourseOwner(course: any, uid?: string | null): boolean {
+  if (!uid) return false;
+  const owners = [course?.instructorId, course?.ownerUid, course?.instructorUid, course?.createdBy].filter(Boolean);
+  return owners.includes(uid);
+}
+
 export default function CoursesPage() {
   const { toast } = useToast();
   const { user } = useFirebase();
@@ -98,7 +105,7 @@ export default function CoursesPage() {
 
   const refreshData = async () => {
     try {
-      if (!isMufhem && user?.uid) {
+      if (user?.uid) {
         await syncPurchasedCourses(firestore, user.uid);
       }
       // SEC-7: قايمة الكورسات من مستندات الكورسات بس، وعدد الدروس من getCourseLessons
@@ -161,12 +168,11 @@ export default function CoursesPage() {
   // Enrolled courses for the student
   const myEnrolledCourses = courses.filter(c => isUserEnrolled(c.id, currentUserId));
 
-  // Instructor courses (created by this instructor)
+  // كورسات أنشأها المستخدم فعلًا — الملكية بالمعرّف مش بالاسم، ومفيش أي استثناء
   const instructorCourses = courses.filter(c => {
     const matchesSearch = c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           c.description.toLowerCase().includes(searchQuery.toLowerCase());
-    const isOwner = c.instructorId === currentUserId || c.instructorName === currentUserName;
-    return matchesSearch && (isOwner || courses.length <= 5);
+    return matchesSearch && isCourseOwner(c, currentUserId);
   });
 
   const totalSales = instructorCourses.reduce((sum, c) => sum + (c.totalEnrollments || 0), 0);
@@ -577,17 +583,21 @@ export default function CoursesPage() {
                         المبيعات والطلاب ({course.totalEnrollments || 0})
                       </Button>
 
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setCourseToEdit(course);
-                          setEditorOpen(true);
-                        }}
-                        className="rounded-xl font-bold text-xs h-10 gap-1.5 cursor-pointer"
-                      >
-                        <Edit3 size={14} />
-                        تعديل الكورس
-                      </Button>
+                      {course.isPublished ? (
+                        <span className="text-[11px] font-bold text-zinc-500">الكورس منشور — التعديل مقفول، أنشئ نسخة جديدة للمراجعة</span>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setCourseToEdit(course);
+                            setEditorOpen(true);
+                          }}
+                          className="rounded-xl font-bold text-xs h-10 gap-1.5 cursor-pointer"
+                        >
+                          <Edit3 size={14} />
+                          تعديل الكورس
+                        </Button>
+                      )}
 
                     </div>
                   </div>
