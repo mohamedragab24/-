@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  */
 export const CANCEL_REASON_CODES = [
   { code: "schedule_conflict", label: "تعارض في المواعيد" },
-  { code: "student_no_show", label: "عدم حضور المستفهم" },
+  { code: "student_no_show", label: "المستفهم ما حضرش" },
   { code: "out_of_scope", label: "خارج نطاق تخصصي" },
   { code: "emergency", label: "ظرف طارئ" },
   { code: "other", label: "سبب آخر" },

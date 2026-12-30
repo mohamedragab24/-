@@ -173,10 +173,8 @@ export default function RequestDetailsPage() {
                   <div className="pt-10 space-y-2">
                     {cancelRestricted && (
                       <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
-                        <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا</p>
-                        <p className="font-bold text-amber-800 text-sm">
-                          اتقفل تقديم العروض الجديدة {restrictionDays} يوم كمان بسبب تكرار الإلغاء. تقدر تتصفح وتقرا الطلبات، وترجع تقدّم عروض بعد المدة.
-                        </p>
+                        <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
+                        <p className="font-bold text-amber-800 text-sm">تقدر تتصفح وتقرا الطلبات عادي، والتقديم بيرجع بعد المدة.</p>
                       </div>
                     )}
                     <ActionButton

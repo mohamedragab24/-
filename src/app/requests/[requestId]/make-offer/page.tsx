@@ -67,7 +67,7 @@ export default function MakeOfferPage() {
       toast({
         variant: "destructive",
         title: "تقديم العروض مقفول مؤقتًا",
-        description: `بسبب تكرار الإلغاء، تقديم العروض الجديدة مقفول ${restrictionDays} يوم كمان.`,
+        description: `باقي ${restrictionDays} يوم، بسبب تكرار الإلغاء.`,
       });
       return;
     }
@@ -193,10 +193,7 @@ export default function MakeOfferPage() {
 
               {cancelRestricted && (
                 <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-5 text-right space-y-1">
-                  <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا</p>
-                  <p className="font-bold text-amber-800 text-sm">
-                    اتقفل تقديم العروض الجديدة {restrictionDays} يوم كمان بسبب تكرار الإلغاء.
-                  </p>
+                  <p className="font-black text-amber-900">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
                 </div>
               )}
 
