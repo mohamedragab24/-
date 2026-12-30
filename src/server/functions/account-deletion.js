@@ -70,6 +70,13 @@ async function inspect(uid, me) {
   ]);
   if (!payouts.empty) blockers.push({ code: 'pending_withdrawal', message: 'عندك طلب سحب لسه قيد التنفيذ. استنى لحد ما يتم.' });
   if (!topups.empty) blockers.push({ code: 'pending_payment', message: 'عندك عملية دفع معلّقة قيد المراجعة. استنى لحد ما تتأكد.' });
+  // #٣٥: أي التزام مالي قائم (استرداد مستحق أو مستحقات لسه ما اتحرّرتش) بيمنع الحذف
+  const [refundDue, openEarnings] = await Promise.all([
+    db.collection('earnings_ledger').where('uid', '==', uid).where('status', '==', 'refund_due').limit(1).get().catch(() => null),
+    db.collection('earnings_ledger').where('uid', '==', uid).where('status', '==', 'pending').limit(1).get().catch(() => null),
+  ]);
+  if (refundDue && !refundDue.empty) blockers.push({ code: 'refund_due', message: 'عندك مبلغ استرداد مستحق لسه ما اترجعش. لازم يتسوى الأول قبل الحذف.' });
+  if (openEarnings && !openEarnings.empty) blockers.push({ code: 'pending_earnings', message: 'عندك مستحقات لسه محجوزة (بعد انتهاء مدة الحجز بتتحرر). استنى لحد ما تتحرر.' });
   const liveGroups = groups.docs.filter((d) => ['active', 'frozen'].includes(d.data().status));
   if (liveGroups.length) blockers.push({ code: 'active_groups', message: `عندك ${liveGroups.length} مجموعة نشطة. لازم تقفلها أو تنقل ملكيتها الأول.` });
   const live = [...mustafhemReq.docs, ...mufhemReq.docs].filter((d) => LIVE_ISTIFHAM.includes(d.data().status));

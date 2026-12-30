@@ -584,7 +584,10 @@ exports.setUserBan = onCall(async (request) => {
   const days = Math.max(1, Math.min(3650, Number(request.data?.days || 1)));
   try {
     const t = await admin.auth().getUser(targetUid);
-    if (targetUid === 'ee87e6bwIbaSb5JoVLl4dcrHAjn2' || ['mohamed76y@gmail.com','mohamjedminijd2006@gmail.com','mohamedmini2006@gamil.com'].includes(String(t.email || '').toLowerCase())) throw new HttpsError('permission-denied', 'حساب المالك محمي من الحظر');
+    // #٤٢: المصدر الوحيد للماستر هو src/server/master-admins.js — مفيش إيميلات مكتوبة في الكود هنا
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { isMaster } = require('./master-admins');
+    if (isMaster(targetUid, String(t.email || ''))) throw new HttpsError('permission-denied', 'حساب المالك محمي من الحظر');
   } catch (e) { if (e instanceof HttpsError) throw e; }
   const reason = String(request.data?.reason || '').trim();
   if (!targetUid || !reason) throw new HttpsError('invalid-argument', 'السبب مطلوب');
