@@ -59,18 +59,7 @@ export function CoursePurchaseDialog({
   const router = useRouter();
   const { user } = useUser();
   const firestore = useFirestore();
-  const walletRef = useMemoFirebase(() => (firestore && user?.uid) ? doc(firestore, "wallets", user.uid) : null, [firestore, user?.uid]);
-  const userRef = useMemoFirebase(() => (firestore && user?.uid) ? doc(firestore, "users", user.uid) : null, [firestore, user?.uid]);
-  const { data: liveWallet } = useDoc(walletRef);
-  const { data: liveProfile } = useDoc(userRef);
-  const txQuery = useMemoFirebase(() => (firestore && user?.uid) ? collection(firestore, "users", user.uid, "transactions") : null, [firestore, user?.uid]);
-  const { data: liveTransactions } = useCollection(txQuery);
-  // نفس طريقة حساب الرصيد في صفحة المحفظة: السجل هو المصدر الأخير عند غياب wallets/users.balance
-  const ledgerBalance = (liveTransactions || []).reduce((acc: number, tx: any) => {
-    if (["rejected", "pending", "cancelled"].includes(String(tx.status || ""))) return acc;
-    const n = Number(tx.amount || 0);
-    return ["deposit", "earning", "refund"].includes(String(tx.type || "")) ? acc + n : acc - n;
-  }, 0);
+  // الرصيد المتاح محسوب على السيرفر من الدفتر (getMyWallet) — مفيش قراءة من wallets/users.balance
 
   const [paymentMethod, setPaymentMethod] = useState<string>("paymob");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -81,13 +70,18 @@ export function CoursePurchaseDialog({
   }, [currentBalance]);
 
   useEffect(() => {
-    const hasValue = (v: any) => v !== undefined && v !== null && Number.isFinite(Number(v));
-    const wallet = liveWallet?.balance;
-    const legacy = liveProfile?.balance;
-    if (hasValue(wallet)) setWalletBalance(Math.round(Number(wallet) * 100) / 100);
-    else if (hasValue(legacy)) setWalletBalance(Math.round(Number(legacy) * 100) / 100);
-    else setWalletBalance(Math.round(ledgerBalance * 100) / 100);
-  }, [liveWallet?.balance, liveProfile?.balance, ledgerBalance]);
+    if (!open || !user) return;
+    let alive = true;
+    (async () => {
+      try {
+        const { firebaseApp } = initializeFirebase();
+        const res: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "getMyWallet")({});
+        const d = res?.data || res || {};
+        if (alive) setWalletBalance(Math.round(Number(d.balance || 0) * 100) / 100);
+      } catch (_) { /* يفضل الرصيد اللي جاي من الأب */ }
+    })();
+    return () => { alive = false; };
+  }, [open, user]);
 
   if (!course) return null;
 

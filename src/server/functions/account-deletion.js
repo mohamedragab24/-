@@ -57,8 +57,10 @@ async function isAdminCaller(request) {
 async function inspect(uid, me) {
   const blockers = [];
   const warnings = [];
-  // SHR-18/41: مفيش محفظة ولا رصيد مخزّن — فمفيش مانع حذف بسبب رصيد
-  const balance = 0;
+  // الرصيد محسوب من الدفتر (payments_ledger) — مفيش حقل مخزّن على المستخدم.
+  // لو فيه مبلغ متبقّي، الحذف بيضيعه، فبيظهر كتحذير في معاينة الحذف.
+  const balance = await require('./wallet-balance').availableBalance(uid);
+  if (balance > 0) warnings.push(`عندك مبلغ متبقّي ${balance} جنيه في حسابك، وهيتلاشى لما تحذف الحساب.`);
 
   const [payouts, topups, groups, ownedCourses, mustafhemReq, mufhemReq] = await Promise.all([
     db.collection('payoutRequests').where('userId', '==', uid).where('status', '==', 'pending').limit(1).get(),

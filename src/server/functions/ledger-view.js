@@ -79,13 +79,9 @@ function requireUid(request) {
 
 /* ------------------------------ المدفوعات ------------------------------ */
 
-/** رصيد المحفظة الحالي (القراءة من wallets وإلا users.balance) — بيتعرض في «مدفوعاتي». */
+/** رصيد المحفظة المتاح — محسوب من الدفتر (مفيش حقل مخزّن). */
 async function walletBalance(uid) {
-  return safe((async () => {
-    const [w, u] = await Promise.all([db().collection('wallets').doc(uid).get(), db().collection('users').doc(uid).get()]);
-    const raw = Number(w.data()?.balance);
-    return round2(Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0));
-  })(), 0, 'wallets');
+  return safe(require('./wallet-balance').availableBalance(uid), 0, 'wallet-balance');
 }
 
 async function readPaymentLedger(uid) {
