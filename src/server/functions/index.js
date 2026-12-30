@@ -536,7 +536,13 @@ exports.createAdminAccount = onCall(async (request) => {
   const fullName = String(request.data?.fullName || '').trim();
   const email = String(request.data?.email || '').trim().toLowerCase();
   const password = String(request.data?.password || '');
-  const permissions = Array.isArray(request.data?.permissions) ? request.data.permissions.map(String).slice(0, 10) : ['support'];
+  // N10: الصلاحيات بمفاتيح admin-sections.js (١١ قسم) — staffSections هو المصدر، adminPermissions للواجهة القديمة بس
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { SECTIONS } = require('../admin-sections');
+  const ALL_SECTIONS = Object.keys(SECTIONS);
+  const requested = Array.isArray(request.data?.permissions) ? request.data.permissions.map(String) : ['support'];
+  const permissions = Array.from(new Set(requested.filter((x) => ALL_SECTIONS.includes(x))));
+  const isFullAdmin = permissions.length >= ALL_SECTIONS.length;
   if (!fullName || !email || !email.includes('@')) throw new HttpsError('invalid-argument', 'أدخل الاسم والبريد الإلكتروني');
   if (password.length < 6) throw new HttpsError('invalid-argument', 'كلمة المرور يجب ألا تقل عن 6 أحرف');
   let record;
@@ -546,7 +552,8 @@ exports.createAdminAccount = onCall(async (request) => {
     if (e?.code === 'auth/email-already-exists') throw new HttpsError('already-exists', 'هذا البريد مستخدم بالفعل في حساب آخر');
     throw new HttpsError('internal', 'تعذر إنشاء حساب الدخول: ' + (e?.message || 'خطأ غير معروف'));
   }
-  await admin.auth().setCustomUserClaims(record.uid, { admin: true });
+  // أدمن كامل = claim admin؛ موظف محدود = claim staff + staffSections (القواعد وبوابة /api/fn بتقراهم)
+  await admin.auth().setCustomUserClaims(record.uid, isFullAdmin ? { admin: true } : { admin: false, staff: true });
   await db.collection('users').doc(record.uid).set({
     id: record.uid,
     uid: record.uid,
@@ -554,6 +561,8 @@ exports.createAdminAccount = onCall(async (request) => {
     email,
     role: 'admin',
     isAdmin: true,
+    isStaff: !isFullAdmin,
+    staffSections: isFullAdmin ? [] : permissions,
     adminPermissions: permissions,
     status: 'active',
     isProfileApproved: true,
