@@ -33,8 +33,11 @@ export function CourseCapacityPanel({ courseId, price }: { courseId?: string; pr
       <p className="text-[12px] font-bold text-zinc-600">
         شريحة السعة: {d.capacityTier?.gb} جيجا — الحد الأدنى للسعر {d.capacityTier?.price} جنيه.
       </p>
+      {Number(d.friendsFloor || 0) > 0 && (
+        <p className="text-[12px] font-bold text-zinc-600">أقل سعر لعرض الصحاب: {d.friendsFloor} جنيه للفرد.</p>
+      )}
       {Number(d.lessonsWithoutDuration) > 0 && (
-        <p className="text-[11px] font-black text-amber-700">{d.lessonsWithoutDuration} درس بدون مدة محددة — بيأثر على حساب الدقايق.</p>
+        <p className="text-[11px] font-black text-amber-700">{d.lessonsWithoutDuration} درس بدون مدة محددة — بيأثر على حساب الدقايق، وممنوع الإرسال للمراجعة قبل تحديد المدة.</p>
       )}
       {belowFloor && (
         <p className="text-[11px] font-black text-red-700">السعر أقل من الحد الأدنى ({d.minPrice} جنيه) — مش هينشر ومش هيتباع بالسعر ده.</p>

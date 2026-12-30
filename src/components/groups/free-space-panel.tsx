@@ -126,7 +126,7 @@ export function FreeSpacePanel({
           <Trash2 size={16} className="ml-1 shrink-0" />
           <span className="text-center leading-tight">حذف محتوى</span>
         </Button>
-        <p className="text-[11px] font-black text-center text-muted-foreground">
+        <p style={{ fontSize: 13, lineHeight: "18px", color: "#6B7280" }} className="font-bold text-start">
           سيتم تحرير {formatBytes(chosenBytes)}
         </p>
       </CardContent>
