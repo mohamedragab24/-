@@ -71,7 +71,7 @@ export function CancelOfferDialog({
           description: `باقي ${days} يوم، بسبب تكرار الإلغاء.`,
         });
       } else {
-        toast({ title: "اتلغى الاستفهام", description: "العرض بقى «ملغي بواسطتك» والمستفهم هيتشعر بالإلغاء." });
+        toast({ title: "اتلغى الاستفهام" });
       }
       onOpenChange(false);
       onCancelled?.();
@@ -88,7 +88,7 @@ export function CancelOfferDialog({
         <DialogHeader>
           <DialogTitle className="text-2xl font-black text-right">إلغاء الاستفهام</DialogTitle>
           <DialogDescription className="text-right font-bold text-zinc-600">
-            الإلغاء بيتحسب في سجل الإلغاءات. ٥ إلغاءات في ٣٠ يوم بتوقف تقديم العروض ١٤ يوم.
+            ٥ إلغاءات في ٣٠ يوم بتوقف تقديم العروض ١٤ يوم.
           </DialogDescription>
         </DialogHeader>
 
@@ -114,13 +114,12 @@ export function CancelOfferDialog({
           </div>
 
           <div className="space-y-2">
-            <Label className="font-black">{reasonCode === "other" ? "اكتب السبب" : "تفاصيل (اختياري)"}</Label>
+            <Label className="font-black">{reasonCode === "other" ? "السبب" : "ملاحظة (اختياري)"}</Label>
             <Textarea
               value={reasonNote}
               onChange={(e) => setReasonNote(e.target.value)}
               maxLength={500}
               disabled={busy}
-              placeholder={reasonCode === "other" ? "اكتب سبب الإلغاء" : "أي تفاصيل تحب تضيفها"}
               className="min-h-[90px] rounded-xl"
             />
           </div>

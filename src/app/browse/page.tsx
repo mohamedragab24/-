@@ -126,7 +126,6 @@ export default function BrowseRequestsPage() {
       {cancelRestricted && (
         <div className="rounded-3xl border-2 border-amber-200 bg-amber-50 p-6 text-right space-y-1">
           <p className="font-black text-amber-900 text-lg">تقديم العروض مقفول مؤقتًا — باقي {restrictionDays} يوم، بسبب تكرار الإلغاء.</p>
-          <p className="font-bold text-amber-800 text-sm">تقدر تتصفح وتقرا الطلبات عادي، والتقديم بيرجع بعد المدة.</p>
         </div>
       )}
 

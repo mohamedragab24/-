@@ -92,7 +92,7 @@ export default function DeleteAccountPage() {
       const r: any = await httpsCallable(getFunctions(), "requestDeletionOtp")({ channel: "email" });
       setCodeSent(true);
       setCodeInfo(String(r.data?.sentTo || ""));
-      toast({ title: "بعتنالك كود التأكيد", description: "الكود صالح ١٠ دقائق." });
+      toast({ title: "بعتنالك كود التأكيد" });
     } catch (e: any) {
       const wrong = /wrong-password|invalid-credential/.test(String(e?.code || ""));
       const reauth = /reauth-required|أعد تسجيل الدخول/.test(String(e?.message || ""));
@@ -130,7 +130,7 @@ export default function DeleteAccountPage() {
       await httpsCallable(getFunctions(), "cancelDeletionRequest")({});
       setPending(false);
       setScheduledForMs(0);
-      toast({ title: "اتلغى طلب الحذف", description: "حسابك رجع شغال زي الأول." });
+      toast({ title: "اتلغى طلب الحذف" });
       runPreflight();
     } catch (e: any) {
       toast({ variant: "destructive", title: "تعذّر إلغاء الطلب", description: e?.message || "" });
@@ -183,7 +183,7 @@ export default function DeleteAccountPage() {
             <Clock /> الحساب مقفول وهيتحذف يوم {scheduledDate || "…"}
           </div>
           <p className="font-bold text-amber-900">
-            هيتحذف نهائيًا بعد {daysLeft} يوم. تقدر تلغي الطلب في أي وقت قبل الميعاد، وحسابك يرجع شغال زي الأول.
+            هيتحذف نهائيًا بعد {daysLeft} يوم.
           </p>
           <Button onClick={cancelRequest} disabled={cancelling} variant="outline" className="w-full h-12 rounded-xl font-black border-2">
             {cancelling ? <Loader2 className="animate-spin" /> : "إلغاء الطلب"}
@@ -205,7 +205,7 @@ export default function DeleteAccountPage() {
               {pre.canDelete && (
                 <div className="space-y-3">
                   <p className="font-bold text-zinc-600 text-sm">
-                    الحساب بيتقفل فورًا، وبيتحذف نهائيًا بعد {DELETION_DAYS} يوم، وتقدر تلغي الطلب في أي وقت خلال المدة.
+                    الحساب بيتقفل فورًا، وبيتحذف نهائيًا بعد {DELETION_DAYS} يوم.
                   </p>
                   {hasPassword && <Input type="password" placeholder="كلمة السر (للتأكيد)" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12 rounded-xl" />}
                   <Input placeholder={`اكتب: ${PHRASE}`} value={confirm} onChange={(e) => setConfirm(e.target.value)} className="h-12 rounded-xl" />
