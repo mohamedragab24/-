@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, FileCheck, Video, ClipboardList, Users, BadgeCent, Palette,
-  MessageCircle, Activity, Settings2, ChevronDown, ShieldAlert, Loader2
+  MessageCircle, Activity, Settings2, ChevronDown, ShieldAlert, Loader2, Menu, X
 } from "lucide-react";
 import { doc } from "firebase/firestore";
 import { cn } from "@/lib/utils";
@@ -71,6 +71,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (g) setOpen((o) => ({ ...o, [g.id]: true }));
   }, [pathname]);
 
+  // ٢٦ ديسمبر (بند محمد): على الموبايل القايمة الجانبية بتتقفل وبتتفتح بزر،
+  // عشان الصفحة تبقى شاشة واحدة. على الديسكتوب زي ما هو.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+
   // حارس المسار
   const needed: string | null = catalog.sectionForPath(pathname);
   const loading = isUserLoading || (!!user && (meLoading || claimStaff === null));
@@ -82,14 +87,34 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex h-[calc(100vh-64px)] bg-zinc-50 overflow-hidden" dir="rtl">
-      <aside className="w-72 bg-white border-l shadow-xl shrink-0 z-20 flex flex-col">
-        <div className="p-5 border-b bg-zinc-900 text-white">
+      {navOpen && (
+        <div
+          onClick={() => setNavOpen(false)}
+          className="lg:hidden fixed inset-0 bg-black/40 z-40"
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={cn(
+          "w-72 bg-white border-l shadow-xl shrink-0 z-50 flex-col",
+          navOpen ? "fixed inset-y-0 right-0 flex" : "hidden lg:flex",
+        )}
+      >
+        <div className="p-5 border-b bg-zinc-900 text-white relative">
           <h2 className="text-xl font-black flex items-center gap-2">
             <Settings2 className="text-primary" /> لوحة المسؤول
           </h2>
           <p className="text-[11px] text-zinc-400 font-bold mt-1">
             {isStaff ? `${(me as any)?.jobTitle || "أدمن"} · صلاحيات محدودة` : "صلاحيات كاملة"}
           </p>
+          <button
+            type="button"
+            onClick={() => setNavOpen(false)}
+            className="lg:hidden absolute top-3 left-3 h-8 w-8 grid place-items-center rounded-lg bg-white/10 text-white"
+            title="قفل القايمة"
+          >
+            <X size={16} />
+          </button>
         </div>
         <ScrollArea className="flex-1">
           <div className="p-3 space-y-1">
@@ -141,7 +166,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </ScrollArea>
       </aside>
 
-      <main className="flex-1 overflow-y-auto bg-zinc-100/50">
+      <main className="flex-1 min-w-0 overflow-y-auto bg-zinc-100/50">
+        {/* شريط الموبايل: زر فتح القايمة */}
+        <div className="lg:hidden sticky top-0 z-30 h-12 flex items-center gap-2 border-b bg-white px-3">
+          <button
+            type="button"
+            onClick={() => setNavOpen(true)}
+            className="h-9 w-9 grid place-items-center rounded-xl border text-zinc-700 hover:bg-zinc-50"
+            title="القائمة"
+          >
+            <Menu size={18} />
+          </button>
+          <span className="font-black text-sm text-zinc-800">لوحة المسؤول</span>
+        </div>
         <div className="max-w-7xl mx-auto pb-24">
           {loading ? (
             <div className="p-20 flex justify-center"><Loader2 className="animate-spin text-zinc-400" /></div>
