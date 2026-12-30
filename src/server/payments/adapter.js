@@ -40,7 +40,7 @@ class PaymentError extends Error {
 const orderNumberFor = (paymentId) => `FH-${Date.now().toString(36).toUpperCase()}-${String(paymentId).slice(0, 6).toUpperCase()}`;
 
 function appUrl() {
-  return String(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://fahemt.app').replace(/\/+$/, '');
+  return String(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.fahemt.online').replace(/\/+$/, '');
 }
 
 /** عميل نيّة دفع: يرجّع رابط الدفع الجاهز. */
