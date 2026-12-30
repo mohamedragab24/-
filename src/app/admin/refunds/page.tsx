@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 // #33: الحالات هي اللي بيكتبها السيرفر بالظبط — مفيش حالة مخترعة في الواجهة.
 const LABELS: Record<string, string> = {
   pending: "قيد المراجعة",
-  refunding: "بانتظار التنفيذ (7 أيام)",
+  refunding: "بانتظار التنفيذ",
   refunded: "مسترد",
   refund_failed: "فشل الاسترداد",
   rejected: "مرفوض",

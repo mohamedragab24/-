@@ -74,7 +74,7 @@ export default function AdminPoliciesPage() {
     <div className="p-6 md:p-10 max-w-3xl mx-auto space-y-6" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-3xl font-black">إعدادات السياسة</h1>
-        <p className="text-muted-foreground">كل المدد اللي بتُطبّق فعليًا على السيرفر — من مكان واحد، بدون نشر.</p>
+        <p className="text-muted-foreground">المدد اللي السيرفر بيطبّقها فعليًا.</p>
       </div>
       <Card className="rounded-3xl border-2"><CardContent className="p-6 space-y-5">
         {loading ? <p className="font-bold opacity-60">جارٍ التحميل…</p> : (

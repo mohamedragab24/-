@@ -110,7 +110,6 @@ export default function AdminMufahems() {
             onClick={syncAll}
             disabled={isUpdating}
             className="rounded-2xl h-12 font-black border-2"
-            title="يكتب مستند profiles العام لكل المفهمين (بيانات عرض عامة فقط)"
           >
             {isUpdating ? <Loader2 className="animate-spin ml-2 h-4 w-4" /> : <RefreshCw className="ml-2 h-4 w-4" />} مزامنة البروفايلات العامة
           </Button>

@@ -107,7 +107,7 @@ export default function AdminComplaintsPage() {
     <div className="p-6 md:p-10 space-y-8" dir="rtl">
       <div className="border-r-8 border-orange-500 pr-6">
         <h1 className="text-3xl font-black">الشكاوى على الجلسات</h1>
-        <p className="text-muted-foreground">مصدر واحد لكل شكوى برقم مرجعي واحد. كل فتح للشكوى أو للتسجيل بيتسجل باسم الأدمن ووقته.</p>
+        <p className="text-muted-foreground">شكاوى جلسات الاستفهام والمجموعات والواتساب في مكان واحد.</p>
       </div>
 
       <Card className="rounded-3xl border-2 p-5">
@@ -180,7 +180,7 @@ export default function AdminComplaintsPage() {
             <div className="bg-zinc-50 rounded-2xl p-4 text-sm font-bold whitespace-pre-wrap">{openRow?.text}</div>
             <div className="flex flex-wrap gap-3">
               <Button variant="outline" onClick={() => openRecording(openRow)}>شاهد التسجيل</Button>
-              <span className="text-xs font-bold text-zinc-400 self-center">الرابط صالح 15 دقيقة وبيتسجل سبب فتحه</span>
+              <span className="text-xs font-bold text-zinc-400 self-center">رابط مؤقت، وسبب فتحه بيتسجل</span>
             </div>
             {openRow?.status === "open" && (
               <>

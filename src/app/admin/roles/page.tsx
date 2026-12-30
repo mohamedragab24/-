@@ -262,7 +262,7 @@ export default function AdminRoles() {
                     </div>
                   )}
                   <p className="text-xs font-bold text-muted-foreground">
-                    الأقسام دي هي نفسها اللي القواعد و api/fn بيقروا منها، فأي قسم تشيله بيتقفل فعليًا.
+                    القسم اللي تشيله بيتقفل فعليًا.
                   </p>
                 </div>
 

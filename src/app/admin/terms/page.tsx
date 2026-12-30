@@ -33,7 +33,7 @@ export default function AdminTermsPage() {
     <div className="p-6 md:p-10 space-y-6" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-3xl font-black">سجل نسخ الشروط</h1>
-        <p className="text-muted-foreground">كل نسخة شروط لها تاريخ، وكل قبول بيتسجل باسم المستخدم ووقته.</p>
+        <p className="text-muted-foreground">النسخ المنشورة وقبول المستخدمين.</p>
       </div>
 
       {latest && (

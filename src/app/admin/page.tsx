@@ -188,11 +188,7 @@ export default function AdminDashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-r-8 border-primary pr-6">
         <div className="space-y-1 text-right">
           <h1 className="text-4xl md:text-5xl font-black font-headline text-zinc-900">نظرة عامة على النظام</h1>
-          <p className="text-muted-foreground text-lg font-bold">تحليل شامل للإحصائيات، المستخدمين، والإيرادات المالية في منصة فهمت.</p>
-        </div>
-        <div className="flex items-center gap-3 bg-primary/10 px-6 py-3 rounded-2xl shadow-sm border border-primary/10">
-          <Activity className="text-primary animate-pulse" />
-          <span className="font-bold text-primary">النظام يعمل بكفاءة عالية</span>
+          <p className="text-muted-foreground text-lg font-bold">أرقام المنصة والمستحقات.</p>
         </div>
       </div>
 

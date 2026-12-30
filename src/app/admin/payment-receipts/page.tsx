@@ -45,7 +45,7 @@ export default function AdminPaymentLedgerPage() {
     <div className="p-6 md:p-10 space-y-6" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-3xl font-black">تفاصيل عمليات الدفع</h1>
-        <p className="text-muted-foreground">سطر لكل عملية مؤكدة من دفتر المدفوعات: رقم عملية المزود ومرجع المنصة والمبلغ والحالة.</p>
+        <p className="text-muted-foreground">كل عملية مؤكدة من دفتر المدفوعات.</p>
       </div>
       <Card className="rounded-3xl border-2 p-4">
         <div className="flex flex-wrap gap-3">

@@ -194,7 +194,7 @@ export default function AdminFinance() {
       <div className="flex justify-between items-center border-r-8 border-purple-500 pr-6">
         <div className="space-y-1">
           <h1 className="text-4xl font-black font-headline">إدارة المالية</h1>
-          <p className="text-muted-foreground text-lg">المدفوعات والمستحقات — كل واحد خالصة ومعلقة.</p>
+          <p className="text-muted-foreground text-lg">مدفوعات ومستحقات، خالصة ومعلقة.</p>
         </div>
       </div>
 
@@ -216,7 +216,7 @@ export default function AdminFinance() {
               <div className="rounded-2xl bg-amber-50 p-4"><p className="text-xs font-black text-amber-700">مدفوعات معلقة</p><p className="text-2xl font-black">{paymentsPending} ج.م</p></div>
               <div className="rounded-2xl bg-zinc-50 p-4"><p className="text-xs font-black text-zinc-700">الإجمالي</p><p className="text-2xl font-black">{paymentsSettled + paymentsPending} ج.م</p></div>
             </div>
-            <p className="text-xs font-bold text-zinc-500">المصدر: دفتر المدفوعات (payments_ledger). تفاصيل كل عملية في «تفاصيل عمليات الدفع».</p>
+            <p className="text-xs font-bold text-zinc-500">المصدر: دفتر المدفوعات.</p>
           </Card>
         </TabsContent>
 
