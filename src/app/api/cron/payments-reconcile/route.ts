@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
+    ensureServerAdmin();
     const reconcile = await adapter.reconcilePending({ limit: 25 });
     const expire = await adapter.expireStalePayments({ olderThanMinutes: 90 });
     return NextResponse.json({ ok: true, reconcile, expire });

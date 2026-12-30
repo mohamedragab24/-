@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 import * as sessionLifecycle from "../session-lifecycle/route";
 import * as checkAppRelease from "../check-app-release/route";
 import * as supportEmailTest from "../support-email-test/route";
@@ -25,6 +26,8 @@ export async function GET(req: NextRequest) {
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+
+  try { ensureServerAdmin(); } catch (e: any) { console.error("[cron/tick6] admin init failed", e?.message || e); }
 
   const hour = new Date().getUTCHours();
   const forced = String(req.nextUrl.searchParams.get("job") || "").trim();
