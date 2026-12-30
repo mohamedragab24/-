@@ -120,19 +120,24 @@ async function resolveCharge({ service, refId, uid, meta = {}, currency = 'EGP' 
       const cs = await db.collection('coupons').doc(code).get();
       if (!cs.exists) throw new AmountError('invalid/coupon', 'كود الخصم غير صحيح');
       const cp = cs.data() || {};
-      const status = String(cp.status || 'active').toLowerCase();
-      if (!['active', 'enabled', 'valid'].includes(status)) throw new AmountError('invalid/coupon', 'كود الخصم مش مفعّل');
-      const rawExp = cp.expiryDate;
+      // شكل مستند اللوحة: active (bool) + amount + expiresAtMs + maxUses + usedCount
+      // والمرادفات القديمة مقبولة: status / value / expiryDate / usageLimit
+      const activeFlag = cp.active === true;
+      const status = String(cp.status || '').toLowerCase();
+      const statusOk = activeFlag || ['active', 'enabled', 'valid'].includes(status);
+      if (!statusOk || status === 'disabled') throw new AmountError('invalid/coupon', 'كود الخصم مش مفعّل');
+      const rawExp = cp.expiresAtMs != null ? cp.expiresAtMs : cp.expiryDate;
       const expMs = rawExp && typeof rawExp.toMillis === 'function' ? rawExp.toMillis()
         : (typeof rawExp === 'number' ? rawExp : (rawExp ? Date.parse(String(rawExp)) : 0));
       if (Number.isFinite(expMs) && expMs > 0 && Date.now() > expMs) throw new AmountError('invalid/coupon', 'كود الخصم انتهت صلاحيته');
       const usedBy = Array.isArray(cp.usedBy) ? cp.usedBy.map(String) : [];
       if (usedBy.includes(String(uid))) throw new AmountError('invalid/coupon', 'انت استخدمت الكود ده قبل كده');
-      const maxUses = Number(cp.maxUses || cp.usageLimit || 0);
+      const maxUsesRaw = cp.maxUses != null ? cp.maxUses : cp.usageLimit;
+      const maxUses = Number(maxUsesRaw || 0);
       const usedCount = Number(cp.usedCount || 0);
       if (maxUses > 0 && usedCount >= maxUses) throw new AmountError('invalid/coupon', 'الكود وصل حد الاستخدام');
       const type = String(cp.type || 'fixed').toLowerCase();
-      const value = Number(cp.value || 0);
+      const value = Number(cp.amount != null ? cp.amount : cp.value || 0);
       if (!(value > 0)) throw new AmountError('invalid/coupon', 'قيمة الخصم غير صحيحة');
       discountAmount = type === 'percent' ? round2(listPrice * Math.min(100, value) / 100) : round2(value);
       discountAmount = Math.min(discountAmount, listPrice);
