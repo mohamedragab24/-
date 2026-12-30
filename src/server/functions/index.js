@@ -1061,6 +1061,7 @@ Object.assign(exports, require('./finance-overview'));
 Object.assign(exports, require('./course-lessons'));
 Object.assign(exports, require('./direct-chat'));
 Object.assign(exports, require('./wallet-admin'));
+Object.assign(exports, require('./portfolio'));
 
 // notifyUser موجود كمساعد داخلي في session-shared (دالة عادية مش callable)، وObject.assign
 // بيحطها فوق نسخة admin-ops. بنعيد تصدير النسخة القابلة للنداء بعد كل الـObject.assign.

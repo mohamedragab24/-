@@ -51,8 +51,38 @@ exports.adminFinanceOverview = onCall(async (request) => {
     else if (st !== 'cancelled' && st !== 'reversed') earnPending += amt;
   }
 
+  // W-07: إجماليات الدفتر الثاني (المستحقات/الصرف/الاسترداد) — كلها من السيرفر
+  const [ledgerRows, payouts, refunds] = await Promise.all([
+    sumCollection('ledgerEntries'),
+    sumCollection('payoutRequests', 2000),
+    sumCollection('refundRequests', 2000),
+  ]);
+  let refundDue = 0; let held2 = 0; let avail = 0; let paidOut = 0;
+  for (const row of ledgerRows) {
+    const a = Number(row.amount || 0);
+    if (String(row.kind) === 'refund_due') { refundDue += a; continue; }
+    const st = String(row.status || '');
+    if (st === 'pending') held2 += a;
+    else if (st === 'available') avail += a;
+    else if (st === 'paid_out' || st === 'settled') paidOut += a;
+  }
+  let payoutPending = 0; let payoutApproved = 0; let payoutPaid = 0;
+  for (const r of payouts) {
+    const a = Number(r.amount || 0); const st = String(r.status || '');
+    if (st === 'requested' || st === 'pending') payoutPending += a;
+    else if (st === 'approved') payoutApproved += a;
+    else if (st === 'paid' || st === 'completed') payoutPaid += a;
+  }
+  let refundPending = 0;
+  for (const r of refunds) if (String(r.status) === 'pending') refundPending += Number(r.amount || 0);
+
   return {
     payments: { settled: round2(paySettled), pending: round2(payPending), total: round2(paySettled + payPending) },
+    ledger: {
+      held: round2(held2), available: round2(avail), paidOut: round2(paidOut), refundDue: round2(refundDue),
+      payouts: { pending: round2(payoutPending), approved: round2(payoutApproved), paid: round2(payoutPaid) },
+      refundsPending: round2(refundPending),
+    },
     earnings: { settled: round2(earnSettled), pending: round2(earnPending), total: round2(earnSettled + earnPending) },
     counts: { ledgerRows: ledger.length, paymentsRows: payments.length, earningsRows: earnings.length },
     generatedAtMs: Date.now(),
