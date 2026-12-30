@@ -4,19 +4,17 @@
 import { useMemo, useState } from "react";
 import { isMasterAdminEmail } from "@/server/master-admins";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
-import { collection, query, where, getDocs, doc, getDoc, orderBy, limit } from "firebase/firestore";
+import { collection, query, where, doc, orderBy, limit } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BadgeCent, Download, Plus, Search, CheckCircle2, XCircle, Wallet, MinusCircle } from "lucide-react";
+import { BadgeCent, Download, CheckCircle2, XCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -24,13 +22,6 @@ export default function AdminFinance() {
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
-  const [searchId, setSearchId] = useState("");
-  const [targetUser, setTargetUser] = useState<any>(null);
-  const [amount, setAmount] = useState("");
-  const [actionType, setActionType] = useState<'deposit' | 'withdrawal'>('deposit');
-  const [paymentMethod, setPaymentMethod] = useState('');
-  const [reason, setReason] = useState('');
-  
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [selectedPayout, setSelectedPayout] = useState<any>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -67,61 +58,6 @@ export default function AdminFinance() {
   const pendingPayouts = rawPending?.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   const completedPayouts = rawCompleted?.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   const rejectedPayouts = rawRejected?.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-
-  const handleSearch = async () => {
-    if (!firestore || !searchId.trim()) {
-      toast({ variant: "destructive", title: "تنبيه", description: "يرجى إدخال البريد الإلكتروني أو المعرف للبحث." });
-      return;
-    }
-    
-    setTargetUser(null);
-    try {
-      const usersRef = collection(firestore, "users");
-      const q = query(usersRef, where("email", "==", searchId.trim()));
-      const snap = await getDocs(q);
-      
-      if (!snap.empty) {
-        setTargetUser({ ...snap.docs[0].data(), id: snap.docs[0].id });
-      } else {
-        const userRef = doc(firestore, "users", searchId.trim());
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          setTargetUser({ ...userSnap.data(), id: userSnap.id });
-        } else {
-          toast({ variant: "destructive", title: "خطأ", description: "عذراً، هذا المستخدم غير موجود." });
-        }
-      }
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "حدث خطأ أثناء محاولة البحث." });
-    }
-  };
-
-  const handleManualAction = async () => {
-    if (!firestore || !targetUser || !amount || !reason.trim() || (actionType === 'deposit' && !paymentMethod)) {
-      toast({ variant: 'destructive', title: 'بيانات ناقصة', description: 'اكتب السبب واختر وسيلة الدفع عند الإضافة.' });
-      return;
-    }
-    try {
-      const numAmount = Number(amount);
-      if (!Number.isFinite(numAmount) || numAmount <= 0) throw new Error("invalid_amount");
-      const { firebaseApp } = initializeFirebase();
-      const fn = httpsCallable(getFunctions(firebaseApp, "us-central1"), "adminAdjustWallet");
-      await fn({
-        userId: targetUser.id,
-        amount: numAmount,
-        action: actionType,
-        details: reason.trim(), paymentMethod: actionType === 'deposit' ? paymentMethod : 'admin_adjustment',
-      });
-      toast({ title: "تمت العملية!", description: `تم تحديث رصيد ${targetUser.fullName || targetUser.name || targetUser.email} بنجاح.` });
-      setAmount("");
-      setReason("");
-      setPaymentMethod("");
-      setTargetUser(null);
-      setSearchId("");
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تنفيذ العملية المالية." });
-    }
-  };
 
   const [receiptPayout, setReceiptPayout] = useState<any>(null);
   // #23: إجماليات المدفوعات من دفتر المدفوعات
@@ -252,7 +188,7 @@ export default function AdminFinance() {
         <DialogContent dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-right text-2xl font-black">رفض طلب السحب</DialogTitle>
-            <DialogDescription className="text-right">يرجى كتابة سبب الرفض، سيتم إخطار المستخدم وإعادة الرصيد له.</DialogDescription>
+            <DialogDescription className="text-right">اكتب سبب الرفض. المستخدم بيتبلّغ، والمبلغ يرجع لمستحقاته.</DialogDescription>
           </DialogHeader>
           <div className="py-6">
             <Label className="font-bold mb-2 block">سبب الرفض</Label>
