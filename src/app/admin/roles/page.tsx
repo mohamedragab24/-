@@ -65,7 +65,7 @@ export default function AdminRoles() {
         await updateDoc(doc(firestore!, "users", newUid), {
           isAdmin: true,
           isStaff: !newAdminFull,
-          staffSections: newAdminFull ? [] : newAdminSections,
+          staffSections: newAdminFull ? deleteField() : newAdminSections,
           adminPermissions: deleteField(),
         });
       }
@@ -159,7 +159,7 @@ export default function AdminRoles() {
       await updateDoc(doc(firestore, "users", target.id), {
         isAdmin: isNowAdmin,
         isStaff: isNowAdmin ? !fullAdmin : false,
-        staffSections: isNowAdmin && !fullAdmin ? sections : [],
+        staffSections: isNowAdmin && !fullAdmin ? sections : deleteField(),
         adminPermissions: deleteField(),
       });
 

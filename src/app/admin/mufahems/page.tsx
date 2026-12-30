@@ -12,9 +12,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Search, UserMinus, UserCheck, Eye, ShieldCheck, ShieldOff, Mail, Phone, Calendar, Clock, Fingerprint, Loader2, ExternalLink, RefreshCw } from "lucide-react";
+import { Search, Eye, ShieldCheck, ShieldOff, Mail, Phone, Calendar, Clock, Fingerprint, Loader2, ExternalLink, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { syncPublicProfile, publicProfileHref } from "@/lib/public-profile";
@@ -22,7 +21,6 @@ import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 export default function AdminMufahems() {
   const firestore = useFirestore();
-  const actor = useAdminActor();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedUser, setSelectedUser] = useState<any>(null);
@@ -46,42 +44,6 @@ export default function AdminMufahems() {
       || String(u.id || "").toLowerCase().includes(__t)
       || (__digits.length >= 3 && String(u.phoneNumber || u.phone || "").replace(/\D/g, "").includes(__digits));
   });
-
-  const handleStatusChange = async (userId: string, currentStatus: string) => {
-    const newStatus = currentStatus === 'blocked' ? 'active' : 'blocked';
-    try {
-      await updateDoc(doc(firestore!, "users", userId), { status: newStatus });
-      toast({ title: "تم التحديث", description: `تم تغيير حالة المستخدم إلى ${newStatus === 'active' ? 'نشط' : 'محظور'}` });
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تحديث حالة المستخدم" });
-    }
-  };
-
-  const toggleVerification = async (user: any) => {
-    if (!firestore) return;
-    setIsUpdating(true);
-    const newStatus = !user.isVerified;
-    try {
-      await updateDoc(doc(firestore, "users", user.id), { 
-        isVerified: newStatus,
-        verificationStatus: newStatus ? 'verified' : 'none'
-      });
-      
-      await logAdminActivity(firestore, actor, {
-        action: newStatus ? 'verify_user' : 'unverify_user',
-        targetUserId: user.id,
-        targetUserName: (user as any).fullName,
-        details: `توثيق يدوي من قائمة المفهمين`
-      });
-
-      setSelectedUser({ ...user, isVerified: newStatus });
-      toast({ title: newStatus ? "تم التوثيق" : "تم إلغاء التوثيق" });
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ" });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
 
   // #10-ج: تقييد الإلغاءات — المصدر الوحيد map واحد على users/{uid} اسمه istifhamCancelRestriction
   // { active, count, sinceMs, untilMs, type, liftedAtMs, liftedBy }. القيم أرقام milliseconds مش Timestamp.
@@ -239,14 +201,6 @@ export default function AdminMufahems() {
                         <ShieldOff className="h-5 w-5" />
                       </Button>
                     )}
-                    <Button 
-                      variant={u.status === 'blocked' ? 'default' : 'destructive'} 
-                      size="icon" 
-                      onClick={() => handleStatusChange(u.id, u.status)}
-                      className="rounded-xl h-10 w-10 shadow-lg"
-                    >
-                      {u.status === 'blocked' ? <UserCheck className="h-5 w-5" /> : <UserMinus className="h-5 w-5" />}
-                    </Button>
                     {!(u.isAdmin || u.role === "admin") && <DeleteUserButton uid={u.id} name={u.fullName} compact />}
                   </div>
                 </TableCell>
@@ -314,17 +268,6 @@ export default function AdminMufahems() {
                 </div>
               )}
 
-              <Button 
-                onClick={() => toggleVerification(selectedUser)} 
-                disabled={isUpdating}
-                className={`w-full h-16 rounded-2xl font-black text-xl shadow-lg transition-all ${
-                  selectedUser.isVerified 
-                    ? "bg-red-50 text-red-600 border-2 border-red-200" 
-                    : "bg-blue-600 text-white"
-                }`}
-              >
-                {isUpdating ? <Loader2 className="animate-spin" /> : (selectedUser.isVerified ? "إلغاء شارة التوثيق" : "توثيق الحساب يدوياً")}
-              </Button>
               <DeleteUserButton uid={selectedUser.id} name={selectedUser.fullName} onDeleted={() => setSelectedUser(null)} />
             </div>
           )}

@@ -39,7 +39,6 @@ import { syncPublicProfile } from "@/lib/public-profile";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { updateDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
-import { ScrollArea } from "@/components/ui/scroll-area";
 
 export default function AdminApprovals() {
   const { user } = useUser();
@@ -47,17 +46,6 @@ export default function AdminApprovals() {
   const { toast } = useToast();
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedIstifham, setSelectedIstifham] = useState<any>(null);
-  const [selectedVerification, setSelectedVerification] = useState<any>(null);
-  const [idDocs, setIdDocs] = useState<any>(null);
-  useEffect(() => {
-    setIdDocs(null);
-    if (!selectedVerification?.id) return;
-    let live = true;
-    httpsCallable(getFunctions(), "adminGetIdentityDocs")({ uid: selectedVerification.id })
-      .then((r: any) => { if (live) setIdDocs(r?.data || {}); })
-      .catch(() => { if (live) setIdDocs({}); });
-    return () => { live = false; };
-  }, [selectedVerification?.id]);
 
   const userRef = useMemoFirebase(() => {
     if (!firestore || !user?.uid) return null;
@@ -79,14 +67,8 @@ export default function AdminApprovals() {
     return query(collection(firestore, "istifhams"), where("status", "==", "pending_approval"));
   }, [firestore, canReadApprovals]);
 
-  const identityQuery = useMemoFirebase(() => {
-    if (!firestore || !canReadApprovals) return null;
-    return query(collection(firestore, "users"), where("verificationStatus", "==", "pending"), limit(500));
-  }, [firestore, canReadApprovals]);
-
   const { data: profiles, isLoading: profilesLoading } = useCollection(profilesQuery);
   const { data: istifhams, isLoading: istifhamsLoading } = useCollection(istifhamsQuery);
-  const { data: verifications, isLoading: verificationsLoading } = useCollection(identityQuery);
 
   const handleApproveProfile = (u: any) => {
     if (!firestore) return;
@@ -188,50 +170,6 @@ export default function AdminApprovals() {
 
     toast({ variant: "destructive", title: "تم الرفض", description: "تم إلغاء طلب الاستفهام." });
     setSelectedIstifham(null);
-  };
-
-  const handleApproveIdentity = (u: any) => {
-    if (!firestore) return;
-    const uRef = doc(firestore, "users", u.id);
-    updateDocumentNonBlocking(uRef, { 
-      isVerified: true, 
-      verificationStatus: 'verified',
-      verifiedAt: new Date().toISOString()
-    });
-    
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: u.id,
-      title: "تم توثيق هويتك بنجاح!",
-      message: "مبروك! تم التحقق من هويتك وحصلت على شارة التوثيق في فهمت.",
-      type: "verification_success",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-
-    toast({ title: "تم التوثيق!", description: "تم منح المستخدم شارة التوثيق." });
-    setSelectedVerification(null);
-  };
-
-  const handleRejectIdentity = (u: any) => {
-    if (!firestore) return;
-    const uRef = doc(firestore, "users", u.id);
-    updateDocumentNonBlocking(uRef, { 
-      verificationStatus: 'rejected',
-      idCardFront: null,
-      idCardBack: null
-    });
-    
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: u.id,
-      title: "فشل توثيق الهوية",
-      message: "عذراً، لم نتمكن من قبول وثائق الهوية المرفوعة. يرجى المحاولة بصور أوضح.",
-      type: "verification_failed",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
-
-    toast({ variant: "destructive", title: "تم الرفض", description: "تم رفض وثائق الهوية." });
-    setSelectedVerification(null);
   };
 
   if (!canReadApprovals && adminProfile) {
@@ -397,44 +335,6 @@ export default function AdminApprovals() {
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* مودال مراجعة وثائق الهوية */}
-      <Dialog open={!!selectedVerification} onOpenChange={() => setSelectedVerification(null)}>
-        <DialogContent className="sm:max-w-[800px] rounded-[3.5rem] p-0 overflow-hidden border-none shadow-2xl" dir="rtl">
-          <DialogHeader className="p-8 border-b bg-zinc-900 text-white flex flex-row justify-between items-center">
-            <div>
-              <DialogTitle className="text-right text-3xl font-black flex items-center gap-3">
-                <ShieldCheck className="text-primary h-10 w-10" /> مراجعة وثائق الهوية
-              </DialogTitle>
-              <DialogDescription className="text-right text-zinc-400 font-bold">
-                المستخدم: {selectedVerification?.fullName}
-              </DialogDescription>
-            </div>
-          </DialogHeader>
-          <ScrollArea className="max-h-[75vh]">
-            <div className="p-8 space-y-10">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="space-y-4 text-right">
-                  <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الأمامي (Front)</Label>
-                  <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {(idDocs?.front || selectedVerification?.idCardFront) ? <img src={idDocs?.front || selectedVerification.idCardFront} className="w-full h-full object-cover" alt="ID Front" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
-                  </div>
-                </div>
-                <div className="space-y-4 text-right">
-                  <Label className="font-black text-lg border-r-4 border-primary pr-3 block">الوجه الخلفي (Back)</Label>
-                  <div className="aspect-[1.6/1] bg-zinc-100 rounded-[2.5rem] overflow-hidden border-4 border-white shadow-2xl">
-                    {(idDocs?.back || selectedVerification?.idCardBack) ? <img src={idDocs?.back || selectedVerification.idCardBack} className="w-full h-full object-cover" alt="ID Back" /> : <div className="w-full h-full flex items-center justify-center text-zinc-400">لم ترفع</div>}
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-6 pt-4 pb-6">
-                <Button onClick={() => handleApproveIdentity(selectedVerification)} className="h-20 rounded-[2rem] bg-green-600 hover:bg-green-700 font-black text-2xl text-white shadow-2xl transition-all">اعتماد التوثيق</Button>
-                <Button onClick={() => handleRejectIdentity(selectedVerification)} variant="destructive" className="h-20 rounded-[2rem] font-black text-2xl shadow-2xl transition-all">رفض الطلب</Button>
-              </div>
-            </div>
-          </ScrollArea>
         </DialogContent>
       </Dialog>
     </div>

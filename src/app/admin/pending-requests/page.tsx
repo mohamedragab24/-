@@ -1,8 +1,9 @@
 
 "use client";
 
-import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, doc, updateDoc } from "firebase/firestore";
+import { useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from "@/firebase";
+import { collection, query, where, doc } from "firebase/firestore";
+import { isMasterEmail } from "@/server/master-admins";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,8 +26,14 @@ import { Label } from "@/components/ui/label";
 
 export default function AdminPendingRequests() {
   const firestore = useFirestore();
+  const { user } = useUser();
   const { toast } = useToast();
   const [selectedIstifham, setSelectedIstifham] = useState<any>(null);
+
+  // N1: الصفحة تفحص صلاحية الأدمن قبل العرض (القرار مش لأي مستخدم)
+  const meRef = useMemoFirebase(() => (firestore && user?.uid ? doc(firestore, "users", user.uid) : null), [firestore, user?.uid]);
+  const { data: me, isLoading: meLoading } = useDoc(meRef);
+  const canDecide = !!me?.isAdmin || isMasterEmail(user?.email);
 
   const istifhamsQuery = useMemoFirebase(() => {
     if (!firestore) return null;
@@ -38,34 +45,8 @@ export default function AdminPendingRequests() {
 
   const { data: istifhams, isLoading } = useCollection(istifhamsQuery);
 
-  const handleApprove = async (id: string) => {
-    if (!firestore) return;
-    try {
-      const reqRef = doc(firestore, "istifhams", id);
-      await updateDoc(reqRef, { 
-        status: "active",
-        approvedAt: new Date().toISOString()
-      });
-      
-      toast({ title: "تم النشر بنجاح", description: "الاستفهام متاح الآن لكافة المفهمين." });
-      setSelectedIstifham(null);
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تنفيذ العملية" });
-    }
-  };
-
-  const handleReject = async (id: string) => {
-    if (!firestore) return;
-    try {
-      const reqRef = doc(firestore, "istifhams", id);
-      await updateDoc(reqRef, { status: "canceled" });
-      
-      toast({ variant: "destructive", title: "تم الرفض", description: "تم إلغاء الطلب ولن يظهر في المنصة." });
-      setSelectedIstifham(null);
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تنفيذ العملية" });
-    }
-  };
+  if (meLoading) return <div className="p-20 text-center font-black animate-pulse">جارٍ التحقق من الصلاحيات...</div>;
+  if (!canDecide) return <div className="p-20 text-center font-black opacity-40 text-2xl">الصفحة دي للأدمن.</div>;
 
   return (
     <div className="p-6 md:p-10 space-y-10" dir="rtl">
@@ -93,9 +74,11 @@ export default function AdminPendingRequests() {
               <Button variant="outline" onClick={() => setSelectedIstifham(ist)} className="h-14 px-8 font-black rounded-2xl border-2">
                 <Eye className="ml-2 h-5 w-5" /> مراجعة التفاصيل
               </Button>
-              <Button onClick={() => handleApprove(ist.id)} className="bg-green-600 hover:bg-green-700 h-14 px-8 font-black rounded-2xl shadow-lg text-white">
-                <CheckCircle2 className="ml-2 h-5 w-5" /> موافقة ونشر
-              </Button>
+              <a href="/admin/approvals">
+                <Button variant="outline" className="h-14 px-8 font-black rounded-2xl border-2">
+                  <CheckCircle2 className="ml-2 h-5 w-5" /> القرار من مركز الاعتماد
+                </Button>
+              </a>
             </div>
           </Card>
         ))}
@@ -140,8 +123,9 @@ export default function AdminPendingRequests() {
               </div>
 
               <div className="grid grid-cols-2 gap-4 pt-6">
-                <Button onClick={() => handleApprove(selectedIstifham.id)} className="h-16 rounded-2xl bg-green-600 hover:bg-green-700 font-black text-xl shadow-xl text-white">موافقة ونشر الآن</Button>
-                <Button onClick={() => handleReject(selectedIstifham.id)} variant="destructive" className="h-16 rounded-2xl font-black text-xl shadow-xl">رفض الطلب</Button>
+                <a href="/admin/approvals" className="contents">
+                  <Button className="h-16 rounded-2xl bg-green-600 hover:bg-green-700 font-black text-xl shadow-xl text-white col-span-2">القرار من مركز الاعتماد</Button>
+                </a>
               </div>
             </div>
           )}

@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, doc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, query, where, doc, updateDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -43,14 +43,15 @@ export default function AdminPortfolioApprovals() {
     setSelectedItem(null);
   };
 
+  // #7: الحذف في «الرقابة على المنشور» بس — هنا قرار قبول/رفض
   const handleReject = async (id: string) => {
     if (!firestore) return;
     try {
-      await deleteDoc(doc(firestore, "portfolio", id));
-      toast({ variant: "destructive", title: "تم رفض وحذف العمل" });
+      await updateDoc(doc(firestore, "portfolio", id), { status: "rejected" });
+      toast({ variant: "destructive", title: "اترفض العمل" });
       setSelectedItem(null);
     } catch (e) {
-      toast({ variant: "destructive", title: "خطأ في الحذف" });
+      toast({ variant: "destructive", title: "تعذر الرفض" });
     }
   };
 
