@@ -50,8 +50,8 @@ export function CancelOfferDialog({
   const submit = async () => {
     if (!requestId) return;
     const note = reasonNote.trim();
-    if (reasonCode === "other" && !note) {
-      toast({ variant: "destructive", title: "اكتب السبب", description: "لما تختار «سبب آخر» لازم تكتب السبب في السطر." });
+    if (reasonCode === "other" && note.length < 10) {
+      toast({ variant: "destructive", title: "اكتب السبب", description: "لما تختار «سبب آخر» اكتب ١٠ حروف على الأقل." });
       return;
     }
     setBusy(true);

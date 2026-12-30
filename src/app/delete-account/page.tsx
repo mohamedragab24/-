@@ -86,6 +86,8 @@ export default function DeleteAccountPage() {
       if (hasPassword) {
         if (!password) { toast({ variant: "destructive", title: "اكتب كلمة السر" }); setBusy(false); return; }
         await reauthenticateWithCredential(auth.currentUser as any, EmailAuthProvider.credential(auth.currentUser!.email!, password));
+        // توكن جديد بعد إعادة الدخول، وإلا السيرفر بيشوف auth_time قديم ويطلب إعادة تسجيل دخول تاني
+        await auth.currentUser!.getIdToken(true);
       }
       const r: any = await httpsCallable(getFunctions(), "requestDeletionOtp")({ channel: "email" });
       setCodeSent(true);
@@ -107,6 +109,7 @@ export default function DeleteAccountPage() {
     if (!code.trim()) { toast({ variant: "destructive", title: "اكتب كود التأكيد" }); return; }
     setBusy(true);
     try {
+      await getAuth().currentUser?.getIdToken(true);
       const r: any = await httpsCallable(getFunctions(), "confirmDeletionRequest")({ code: code.trim() });
       const ms = Number(r.data?.scheduledForMs || 0);
       setScheduledForMs(ms);
