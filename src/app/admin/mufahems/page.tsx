@@ -5,14 +5,14 @@ import { useState } from "react";
 import { DeleteUserButton } from "@/components/admin/delete-user";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, doc, updateDoc, addDoc } from "firebase/firestore";
+import { collection, query, where, doc, updateDoc, addDoc, deleteField } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Search, UserMinus, UserCheck, Eye, ShieldCheck, Mail, Phone, Calendar, Clock, Fingerprint, Loader2, ExternalLink, RefreshCw } from "lucide-react";
+import { Search, UserMinus, UserCheck, Eye, ShieldCheck, ShieldOff, Mail, Phone, Calendar, Clock, Fingerprint, Loader2, ExternalLink, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -77,6 +77,44 @@ export default function AdminMufahems() {
       toast({ title: newStatus ? "تم التوثيق" : "تم إلغاء التوثيق" });
     } catch (e) {
       toast({ variant: "destructive", title: "خطأ" });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  // #10-ج: تقييد الإلغاءات — السيرفر بيكتب offersBlockedUntil (Timestamp) وcancellations30d،
+  // والصفحة بتعرض البادج وبتسمح للأدمن يرفع التقييد. الرفع بيشيل الحقول اللي السيرفر بيقراها.
+  const untilOf = (v: any): Date | null => {
+    if (!v) return null;
+    const d = typeof v?.toDate === "function" ? v.toDate() : new Date(v);
+    return isNaN(d.getTime()) ? null : d;
+  };
+  const blockedUntil = (u: any): Date | null => {
+    const d = untilOf(u?.offersBlockedUntil);
+    return d && d.getTime() > Date.now() ? d : null;
+  };
+  const daysLeft = (d: Date) => Math.max(1, Math.ceil((d.getTime() - Date.now()) / 86400000));
+
+  const liftRestriction = async (u: any) => {
+    if (!firestore) return;
+    setIsUpdating(true);
+    try {
+      await updateDoc(doc(firestore, "users", u.id), {
+        offersBlockedUntil: deleteField(),
+        offersBlockedAt: deleteField(),
+        offersBlockedReason: deleteField(),
+        offersRestrictionLiftedAt: new Date().toISOString(),
+      });
+      await logAdminActivity(firestore, actor, {
+        action: 'lift_offer_restriction',
+        targetUserId: u.id,
+        targetUserName: u.fullName,
+        details: 'رفع تقييد تقديم العروض من صفحة المفهمين'
+      });
+      setSelectedUser((cur: any) => (cur && cur.id === u.id ? { ...cur, offersBlockedUntil: null } : cur));
+      toast({ title: "اترفع التقييد", description: u.fullName });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر رفع التقييد", description: e?.message });
     } finally {
       setIsUpdating(false);
     }
@@ -161,9 +199,16 @@ export default function AdminMufahems() {
                 </TableCell>
                 <TableCell className="font-bold">{u.phoneNumber}</TableCell>
                 <TableCell>
-                  <Badge className={`px-4 py-1.5 rounded-xl font-black ${u.status === 'blocked' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
-                    {u.status === 'blocked' ? 'محظور' : 'نشط'}
-                  </Badge>
+                  <div className="flex flex-col items-start gap-2">
+                    <Badge className={`px-4 py-1.5 rounded-xl font-black ${u.status === 'blocked' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
+                      {u.status === 'blocked' ? 'محظور' : 'نشط'}
+                    </Badge>
+                    {blockedUntil(u) && (
+                      <Badge className="px-3 py-1 rounded-xl font-black bg-amber-100 text-amber-800">
+                        متقيّد · {daysLeft(blockedUntil(u) as Date)} يوم
+                      </Badge>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className="px-8 text-left">
                   <div className="flex items-center justify-end gap-3">
@@ -191,6 +236,18 @@ export default function AdminMufahems() {
                     >
                       <Eye className="h-5 w-5" />
                     </Button>
+                    {blockedUntil(u) && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => liftRestriction(u)}
+                        disabled={isUpdating}
+                        title="رفع تقييد العروض"
+                        className="rounded-xl h-10 w-10 border-2 border-amber-300 text-amber-700"
+                      >
+                        <ShieldOff className="h-5 w-5" />
+                      </Button>
+                    )}
                     <Button 
                       variant={u.status === 'blocked' ? 'default' : 'destructive'} 
                       size="icon" 
@@ -248,6 +305,20 @@ export default function AdminMufahems() {
                   </a>
                   <Button variant="outline" onClick={() => syncOne(selectedUser)} className="flex-1 h-12 rounded-2xl font-black border-2">
                     <RefreshCw className="ml-2 h-4 w-4" /> تحديث البروفايل العام
+                  </Button>
+                </div>
+              )}
+
+              {blockedUntil(selectedUser) && (
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-5 space-y-3">
+                  <p className="font-black text-amber-900">
+                    متقيّد من تقديم العروض · فاضل {daysLeft(blockedUntil(selectedUser) as Date)} يوم
+                  </p>
+                  <p className="text-sm font-bold text-amber-800">
+                    إلغاءات آخر ٣٠ يوم: {Number(selectedUser.cancellations30d || 0)}
+                  </p>
+                  <Button onClick={() => liftRestriction(selectedUser)} disabled={isUpdating} className="w-full h-12 rounded-2xl font-black bg-amber-600 hover:bg-amber-700">
+                    <ShieldOff className="ml-2 h-4 w-4" /> رفع التقييد
                   </Button>
                 </div>
               )}
