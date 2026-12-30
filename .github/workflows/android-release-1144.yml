@@ -1,0 +1,57 @@
+name: Set android release 1.1.144
+
+# مؤقت — تسجيل إصدار أندرويد 1.1.144 على المنصة + خريطة apks في appReleases/android.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Register release with the platform
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET:-}" ]; then echo "CRON_SECRET مش مضبوط"; exit 1; fi
+          body=$(jq -n '{
+            platform: "android",
+            version: "1.1.144",
+            versionCode: 3144,
+            sourceUrl: "https://github.com/mohamedragab24/mp42/releases/download/build-144/fahemt-arm64-v8a-release.apk",
+            notes: "تحديث فهمت 1.1.144 لأندرويد"
+          }')
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' -X POST "https://www.fahemt.online/api/releases/app" \
+            -H "Authorization: Bearer $CRON_SECRET" -H 'Content-Type: application/json' -d "$body")
+          echo "HTTP $code"; cat /tmp/resp.json; echo
+          test "$code" = "200"
+
+      - name: Merge per-ABI map into appReleases/android
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null 2>&1
+          node - <<'NODE'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.SA)) });
+          const apks = {
+            'arm64-v8a': {
+              url: 'https://fahmny-r2.mohamedragabewiess.workers.dev/apps/android/fahemt-1.1.144-arm64-v8a.apk',
+              size: 75807525,
+              sha256: 'a2566db17a2550d75f635d1d8d02614685f5beccb200520fc4bd4a3a81f0874b',
+              name: 'fahemt-arm64-v8a-release.apk',
+            },
+            'armeabi-v7a': {
+              url: 'https://fahmny-r2.mohamedragabewiess.workers.dev/apps/android/fahemt-1.1.144-armeabi-v7a.apk',
+              size: 63613761,
+              sha256: 'd4fd2b7d2871304e38ab9cd6ebb4eb68a594b2c0ab1e2c2a2872a55fd7df36a7',
+              name: 'fahemt-armeabi-v7a-release.apk',
+            },
+          };
+          admin.firestore().collection('appReleases').doc('android')
+            .set({ apks, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })
+            .then(() => { console.log('apks merged'); process.exit(0); })
+            .catch((e) => { console.error(e); process.exit(1); });
+          NODE
