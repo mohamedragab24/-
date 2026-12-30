@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { isMasterAdminEmail } from "@/server/master-admins";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
 import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
@@ -41,7 +42,7 @@ export default function AdminFinance() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const isMasterAdmin = isMasterAdminEmail(user?.email);
   const canReadFinance = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingPayoutQuery = useMemoFirebase(() => {

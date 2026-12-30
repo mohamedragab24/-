@@ -9,11 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 
+// #33: الحالات هي اللي بيكتبها السيرفر بالظبط — مفيش حالة مخترعة في الواجهة.
 const LABELS: Record<string, string> = {
-  pending: "قيد المراجعة", approved: "مقبول", rejected: "مرفوض", refunding: "جارٍ الاسترداد", refunded: "مسترد", refund_failed: "فشل الاسترداد",
+  pending: "قيد المراجعة",
+  refunding: "بانتظار التنفيذ (7 أيام)",
+  refunded: "مسترد",
+  refund_failed: "فشل الاسترداد",
+  rejected: "مرفوض",
 };
 
-/** طلبات إلغاء الاشتراك واسترداد المبلغ خلال 24 ساعة. المحفظة تُسترد تلقائيًا؛ الوسائل الخارجية تُنفَّذ يدويًا ثم تُؤكَّد هنا. */
+/** طلبات الاسترداد: كل رد بيتم بذات وسيلة الدفع خلال 7 أيام، والتأكيد بإيصال أو رقم عملية. */
 export default function AdminRefunds() {
   const firestore = useFirestore();
   const { toast } = useToast();

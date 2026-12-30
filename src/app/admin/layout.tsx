@@ -14,13 +14,15 @@ import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 // كتالوج الأقسام مشترك مع السيرفر (src/server/admin-sections.js)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const catalog = require("@/server/admin-sections.js");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { MASTER_ADMIN_EMAILS } = require("@/server/master-admins.js");
 
 const GROUP_ICONS: Record<string, any> = {
   home: LayoutDashboard, approvals: FileCheck, complaints: Video, orders: ClipboardList,
   users: Users, finance: BadgeCent, content: Palette, support: MessageCircle, system: Activity,
 };
 
-const MASTER_EMAILS = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"];
+const MASTER_EMAILS = MASTER_ADMIN_EMAILS;
 
 /**
  * تخطيط لوحة التحكم: قائمة مجمّعة منطقيًا (قابلة للطي) + فلترة حسب صلاحيات الأدمن المحدود.

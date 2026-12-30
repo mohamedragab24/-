@@ -173,10 +173,10 @@ export default function AdminAllRequests() {
                   <CreditCard size={20} className="text-primary" /> تفاصيل الدفع والعملية
                 </h5>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <DetailBox icon={Hash} label="رقم الفاتورة" value={selectedRequest?.invoiceNumber || "INV-8821"} />
-                  <DetailBox icon={CreditCard} label="وسيلة الدفع" value="محفظة الموقع (خصم مباشر)" />
+                  <DetailBox icon={Hash} label="رقم العملية" value={selectedRequest?.transactionRef || selectedRequest?.invoiceNumber || "—"} />
+                  <DetailBox icon={CreditCard} label="وسيلة الدفع" value={selectedRequest?.paymentMethod || selectedRequest?.method || "—"} />
                   <DetailBox icon={Clock} label="وقت الدفع" value={selectedRequest?.paidAt ? new Date(selectedRequest.paidAt).toLocaleString('ar-EG') : "مسجل"} />
-                  <DetailBox icon={CheckCircle2} label="حالة العملية" value="مكتملة وناجحة" color="text-green-600" />
+                  <DetailBox icon={CheckCircle2} label="حالة العملية" value={selectedRequest?.status === "completed" ? "مكتملة" : selectedRequest?.status || "—"} color="text-green-600" />
                 </div>
               </div>
             )}

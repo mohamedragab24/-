@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isMasterAdminEmail } from "@/server/master-admins";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { collection, query, where, getDocs, doc, orderBy, limit } from "firebase/firestore";
 import { useRouter } from "next/navigation";
@@ -73,7 +74,7 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
-    const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+    const isMasterAdmin = isMasterAdminEmail(user?.email);
     if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
       router.push("/");
     }
@@ -114,7 +115,16 @@ export default function AdminDashboard() {
           }
         });
 
-        const platformRevenue = totalVolume * 0.2;
+        // #20: مفيش أي حساب نسب في الواجهة — الأرقام بتجيلها من الدفتر على السيرفر.
+        // لو adminFinanceOverview مش متاحة بعد، بنعرض null (وتظهر «—») بدل رقم مخترع.
+        let platformRevenue: number | null = null;
+        let mufaheemEarnings: number | null = null;
+        try {
+          const ov: any = await httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "adminFinanceOverview")({});
+          const d = ov?.data || {};
+          platformRevenue = Number.isFinite(Number(d.platformRevenue)) ? Number(d.platformRevenue) : null;
+          mufaheemEarnings = Number.isFinite(Number(d.earnings?.total)) ? Number(d.earnings.total) : null;
+        } catch (_) { /* الدالة لسه مش منشورة */ }
 
         setStats({
           mufahems: mufSnap.size,
@@ -122,7 +132,8 @@ export default function AdminDashboard() {
           pendingApprovals: appSnap.size,
           pendingVerifications: verSnap.size,
           totalVolume: totalVolume,
-          platformRevenue: platformRevenue,
+          platformRevenue,
+          mufaheemEarnings,
           totalUsers: mufSnap.size + musSnap.size,
           pendingPayouts: payoutSnap.size,
           avgRating: ratedCount > 0 ? totalRatings / ratedCount : 5.0
@@ -137,15 +148,15 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const isMasterAdmin = isMasterAdminEmail(user?.email);
   
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 
   const chartData = [
-    { name: "إجمالي التداول", value: stats.totalVolume, color: "hsl(var(--primary))" },
+    { name: "إجمالي المدفوعات", value: stats.totalVolume, color: "hsl(var(--primary))" },
     { name: "إيرادات المنصة", value: stats.platformRevenue, color: "hsl(var(--accent))" },
-    { name: "أرباح المفهمين", value: stats.totalVolume - stats.platformRevenue, color: "#10b981" },
+    { name: "المستحقات", value: (stats as any).mufaheemEarnings ?? 0, color: "#10b981" },
   ];
 
   return (
@@ -196,7 +207,7 @@ export default function AdminDashboard() {
         <Card className="lg:col-span-2 shadow-2xl rounded-[3rem] border-2 p-8 bg-white">
           <CardHeader className="p-0 mb-8">
             <CardTitle className="font-black text-2xl flex items-center gap-3 justify-end text-zinc-800">
-              توزيع السيولة والنمو <TrendingUp className="text-primary" />
+              المدفوعات والمستحقات <TrendingUp className="text-primary" />
             </CardTitle>
           </CardHeader>
           <div className="h-64">
@@ -269,7 +280,7 @@ export default function AdminDashboard() {
         <Card className="rounded-[3rem] border-2 shadow-2xl p-10 bg-zinc-900 text-white flex flex-col justify-center gap-10 relative overflow-hidden">
           <div className="absolute top-0 left-0 p-16 opacity-5 rotate-45"><BadgeCent size={200}/></div>
           <div className="space-y-4 relative z-10 text-right">
-            <p className="text-zinc-400 font-black text-xl uppercase tracking-widest">إجمالي حجم التداول</p>
+            <p className="text-zinc-400 font-black text-xl uppercase tracking-widest">إجمالي المدفوعات</p>
             <h2 className="text-7xl font-black tabular-nums tracking-tighter">{stats.totalVolume.toLocaleString()} <span className="text-2xl font-bold opacity-40">ج.م</span></h2>
           </div>
           <div className="grid grid-cols-2 gap-8 relative z-10 border-t border-white/10 pt-10">

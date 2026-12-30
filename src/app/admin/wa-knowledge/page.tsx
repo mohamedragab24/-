@@ -67,9 +67,9 @@ export default function WaKnowledgePage() {
       <Card>
         <CardHeader><CardTitle className="text-base">{form.id ? "تعديل سؤال" : "إضافة سؤال"}</CardTitle></CardHeader>
         <CardContent className="space-y-3">
-          <Input placeholder="السؤال (مثال: إزاي أشحن المحفظة؟)" value={form.question} onChange={(e) => setForm({ ...form, question: e.target.value })} />
+          <Input placeholder="السؤال (مثال: إزاي أطلب استرداد؟)" value={form.question} onChange={(e) => setForm({ ...form, question: e.target.value })} />
           <textarea className="min-h-[110px] w-full rounded-md border bg-background p-2 text-sm" placeholder="الجواب" value={form.answer} onChange={(e) => setForm({ ...form, answer: e.target.value })} />
-          <Input placeholder="كلمات مفتاحية (اختياري، بفاصلة): شحن, محفظة, فودافون" value={kw} onChange={(e) => setKw(e.target.value)} />
+          <Input placeholder="كلمات مفتاحية (اختياري، بفاصلة): استرداد, مستحقات, فودافون" value={kw} onChange={(e) => setKw(e.target.value)} />
           <div className="flex gap-2">
             <Button onClick={() => save(form, kw)} disabled={busy === (form.id || "new")}>
               {busy === (form.id || "new") ? <Loader2 className="animate-spin" size={16} /> : form.id ? <Save size={16} /> : <Plus size={16} />} حفظ

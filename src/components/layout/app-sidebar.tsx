@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { isMasterAdminEmail } from "@/server/master-admins";
 import {
   Wallet,
   ClipboardList,
@@ -74,7 +75,7 @@ export function AppSidebar() {
     router.push("/login"); 
   };
 
-  const isMasterAdmin = user?.email === "mohamed76y@gmail.com" || user?.email === "mohamjedminijd2006@gmail.com" || user?.email === "mohamedmini2006@gamil.com";
+  const isMasterAdmin = isMasterAdminEmail(user?.email);
   const isAdmin = profile?.isAdmin || isMasterAdmin;
   const isMufhem = profile?.role === "mufhem";
 

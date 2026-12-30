@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isMasterAdminEmail } from "@/server/master-admins";
 import { collection, deleteDoc, getDocs, doc, writeBatch } from "firebase/firestore";
 import { useFirestore, useUser, useDoc, useMemoFirebase } from "@/firebase";
 import { Course } from "@/lib/types";
@@ -39,7 +40,7 @@ export default function AdminCourseManagementPage() {
 
   const adminRef = useMemoFirebase(() => firestore && user ? doc(firestore, "users", user.uid) : null, [firestore, user]);
   const { data: profile } = useDoc(adminRef);
-  const isMasterAdmin = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"].includes(user?.email || "");
+  const isMasterAdmin = isMasterAdminEmail(user?.email);
   const isAdmin = !!profile?.isAdmin || profile?.role === "admin" || isMasterAdmin;
 
   const load = async () => {

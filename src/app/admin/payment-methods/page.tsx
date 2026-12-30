@@ -85,7 +85,7 @@ export default function AdminPaymentMethodsPage() {
     <div className="p-6 md:p-10 space-y-8" dir="rtl">
       <div className="border-r-8 border-primary pr-5">
         <h1 className="text-4xl font-black">إدارة المحافظ</h1>
-        <p className="text-muted-foreground font-bold mt-2">أضف بوابات الدفع التي تظهر للمستخدم عند الشراء وشحن المحفظة. يتم تأكيد الدفع تلقائيًا إذا تطابق اسم مزود الخدمة بين المنصة وتطبيق البوابة والبوت، وإلا تُرفض العملية.</p>
+        <p className="text-muted-foreground font-bold mt-2">أضف بوابات الدفع ووسائل التحصيل التي تظهر للمستخدم عند الشراء. يتم تأكيد الدفع تلقائيًا إذا تطابق اسم مزود الخدمة بين المنصة وتطبيق البوابة والبوت، وإلا تُرفض العملية.</p>
       </div>
 
       <Card className="rounded-[2rem] shadow-lg">
@@ -128,7 +128,7 @@ export default function AdminPaymentMethodsPage() {
               <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pickLogo(e.target.files?.[0])} />
               <Button type="button" variant="outline" className="rounded-xl font-bold" onClick={() => fileRef.current?.click()}><ImagePlus className="ml-2 h-4 w-4" />{logoUrl ? "تغيير صورة المزود" : "رفع صورة المزود"}</Button>
               {logoUrl && <Button type="button" variant="ghost" size="sm" className="text-red-600" onClick={() => { setLogoUrl(""); if (fileRef.current) fileRef.current.value = ""; }}>إزالة الصورة</Button>}
-              <p className="text-[11px] text-muted-foreground">تظهر بجانب الخدمة في اختيار الدفع، وفي شحن المحفظة، وفي إيصال الطلب.</p>
+              <p className="text-[11px] text-muted-foreground">تظهر في اختيار وسيلة الدفع.</p>
             </div>
           </div>
 

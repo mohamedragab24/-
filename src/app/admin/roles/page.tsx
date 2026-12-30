@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MASTER_ADMIN_EMAILS, isMasterAdminEmail } from "@/server/master-admins";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { doc, getDoc, updateDoc, addDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -124,7 +125,7 @@ export default function AdminRoles() {
     const target = userToUpdate || targetUser;
     if (!firestore || !target) return;
     
-    const masterEmails = ["mohamed76y@gmail.com", "mohamjedminijd2006@gmail.com", "mohamedmini2006@gamil.com"];
+    const masterEmails = MASTER_ADMIN_EMAILS;
     if (masterEmails.includes(target.email)) {
       toast({ variant: "destructive", title: "تنبيه", description: "لا يمكن سحب صلاحيات المسؤول الماستر." });
       return;
@@ -219,7 +220,7 @@ export default function AdminRoles() {
                   </h5>
                   <div className="grid grid-cols-1 gap-3">
                     {[
-                      { id: 'finance', label: 'إدارة المالية (شحن وسحب)' },
+                      { id: 'finance', label: 'إدارة المالية (مدفوعات ومستحقات)' },
                       { id: 'support', label: 'الدعم الفني (الرد على التذاكر)' },
                       { id: 'moderator', label: 'الرقابة (حظر وتوثيق ومراجعة)' },
                       { id: 'superadmin', label: 'سوبر أدمن (تحكم كامل في المنصة)' }
@@ -289,7 +290,7 @@ export default function AdminRoles() {
                       </div>
                     </TableCell>
                     <TableCell className="px-6 text-left">
-                      {admin.email !== "mohamed76y@gmail.com" && admin.email !== "mohamjedminijd2006@gmail.com" && (
+                      {!isMasterAdminEmail(admin.email) && (
                         <Button 
                           variant="ghost" 
                           size="icon" 
