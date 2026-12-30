@@ -1,0 +1,55 @@
+name: Cron tick
+
+# الـcrons انتقلت من Vercel لـGitHub Actions:
+# خطة Vercel Hobby بتمنع أي cron بيشتغل أكتر من مرة في اليوم، وإحنا محتاجين
+# تسوية الدفع كل ساعة. النداء هنا على نفس الـendpoints المحمية بـCRON_SECRET.
+on:
+  schedule:
+    # كل ساعة: تسوية الدفع
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: تأكد إن CRON_SECRET موجود
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET مش مضبوط في أسرار الريبو — الـcrons مش هتشتغل"
+            exit 1
+          fi
+
+      - name: /api/cron/tick (كل ساعة)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/tick")
+          echo "tick -> HTTP $code"
+          head -c 800 /tmp/tick.json || true
+          echo
+          [ "$code" = "200" ] || exit 1
+
+      - name: /api/cron/tick6 (الساعات 3/9/15/21 UTC)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          H=$(date -u +%H)
+          case "$H" in
+            03|09|15|21) ;;
+            *) echo "الساعة $H UTC — مش من ساعات tick6، تخطي"; exit 0 ;;
+          esac
+          code=$(curl -sS -o /tmp/tick6.json -w '%{http_code}' --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/tick6")
+          echo "tick6 -> HTTP $code"
+          head -c 800 /tmp/tick6.json || true
+          echo
+          [ "$code" = "200" ] || exit 1

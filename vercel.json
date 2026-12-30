@@ -1,14 +1,4 @@
 {
   "framework": "nextjs",
-  "buildCommand": "if [ -f app/api/webhooks/meta/route.ts ]; then mkdir -p src/app/api/webhooks/meta; [ -f src/app/api/webhooks/meta/route.ts ] || cp app/api/webhooks/meta/route.ts src/app/api/webhooks/meta/route.ts; fi; rm -rf app; npm run build",
-  "crons": [
-    {
-      "path": "/api/cron/tick",
-      "schedule": "0 * * * *"
-    },
-    {
-      "path": "/api/cron/tick6",
-      "schedule": "0 3,9,15,21 * * *"
-    }
-  ]
+  "buildCommand": "if [ -f app/api/webhooks/meta/route.ts ]; then mkdir -p src/app/api/webhooks/meta; [ -f src/app/api/webhooks/meta/route.ts ] || cp app/api/webhooks/meta/route.ts src/app/api/webhooks/meta/route.ts; fi; rm -rf app; npm run build"
 }
