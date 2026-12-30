@@ -116,6 +116,7 @@ const NAV = [
   ] },
   { id: 'support', title: 'التواصل والدعم', items: [
     { label: 'سجل نسخ الشروط', href: '/admin/terms', section: 'content' },
+    { label: 'إعدادات السياسة', href: '/admin/policies', section: 'content' },
     { label: 'تذاكر الدعم', href: '/admin/support', section: 'support' },
     { label: 'بوت واتساب', href: '/admin/whatsapp', section: 'support' },
     { label: 'معرفة البوت', href: '/admin/wa-knowledge', section: 'support' },
