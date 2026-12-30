@@ -108,9 +108,44 @@ async function resolveCharge({ service, refId, uid, meta = {}, currency = 'EGP' 
     const c = snap.data() || {};
     if (c.status && c.status !== 'published' && c.isPublished !== true) throw new AmountError('failed-precondition', 'الكورس غير منشور');
     if (c.purchaseEnabled === false) throw new AmountError('failed-precondition', 'شراء هذا الكورس متوقف حاليًا');
-    const amount = round2(c.price);
-    if (!(amount > 0)) throw new AmountError('failed-precondition', 'سعر الكورس غير محدد');
-    return { service: key, kind: 'course', refId: id, amount, currency, title: String(c.title || c.name || 'كورس'), description: '', meta };
+    const listPrice = round2(c.price);
+    if (!(listPrice > 0)) throw new AmountError('failed-precondition', 'سعر الكورس غير محدد');
+
+    // ===== #٤٤: كوبون بمبلغ ثابت على الكورسات — التحقق كله على السيرفر =====
+    let amount = listPrice;
+    let discountAmount = 0;
+    let couponCode = '';
+    const code = String(meta?.couponCode || meta?.coupon || '').trim().toUpperCase();
+    if (code) {
+      const cs = await db.collection('coupons').doc(code).get();
+      if (!cs.exists) throw new AmountError('invalid/coupon', 'كود الخصم غير صحيح');
+      const cp = cs.data() || {};
+      const status = String(cp.status || 'active').toLowerCase();
+      if (!['active', 'enabled', 'valid'].includes(status)) throw new AmountError('invalid/coupon', 'كود الخصم مش مفعّل');
+      const rawExp = cp.expiryDate;
+      const expMs = rawExp && typeof rawExp.toMillis === 'function' ? rawExp.toMillis()
+        : (typeof rawExp === 'number' ? rawExp : (rawExp ? Date.parse(String(rawExp)) : 0));
+      if (Number.isFinite(expMs) && expMs > 0 && Date.now() > expMs) throw new AmountError('invalid/coupon', 'كود الخصم انتهت صلاحيته');
+      const usedBy = Array.isArray(cp.usedBy) ? cp.usedBy.map(String) : [];
+      if (usedBy.includes(String(uid))) throw new AmountError('invalid/coupon', 'انت استخدمت الكود ده قبل كده');
+      const maxUses = Number(cp.maxUses || cp.usageLimit || 0);
+      const usedCount = Number(cp.usedCount || 0);
+      if (maxUses > 0 && usedCount >= maxUses) throw new AmountError('invalid/coupon', 'الكود وصل حد الاستخدام');
+      const type = String(cp.type || 'fixed').toLowerCase();
+      const value = Number(cp.value || 0);
+      if (!(value > 0)) throw new AmountError('invalid/coupon', 'قيمة الخصم غير صحيحة');
+      discountAmount = type === 'percent' ? round2(listPrice * Math.min(100, value) / 100) : round2(value);
+      discountAmount = Math.min(discountAmount, listPrice);
+      amount = round2(listPrice - discountAmount);
+      if (!(amount > 0)) throw new AmountError('failed-precondition', 'الخصم أكبر من سعر الكورس');
+      couponCode = code;
+    }
+
+    return {
+      service: key, kind: 'course', refId: id, amount, currency,
+      title: String(c.title || c.name || 'كورس'), description: '',
+      meta: { ...meta, listPrice, discountAmount, couponCode },
+    };
   }
 
   if (key === 'istifham') {

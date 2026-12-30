@@ -11,6 +11,8 @@
 
 const admin = require('firebase-admin');
 const db = () => admin.firestore();
+// الرصيد محسوب من الدفتر (payments_ledger) — مفيش رصيد مخزّن
+const { availableBalance } = require('./wallet-balance');
 const FV = admin.firestore.FieldValue;
 
 const SMART_DOC = ['settings', 'whatsappSmart'];
@@ -19,7 +21,7 @@ const DEFAULTS = {
   wallet: {
     enabled: true,
     keywords: ['رصيد حسابي', 'رصيدي', 'كام رصيدي', 'رصيد المحفظة', 'رصيد محفظتي', 'فلوسي', 'عايز اعرف رصيدي', 'عاوز اعرف رصيدي', 'رصيد حسابى'],
-    replyText: 'أهلاً {name} 👋\nرصيد حسابك على المنصة: {balance} جنيه.',
+    replyText: 'أهلاً {name} 👋\nرصيدك المتاح في المحفظة: {balance} جنيه.\nالشحن من صفحة «المحفظة» في حسابك على الموقع أو التطبيق — بتحوّل من باي موب (Paymob) بكارت أو محفظة إلكترونية، والرصيد بيزيد بعد تأكيد العملية. وتقدر تدفع من الرصيد في الكورسات والجلسات.',
     askIdText: 'الرقم ده مربوط بأكتر من حساب. ابعتلي الرقم التعريفي (ID) بتاع الحساب اللي عايز رصيده، هتلاقيه في صفحة الملف الشخصي على المنصة.',
     maxAttempts: 3,
     notLinkedText: 'الرقم ده مش مربوط بحساب متحقق منه على المنصة. ادخل حسابك من الموقع وأكّد رقم الواتساب، وبعدها اسأل تاني عن رصيدك.',
@@ -120,7 +122,6 @@ async function verifiedAccountsFor(waId) {
 }
 
 // SHR-18/41: مفيش محفظة ولا رصيد مخزّن — البوت مايردّش برصيد خالص
-const NO_WALLET_TEXT = 'مفيش محفظة ولا رصيد على فهمت. كل خدمة بتتدفع من وسيلة الدفع مباشرة، وتقدر تشوف مدفوعاتك ومستحقاتك من صفحة «مدفوعاتي» في حسابك.';
 
 async function logBalanceAsk(waId, result) {
   try {
@@ -140,8 +141,8 @@ async function balanceReply(waId, smart) {
   const accs = await verifiedAccountsFor(waId);
   if (accs.length === 0) { await logBalanceAsk(waId, 'refused:none'); return { text: smart.wallet.notLinkedText, awaitId: false }; }
   if (accs.length > 1) { await logBalanceAsk(waId, 'ask_id'); return { text: smart.wallet.askIdText, awaitId: true }; }
-  await logBalanceAsk(waId, 'no_wallet');
-  return { text: NO_WALLET_TEXT, awaitId: false };
+  let bal = 0;
+  try { bal = await availableBalance(accs[0].uid); } catch (e) { console.error('balance calc failed', e?.message || e); }
   await logBalanceAsk(waId, 'sent');
   return { text: fillReply(smart, accs[0], bal), awaitId: false };
 }
@@ -170,8 +171,8 @@ async function balanceByIdReply(waId, text, smart) {
   const accs = await verifiedAccountsFor(waId);
   const hit = accs.length > 1 || accs.length === 1 ? accs.find((a) => a.publicId && a.publicId === id) : null;
   if (!hit) { await logBalanceAsk(waId, 'id_wrong'); return { text: smart.wallet.notLinkedText, done: false }; }
-  await logBalanceAsk(waId, 'no_wallet');
-  return { text: NO_WALLET_TEXT, done: true };
+  let bal = 0;
+  try { bal = await availableBalance(hit.uid); } catch (e) { console.error('balance calc failed', e?.message || e); }
   await logBalanceAsk(waId, 'id_ok');
   return { text: fillReply(smart, hit, bal), done: true };
 }

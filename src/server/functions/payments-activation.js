@@ -45,6 +45,11 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
     return { ok: true, already: true, expiresAtMs: existing.data()?.expiresAt == null ? null : Number(existing.data().expiresAt) };
   }
   const paid = round2(amount);
+  // #٤٤: تفاصيل الكوبون بتيجي من مستند الدفع (اتحسبت في resolveCharge على السيرفر)
+  const payMeta = ((await db.collection('payments').doc(pid).get().catch(() => null))?.data()?.meta) || {};
+  const listPrice = round2(Number(payMeta.listPrice || paid));
+  const discountAmount = round2(Number(payMeta.discountAmount || 0));
+  const couponCode = String(payMeta.couponCode || '');
   const platformPct = Number(legal.coursePlatformPercent);
   const platformFee = round2(paid * platformPct / 100);
   const teacherShare = round2(paid - platformFee);
@@ -52,10 +57,22 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
     uid, courseId: cid, status: 'completed', amountPaid: paid, paymentId: pid,
     paymentMethod: String(paymentMethod || ''), orderNumber: String(orderNumber || ''), source: 'payment_gateway',
     platformPct, platformFee, teacherShare,
+    listPrice, discountAmount, couponCode,
     // SHR-36: تكلفة وسيلة الدفع على المنصة فقط — مفيش أي رسوم على المستخدم
     providerCost: round2(providerCost), userFees: 0,
     purchasedAt: FV.serverTimestamp(), purchasedAtMs: Date.now(), updatedAt: FV.serverTimestamp(),
   }, { merge: true });
+  // تسجيل استخدام الكوبون مرة واحدة لكل مستخدم
+  if (couponCode) {
+    try {
+      const cRef = db.collection('coupons').doc(couponCode);
+      const cp = (await cRef.get()).data() || {};
+      const usedBy = Array.isArray(cp.usedBy) ? cp.usedBy.map(String) : [];
+      if (!usedBy.includes(String(uid))) {
+        await cRef.set({ usedCount: FV.increment(1), usedBy: FV.arrayUnion(String(uid)), lastUsedAtMs: Date.now() }, { merge: true });
+      }
+    } catch (e) { console.error('coupon usage record failed', e?.message || e); }
+  }
   await stampPurchaseExpiry(db, uid, cid);
   const after = (await payRef.get()).data() || {};
   const courseTitle = String((await db.collection('courses').doc(cid).get()).data()?.title || 'الكورس');
