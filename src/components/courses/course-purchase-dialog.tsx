@@ -59,29 +59,9 @@ export function CoursePurchaseDialog({
   const router = useRouter();
   const { user } = useUser();
   const firestore = useFirestore();
-  // الرصيد المتاح محسوب على السيرفر من الدفتر (getMyWallet) — مفيش قراءة من wallets/users.balance
-
   const [paymentMethod, setPaymentMethod] = useState<string>("paymob");
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentPhone, setPaymentPhone] = useState("");
-  const [walletBalance, setWalletBalance] = useState(Number(currentBalance ?? 0));
-  useEffect(() => {
-    if (typeof currentBalance === "number") setWalletBalance(currentBalance);
-  }, [currentBalance]);
-
-  useEffect(() => {
-    if (!open || !user) return;
-    let alive = true;
-    (async () => {
-      try {
-        const { firebaseApp } = initializeFirebase();
-        const res: any = await httpsCallable(getFunctions(firebaseApp, "us-central1"), "getMyWallet")({});
-        const d = res?.data || res || {};
-        if (alive) setWalletBalance(Math.round(Number(d.balance || 0) * 100) / 100);
-      } catch (_) { /* يفضل الرصيد اللي جاي من الأب */ }
-    })();
-    return () => { alive = false; };
-  }, [open, user]);
 
   if (!course) return null;
 
@@ -119,17 +99,6 @@ export function CoursePurchaseDialog({
     try {
       const { firebaseApp } = initializeFirebase();
       const functions = getFunctions(firebaseApp, "us-central1");
-      if (paymentMethod === "balance") {
-        // الدفع من رصيد المحفظة — السعر والتفعيل على السيرفر
-        const res: any = await httpsCallable(functions, "payFromWallet")({ service: "course", refId: course.id, source: "web" });
-        const d = res?.data || res || {};
-        setIsProcessing(false);
-        toast({ title: "تم شراء الكورس من رصيدك", description: `المتبقي في محفظتك ${d.balance ?? ""} ج.م` });
-        onOpenChange(false);
-        if (onPurchaseSuccess) onPurchaseSuccess();
-        router.push(`/courses/${course.id}`);
-        return;
-      }
       // باي موب: نيّة دفع والكورس بيتفعّل بعد التأكيد
       const purchaseCourse = httpsCallable(functions, "purchaseCourse");
       const result: any = await purchaseCourse({ courseId: course.id, source: "web", method: "card" });
@@ -243,11 +212,7 @@ export function CoursePurchaseDialog({
               <h5 className="font-black text-sm text-zinc-800">طريقة الدفع:</h5>
 
               <div className="space-y-3">
-                <div onClick={() => setPaymentMethod("balance" as any)} className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${paymentMethod === "balance" ? "border-primary bg-primary/5 shadow-sm" : "border-zinc-200 hover:border-zinc-300"}`}>
-                  <div className="flex items-center justify-between mb-1"><span className="font-black text-sm text-zinc-900">محفظة فهمت</span><Wallet className="w-5 h-5 text-primary" /></div>
-                  <p className="text-xs text-zinc-500 font-bold">الرصيد المتاح: {walletBalance} ج.م</p>
-                </div>
-                <div onClick={() => setPaymentMethod("paymob" as any)} className={`p-4 rounded-2xl border-2 cursor-pointer transition-all ${paymentMethod === "paymob" ? "border-primary bg-primary/5 shadow-sm" : "border-zinc-200 hover:border-zinc-300"}`}>
+                <div onClick={() => setPaymentMethod("paymob" as any)} className={`p-4 rounded-2xl border-2 cursor-pointer transition-all border-primary bg-primary/5 shadow-sm`}>
                   <div className="flex items-center justify-between mb-1"><span className="font-black text-sm text-zinc-900">باي موب</span><CreditCard className="w-5 h-5 text-primary" /></div>
                   <p className="text-xs text-zinc-500 font-bold">بطاقة أو محفظة إلكترونية — هيتحوّل على صفحة الدفع الآمنة.</p>
                 </div>
@@ -283,7 +248,7 @@ export function CoursePurchaseDialog({
 
               <Button
                 onClick={handleConfirmPurchase}
-                disabled={isProcessing || purchaseStopped || (paymentMethod === "balance" && walletBalance < Number(course.price || 0))}
+                disabled={isProcessing || purchaseStopped}
                 className="bg-primary hover:bg-primary/90 text-white font-black rounded-xl px-8 h-12 text-base gap-2"
               >
                 {isProcessing ? "جارٍ تسجيل الطلب..." : `تأكيد الشراء (${course.price} ج.م)`}

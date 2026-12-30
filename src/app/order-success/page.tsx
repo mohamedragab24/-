@@ -10,7 +10,7 @@ const orderId = searchParams.get('orderId') || '---';
 const accountName = searchParams.get('accountName') || '---';
 const email = searchParams.get('email') || '---';
 const phone = searchParams.get('phone') || '---';
-const method = searchParams.get('method') || 'wallet';
+const method = searchParams.get('method') || '';
 const amount = searchParams.get('amount') || '0';
 
 return (
@@ -73,8 +73,8 @@ dir="rtl"
       <div className="flex justify-between border-b pb-2">
         <span className="text-gray-500">طريقة الدفع:</span>
         <span className="font-semibold text-gray-800">
-          {method === 'wallet'
-            ? 'خصم من المحفظة'
+          {false
+            ? ''
             : 'دفع عبر رقم الهاتف'}
         </span>
       </div>
