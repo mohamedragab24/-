@@ -6,6 +6,7 @@ import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
 import { collection, query, where, doc, limit, deleteDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import Link from "next/link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Label } from "@/components/ui/label";
 import { updateDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { CourseReviewPanel } from "@/app/admin/course-reviews/page";
 
 export default function AdminApprovals() {
   const { user } = useUser();
@@ -238,20 +238,21 @@ export default function AdminApprovals() {
       </div>
 
       <Tabs defaultValue="profiles" className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 h-auto md:h-16 p-1 bg-muted rounded-2xl mb-8 gap-1">
+        {/* قرار التوثيق في /admin/verification، وقرار الكورسات في /admin/course-reviews، ونشر الاستفهام في /admin/pending-requests.
+            الصفحة دي عرض حالة موحّد + روابط للمكان المسؤول — مفيش قرار من هنا. */}
+        <TabsList className="grid w-full grid-cols-1 md:grid-cols-2 h-auto md:h-16 p-1 bg-muted rounded-2xl mb-8 gap-1">
           <TabsTrigger value="profiles" className="rounded-xl text-lg font-bold">
             <ImageIcon className="ml-2 h-5 w-5" /> الصور ({profiles?.length || 0})
           </TabsTrigger>
           <TabsTrigger value="istifhams" className="rounded-xl text-lg font-bold">
             <MessageSquare className="ml-2 h-5 w-5" /> الاستفهامات ({istifhams?.length || 0})
           </TabsTrigger>
-          <TabsTrigger value="identity" className="rounded-xl text-lg font-bold">
-            <IdCard className="ml-2 h-5 w-5" /> توثيق الهوية ({verifications?.length || 0})
-          </TabsTrigger>
-          <TabsTrigger value="courses" className="rounded-xl text-lg font-bold">
-            <FileCheck className="ml-2 h-5 w-5" /> مراجعة الكورسات
-          </TabsTrigger>
         </TabsList>
+        <div className="flex flex-wrap gap-3 mb-6 text-sm font-bold">
+          <Link href="/admin/verification" className="text-primary underline">قرار توثيق الهوية</Link>
+          <Link href="/admin/course-reviews" className="text-primary underline">قرار مراجعة الكورسات</Link>
+          <Link href="/admin/pending-requests" className="text-primary underline">نشر الاستفهامات</Link>
+        </div>
 
         <TabsContent value="profiles">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -310,43 +311,7 @@ export default function AdminApprovals() {
           </div>
         </TabsContent>
 
-        <TabsContent value="identity">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {verificationsLoading ? <p className="col-span-full text-center font-bold animate-pulse">جاري تحميل طلبات التوثيق...</p> :
-              verifications?.map((v) => (
-                <Card key={v.id} className="rounded-[2.5rem] overflow-hidden shadow-lg border-2 hover:border-accent/20 transition-all bg-white group">
-                  <CardHeader className="bg-accent/5 p-8 flex flex-col items-center gap-4 text-center">
-                    <div className="relative">
-                      <Avatar className="h-24 w-24 border-4 border-white shadow-xl">
-                        <AvatarImage src={v?.profilePictureUrl || (v?.gender === "female" ? "/avatars/avatar_female.jpg" : "/avatars/avatar_male.jpg")} />
-                        <AvatarFallback className="text-3xl font-black">{v.fullName?.charAt(0)}</AvatarFallback>
-                      </Avatar>
-                      <div className="absolute -bottom-1 -right-1 bg-white p-1.5 rounded-full shadow-md text-accent">
-                        <IdCard size={20} />
-                      </div>
-                    </div>
-                    <div>
-                      <CardTitle className="text-xl font-black">{v.fullName}</CardTitle>
-                      <Badge variant="outline" className="mt-2 font-bold border-accent/20 text-accent">{v.role === 'mufhem' ? 'مفهم' : 'طالب'}</Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-6 space-y-4">
-                    <Button variant="outline" onClick={() => setSelectedVerification(v)} className="w-full h-12 rounded-xl font-black border-2"><Eye className="ml-2 h-5 w-5" /> مراجعة البطاقة</Button>
-                    <div className="grid grid-cols-2 gap-3">
-                      <Button onClick={() => handleApproveIdentity(v)} className="bg-green-600 hover:bg-green-700 font-black rounded-xl h-12 text-white shadow-md">توثيق</Button>
-                      <Button onClick={() => handleRejectIdentity(v)} variant="destructive" className="font-black rounded-xl h-12 shadow-md">رفض</Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            }
-            {!verificationsLoading && verifications?.length === 0 && <NoData message="لا توجد طلبات توثيق هوية معلقة." />}
-          </div>
-        </TabsContent>
 
-        <TabsContent value="courses" className="mt-0">
-          <CourseReviewPanel />
-        </TabsContent>
       </Tabs>
 
       {/* مودال مراجعة الصورة الشخصية */}
