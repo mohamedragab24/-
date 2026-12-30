@@ -171,7 +171,11 @@ service cloud.firestore {
 
     // المحادثات المباشرة والتواصل التلقائي
     match /direct_chats/{chatId} {
-      allow read, update: if isAdmin() || (isSignedIn() && (request.auth.uid in resource.data.participants));
+      allow read: if isAdmin() || (isSignedIn() && (request.auth.uid in resource.data.participants));
+      // التحديث من أحد الطرفين على حقول العرض بس (أندرويد بيكتبها مباشرة)
+      allow update: if isAdmin() || (isSignedIn() && (request.auth.uid in resource.data.participants)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lastMessage', 'lastSenderId', 'hasUnread', 'updatedAt', 'updatedAtMs', 'unread']));
       allow create: if isSignedIn() && (
         isAdmin() || request.resource.data.instructorId == request.auth.uid
       );
