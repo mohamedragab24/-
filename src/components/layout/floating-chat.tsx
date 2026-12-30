@@ -128,7 +128,7 @@ export function FloatingChat() {
   if (!user) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-[100] flex flex-col items-end gap-4" dir="rtl">
+    <div className="fixed bottom-4 right-4 md:bottom-6 md:right-6 z-[100] flex flex-col items-end gap-4" dir="rtl">
       {isOpen && (
         <Card className={`w-80 md:w-96 shadow-2xl rounded-[2rem] border-2 overflow-hidden transition-all ${isMinimized ? 'h-16' : 'h-[500px]'} ${chatStatus === 'closed' && isRatingMode ? 'border-yellow-400' : ''}`}>
           <CardHeader className="bg-primary text-white p-4 flex flex-row justify-between items-center space-y-0">

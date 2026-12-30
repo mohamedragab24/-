@@ -1,0 +1,67 @@
+{
+  "//": "اقتراح (مش منشور). الفهارس دي مطلوبة لبوت رقم الدعم لو اتشغّل. النشر من لوحة Firebase أو `firebase deploy --only firestore:indexes` — ومتنفذش من هنا. fieldOverrides[offers.mufhemId]: الفهرس الوحيد اللي كان معمول من الكونسول لاستعلام listMyOffers (collectionGroup('offers').where('mufhemId','==',uid)). الإدخال بيلغي الافتراضيات للحقل، فلازم الأربعة مع بعض: ASCENDING/COLLECTION وDESCENDING/COLLECTION وCONTAINS/COLLECTION وASCENDING/COLLECTION_GROUP. من غير الرابع تحديدًا الاستعلام بيرجع failed-precondition.",
+  "indexes": [
+    {
+      "//": "wa_messages: عدّاد الرسائل الداخلة لكل رقم في آخر ساعة (overRateLimit في lib/whatsapp/store.ts)",
+      "collectionGroup": "wa_messages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "waId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "direction",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "ts",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "//": "istifhams: لو حبينا نرتّب أقرب استفهام على السيرفر بدل الترتيب في الذاكرة",
+      "collectionGroup": "istifhams",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "mustafhemId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "meetingTime",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "offers",
+      "fieldPath": "mufhemId",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "arrayConfig": "CONTAINS",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    }
+  ]
+}
