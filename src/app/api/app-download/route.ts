@@ -61,7 +61,9 @@ export async function GET(req: NextRequest) {
   const expiresSeconds = 900;
   let url = "";
   try {
-    url = (r2 as any).presignedUrl({ method: "GET", key: rel.r2Key, expiresSeconds });
+    const signed = (r2 as any).presignedUrl({ method: "GET", key: rel.r2Key, expiresSeconds });
+    // presignedUrl بيرجّع { url, contentType, expiresAtMs } — مش string
+    url = typeof signed === "string" ? signed : String(signed?.url || "");
   } catch (e: any) {
     const msg = String(e?.message || e);
     console.error("[app-download] presign failed:", msg);
