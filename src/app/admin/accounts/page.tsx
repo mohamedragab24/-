@@ -11,9 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Search, Mail, Phone, Fingerprint, ShieldCheck, Loader2, Key, UserCheck, UserX, AlertCircle } from "lucide-react";
+import { Search, Mail, Phone, Fingerprint, ShieldCheck, Loader2, Key, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { getApp } from "firebase/app";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +23,6 @@ import { Badge } from "@/components/ui/badge";
  */
 export default function AdminAccountManagement() {
   const firestore = useFirestore();
-  const actor = useAdminActor();
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const allUsersQuery = useMemoFirebase(() => (firestore ? query(collection(firestore, "users"), limit(3000)) : null), [firestore]);
@@ -107,39 +105,11 @@ export default function AdminAccountManagement() {
     }
   };
 
-  const toggleVerification = async () => {
-    if (!firestore || !targetUser) return;
-    setIsUpdating(true);
-    const newStatus = !targetUser.isVerified;
-
-    try {
-      const userRef = doc(firestore, "users", targetUser.id);
-      await updateDoc(userRef, { 
-        isVerified: newStatus,
-        verificationStatus: newStatus ? 'verified' : 'none'
-      });
-
-      await logAdminActivity(firestore, actor, {
-        action: newStatus ? 'verify_user' : 'unverify_user',
-        targetUserId: targetUser.id,
-        targetUserName: targetUser.fullName,
-        details: `تم ${newStatus ? 'منح' : 'سحب'} شارة التوثيق يدوياً من مركز البحث`
-      });
-
-      setTargetUser({ ...targetUser, isVerified: newStatus });
-      toast({ title: newStatus ? "تم التوثيق بنجاح" : "تم إلغاء التوثيق" });
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "فشل تحديث حالة التوثيق." });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
   return (
     <div className="p-6 md:p-10 space-y-10" dir="rtl">
       <div className="border-r-8 border-primary pr-6 text-right">
-        <h1 className="text-4xl font-black font-headline text-zinc-900">البحث والتوثيق اليدوي</h1>
-        <p className="text-muted-foreground text-lg font-bold">ابحث عن أي مستخدم بواسطة البريد، الهاتف، أو الـ ID ومنحه شارة التوثيق.</p>
+        <h1 className="text-4xl font-black font-headline text-zinc-900">بحث الحسابات</h1>
+        <p className="text-muted-foreground text-lg font-bold">ابحث بالبريد أو الهاتف أو الـ ID.</p>
       </div>
 
       <Card className="max-w-3xl mx-auto shadow-2xl rounded-[3rem] border-2 overflow-hidden bg-white">
@@ -223,21 +193,8 @@ export default function AdminAccountManagement() {
                 <InfoBox icon={Phone} label="رقم الهاتف" value={targetUser.phoneNumber} />
                 <InfoBox icon={Fingerprint} label="User ID" value={targetUser.id} full />
                 
-                {/* زر التوثيق اليدوي */}
                 <div className="md:col-span-2">
-                  <Button 
-                    onClick={toggleVerification} 
-                    disabled={isUpdating}
-                    className={`w-full h-20 rounded-3xl font-black text-2xl shadow-xl transition-all ${
-                      targetUser.isVerified 
-                        ? "bg-red-50 text-red-600 border-2 border-red-200 hover:bg-red-100" 
-                        : "bg-blue-600 hover:bg-blue-700 text-white"
-                    }`}
-                  >
-                    {isUpdating ? <Loader2 className="animate-spin ml-2" /> : (targetUser.isVerified ? <UserX className="ml-2" /> : <UserCheck className="ml-2" />)}
-                    {targetUser.isVerified ? "إلغاء توثيق الحساب" : "منح شارة التوثيق الزرقاء"}
-                  </Button>
-                  <div className="mt-3"><DeleteUserButton uid={targetUser.id} name={targetUser.fullName} onDeleted={() => setTargetUser(null)} /></div>
+                  <DeleteUserButton uid={targetUser.id} name={targetUser.fullName} onDeleted={() => setTargetUser(null)} />
                 </div>
               </div>
             </div>

@@ -28,17 +28,17 @@ export default function AdminCommissionPage() {
 
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6 text-right" dir="rtl">
-      <h1 className="text-3xl font-black flex items-center gap-2"><Percent /> نسب المفهم والمنصة</h1>
+      <h1 className="text-3xl font-black flex items-center gap-2"><Percent /> نسبة المنصة ومستحقات المفهم</h1>
       <Card className="rounded-3xl border-2"><CardContent className="p-6 space-y-6">
-        <p className="text-sm font-bold text-zinc-600">بتتخصم من حصة المفهم. المستفهم بيدفع السعر المعلن زي ما هو.</p>
+        <p className="text-sm font-bold text-zinc-600">بتتخصم من حصة المفهم، وبتتحسب على المبلغ المدفوع بعد أي خصم. المستفهم بيدفع السعر المعلن زي ما هو.</p>
         <div className="grid sm:grid-cols-2 gap-4">
           <div className="rounded-2xl border-2 p-5 space-y-2">
             <p className="font-black text-lg">جلسة التفهيم</p>
-            <p className="text-sm font-bold text-zinc-600">المفهم {pct(sMuf)} · المنصة {pct(sPlat)}</p>
+            <p className="text-sm font-bold text-zinc-600">نسبة المنصة {pct(sPlat)} · مستحقات المفهم {pct(sMuf)}</p>
           </div>
           <div className="rounded-2xl border-2 p-5 space-y-2">
             <p className="font-black text-lg">الكورس الجاهز</p>
-            <p className="text-sm font-bold text-zinc-600">المفهم {pct(cMuf)} · المنصة {pct(cPlat)}</p>
+            <p className="text-sm font-bold text-zinc-600">نسبة المنصة {pct(cPlat)} · مستحقات المفهم {pct(cMuf)}</p>
           </div>
         </div>
       </CardContent></Card>

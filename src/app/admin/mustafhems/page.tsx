@@ -12,15 +12,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Search, UserMinus, UserCheck, Eye, Mail, Phone, Calendar, Clock, Fingerprint, ShieldCheck, Loader2 } from "lucide-react";
+import { Search, Eye, Mail, Phone, Calendar, Clock, Fingerprint, ShieldCheck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 
 export default function AdminMustafhems() {
   const firestore = useFirestore();
-  const actor = useAdminActor();
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedUser, setSelectedUser] = useState<any>(null);
@@ -44,32 +42,6 @@ export default function AdminMustafhems() {
       || String(u.id || "").toLowerCase().includes(__t)
       || (__digits.length >= 3 && String(u.phoneNumber || u.phone || "").replace(/\D/g, "").includes(__digits));
   });
-
-  const toggleVerification = async (user: any) => {
-    if (!firestore) return;
-    setIsUpdating(true);
-    const newStatus = !user.isVerified;
-    try {
-      await updateDoc(doc(firestore, "users", user.id), { 
-        isVerified: newStatus,
-        verificationStatus: newStatus ? 'verified' : 'none'
-      });
-      
-      await logAdminActivity(firestore, actor, {
-        action: newStatus ? 'verify_user' : 'unverify_user',
-        targetUserId: user.id,
-        targetUserName: (user as any).fullName,
-        details: `توثيق يدوي من قائمة المستفهمين`
-      });
-
-      setSelectedUser({ ...user, isVerified: newStatus });
-      toast({ title: newStatus ? "تم التوثيق" : "تم إلغاء التوثيق" });
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ" });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
 
   return (
     <div className="p-6 md:p-10 space-y-10" dir="rtl">
@@ -172,17 +144,6 @@ export default function AdminMustafhems() {
                 <DetailItem icon={Fingerprint} label="User ID" value={selectedUser.id} full />
               </div>
 
-              <Button 
-                onClick={() => toggleVerification(selectedUser)} 
-                disabled={isUpdating}
-                className={`w-full h-16 rounded-2xl font-black text-xl shadow-lg transition-all ${
-                  selectedUser.isVerified 
-                    ? "bg-red-50 text-red-600 border-2 border-red-200" 
-                    : "bg-blue-600 text-white"
-                }`}
-              >
-                {isUpdating ? <Loader2 className="animate-spin" /> : (selectedUser.isVerified ? "إلغاء شارة التوثيق" : "منح شارة التوثيق اليدوية")}
-              </Button>
               <DeleteUserButton uid={selectedUser.id} name={selectedUser.fullName} onDeleted={() => setSelectedUser(null)} />
             </div>
           )}

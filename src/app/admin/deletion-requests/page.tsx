@@ -18,7 +18,6 @@ export default function DeletionRequestsPage() {
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (id: string, action: string) => {
-    if (action === "delete" && !confirm("حذف الحساب نهائيًا؟")) return;
     setBusy(id);
     try {
       const d = await call("adminProcessDeletionRequest", { id, action });
@@ -40,7 +39,7 @@ export default function DeletionRequestsPage() {
             <div className="text-xs text-muted-foreground">{new Date(r.createdAtMs).toLocaleString("ar-EG")}{r.note ? ` · ${r.note}` : ""}</div>
             {i && (i.found === false ? <p className="text-amber-700 font-bold">لا يوجد حساب مطابق.</p> : (
               <div className="text-sm font-bold">
-                {i.name} ({i.role}) · رصيد {i.balance}
+                {i.name} ({i.role})
                 {i.blockers?.map((b: any) => <p key={b.code} className="text-red-700">• {b.message}</p>)}
                 {i.blockers?.length === 0 && <p className="text-green-700">لا عوائق.</p>}
               </div>
@@ -48,7 +47,7 @@ export default function DeletionRequestsPage() {
             {r.status === "pending" && (
               <div className="flex gap-2 flex-wrap">
                 <Button size="sm" variant="outline" disabled={busy === r.id} onClick={() => act(r.id, "lookup")}>فحص الحساب</Button>
-                <Button size="sm" variant="destructive" disabled={busy === r.id || !i || i.found === false || i.blockers?.length > 0} onClick={() => act(r.id, "delete")}>حذف الحساب</Button>
+
                 <Button size="sm" variant="ghost" disabled={busy === r.id} onClick={() => act(r.id, "reject")}>رفض</Button>
               </div>
             )}
