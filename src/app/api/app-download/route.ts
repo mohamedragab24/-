@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 import crypto from "crypto";
 import * as r2 from "@/server/functions/r2";
 
@@ -28,6 +29,7 @@ async function readRelease(platform: string) {
 }
 
 export async function GET(req: NextRequest) {
+  try { ensureServerAdmin(); } catch (e: any) { console.error("[app-download] admin init", e?.message || e); }
   const platform = String(req.nextUrl.searchParams.get("platform") || "").toLowerCase();
   const meta = PLATFORMS[platform as keyof typeof PLATFORMS];
   if (!meta) return NextResponse.json({ error: "platform غير معروف" }, { status: 400 });

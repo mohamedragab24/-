@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 import crypto from "crypto";
 import * as r2 from "@/server/functions/r2";
 
@@ -23,6 +24,7 @@ const PLATFORMS: Record<string, { key: string; contentType: string }> = {
 };
 
 export async function POST(req: NextRequest) {
+  try { ensureServerAdmin(); } catch (e: any) { console.error("[releases/app] admin init", e?.message || e); }
   const secret = process.env.APP_RELEASE_SECRET || process.env.CRON_SECRET || "";
   const auth = req.headers.get("authorization") || "";
   if (!secret || auth !== `Bearer ${secret}`) {
