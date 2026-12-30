@@ -7,9 +7,12 @@ import { Loader2, Star, Users, PlayCircle, BookOpen, Layout } from "lucide-react
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { R2MediaImage } from "@/components/r2-media-image";
+import { useFirestore } from "@/firebase";
+import { collection, getDocs, limit, query, where } from "firebase/firestore";
 
 export default function MufhemPublicProfilePage() {
   const params = useParams();
+  const firestore = useFirestore();
   const publicId = decodeURIComponent(String((params as any)?.publicId || ""));
   const [data, setData] = useState<any>(null);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
@@ -18,11 +21,65 @@ export default function MufhemPublicProfilePage() {
     if (!publicId) return;
     let live = true;
     setState("loading");
-    httpsCallable(getFunctions(), "getPublicProfile")({ publicId })
-      .then((r: any) => { if (live) { setData(r?.data); setState("ok"); } })
-      .catch((e: any) => { if (live) setState(String(e?.code || "").includes("not-found") ? "missing" : "error"); });
+
+    // N7: البروفايل العام بيتقرأ من مجموعة `profiles` (بيانات عرض عامة فقط، قراءة للزائر
+    // بدون تسجيل دخول). مفيش قراءة لمجموعة `users` هنا، ومفيش إيميل ولا موبايل ولا توثيق.
+    const fromProfiles = async () => {
+      if (!firestore) return null;
+      const snap = await getDocs(query(
+        collection(firestore, "profiles"),
+        where("publicIdStr", "==", publicId),
+        limit(1),
+      ));
+      if (snap.empty) return null;
+      const docSnap = snap.docs[0];
+      const profile = { ...docSnap.data(), id: docSnap.id };
+      if (profile.accountDeleted === true || profile.status === "deleted") return null;
+      const uid = docSnap.id;
+
+      // الأعمال المعتمدة والكورسات المنشورة: مجموعتان مقروءتان للعامة أصلًا.
+      const [worksSnap, coursesSnap] = await Promise.all([
+        getDocs(query(collection(firestore, "portfolio"), where("mufhemId", "==", uid), limit(300))).catch(() => null),
+        getDocs(query(collection(firestore, "courses"), where("instructorId", "==", uid), limit(300))).catch(() => null),
+      ]);
+      const works = (worksSnap?.docs || [])
+        .map((d) => ({ id: d.id, ...(d.data() as any) }))
+        .filter((w) => w.status === "approved")
+        .slice(0, 60);
+      const courses = (coursesSnap?.docs || [])
+        .map((d) => ({ id: d.id, ...(d.data() as any) }))
+        .filter((c) => c.isPublished === true)
+        .slice(0, 60)
+        .map((c) => ({
+          id: c.id, title: c.title || "", coverUrl: c.coverUrl || "",
+          price: Number(c.price || 0),
+          promotionalPrice: c.promotionalPrice != null ? Number(c.promotionalPrice) : null,
+          studentsCount: Number(c.totalEnrollments || 0),
+        }));
+
+      return { profile, works, courses, worksTotal: works.length, coursesTotal: courses.length };
+    };
+
+    // مسار احتياطي: الدالة لسه شغالة لو مجموعة `profiles` فاضية أو القواعد ما نشرتش بعد.
+    const fromFunction = () => httpsCallable(getFunctions(), "getPublicProfile")({ publicId }).then((r: any) => r?.data);
+
+    (async () => {
+      let payload: any = null;
+      try { payload = await fromProfiles(); } catch (_) { payload = null; }
+      if (!payload) {
+        try { payload = await fromFunction(); } catch (e: any) {
+          if (live) setState(String(e?.code || "").includes("not-found") ? "missing" : "error");
+          return;
+        }
+      }
+      if (!live) return;
+      if (!payload) { setState("missing"); return; }
+      setData(payload);
+      setState("ok");
+    })();
+
     return () => { live = false; };
-  }, [publicId]);
+  }, [publicId, firestore]);
 
   if (state === "loading") return <div className="flex justify-center py-32"><Loader2 className="animate-spin" /></div>;
   if (state !== "ok") {

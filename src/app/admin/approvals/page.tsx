@@ -35,6 +35,7 @@ import {
   Target
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { syncPublicProfile } from "@/lib/public-profile";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { updateDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
@@ -101,6 +102,12 @@ export default function AdminApprovals() {
       status: 'active' 
     });
     
+    // N7: صورة المفهم العامة تتنقل للبروفايل العام بعد الاعتماد فقط
+    syncPublicProfile(firestore, u.id, {
+      ...u,
+      profilePictureUrl: u.pendingProfilePictureUrl,
+    });
+
     addDocumentNonBlocking(collection(firestore, "notifications"), {
       userId: u.id,
       title: "تم اعتماد صورتك الشخصية!",

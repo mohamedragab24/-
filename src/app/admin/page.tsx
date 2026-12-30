@@ -175,7 +175,8 @@ export default function AdminDashboard() {
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 
   // #20: كل القيم من الدفترين على السيرفر — null يعني «مش متاح» وتظهر «—» بدل صفر مضلّل
-  const money = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString("ar-EG")} ج.م`);
+  // adminFinanceOverview بترجّع الجنيه كوحدة كاملة برقم عشري بمنزلتين (1234.56 = ١٢٣٤ ج.م و٥٦ قرش)
+  const money = (v: number | null | undefined) => (v == null ? "—" : `${Number(v).toFixed(2)} ج.م`);
   const chartData = [
     { name: "إجمالي المدفوعات", value: stats.paymentsSettled ?? 0, color: "hsl(var(--primary))" },
     { name: "إيرادات المنصة", value: stats.platformRevenue ?? 0, color: "hsl(var(--accent))" },
