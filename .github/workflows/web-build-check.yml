@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - fahemt/integration-v9
+      - feat/port-from-platform
 
 jobs:
   build:
