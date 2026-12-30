@@ -2,7 +2,7 @@
 "use client";
 
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
-import { isMasterAdminEmail } from "@/server/master-admins";
+import { isMasterEmail } from "@/server/master-admins";
 import { collection, query, where, doc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ export default function AdminSessionsReview() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = isMasterAdminEmail(user?.email);
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadSessions = adminProfile?.isAdmin || isMasterAdmin;
 
   const sessionsQuery = useMemoFirebase(() => {

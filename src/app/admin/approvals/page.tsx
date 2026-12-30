@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { isMasterAdminEmail } from "@/server/master-admins";
+import { isMasterEmail } from "@/server/master-admins";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
 import { collection, query, where, doc, limit, deleteDoc } from "firebase/firestore";
@@ -66,7 +66,7 @@ export default function AdminApprovals() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = isMasterAdminEmail(user?.email);
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadApprovals = adminProfile?.isAdmin || isMasterAdmin;
 
   const profilesQuery = useMemoFirebase(() => {

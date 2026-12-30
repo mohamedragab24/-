@@ -1,13 +1,13 @@
 "use client";
 import React,{useState} from 'react';
-import { isMasterAdminEmail } from "@/server/master-admins";
+import { isMasterEmail } from "@/server/master-admins";
 import { useFirestore,useUser,useDoc,useMemoFirebase,useCollection } from '@/firebase';
 import { collection,query,where,doc,orderBy } from 'firebase/firestore';
 import { reviewCourse } from '@/lib/course-service';
 import { R2MediaImage } from '@/components/r2-media-image';
 import { Card } from '@/components/ui/card'; import { Button } from '@/components/ui/button'; import { Badge } from '@/components/ui/badge'; import { Textarea } from '@/components/ui/textarea'; import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogFooter } from '@/components/ui/dialog'; import { Avatar,AvatarFallback,AvatarImage } from '@/components/ui/avatar'; import { CheckCircle2,XCircle,Clock,Eye,Lock } from 'lucide-react'; import { useToast } from '@/hooks/use-toast';
 export function CourseReviewPanel(){const db=useFirestore();const {user}=useUser();const {toast}=useToast();const [selected,setSelected]=useState<any>(null);const [reason,setReason]=useState('');
- const profileRef=useMemoFirebase(()=>user?doc(db,'users',user.uid):null,[db,user]);const {data:profile}=useDoc(profileRef);const isAdmin=!!(profile?.isAdmin||isMasterAdminEmail(user?.email));
+ const profileRef=useMemoFirebase(()=>user?doc(db,'users',user.uid):null,[db,user]);const {data:profile}=useDoc(profileRef);const isAdmin=!!(profile?.isAdmin||isMasterEmail(user?.email));
  const q=useMemoFirebase(()=>isAdmin?query(collection(db,'courses'),where('status','==','pending')):null,[db,isAdmin]);const {data:courses,isLoading}=useCollection(q);
  const act=async(dec:'approved'|'rejected')=>{if(!selected)return;try{await reviewCourse(db,selected.id,user!.uid,profile?.name||user?.displayName||'Admin',dec,reason);toast({title:dec==='approved'?'تم اعتماد الكورس':'تم رفض الكورس',description:dec==='approved'?'أصبح منشورًا للطلاب.':'تم حفظ سبب الرفض وإبلاغ صاحب الكورس.'});setSelected(null);setReason('')}catch(e:any){toast({variant:'destructive',title:'تعذر تنفيذ القرار',description:e.message})}};
  if(!isAdmin)return <div className="p-20 text-center font-black">لا تملك صلاحية مراجعة الكورسات.</div>;

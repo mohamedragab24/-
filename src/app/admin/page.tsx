@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isMasterAdminEmail } from "@/server/master-admins";
+import { isMasterEmail } from "@/server/master-admins";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { collection, query, where, getDocs, doc, orderBy, limit } from "firebase/firestore";
 import { useRouter } from "next/navigation";
@@ -83,7 +83,7 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
-    const isMasterAdmin = isMasterAdminEmail(user?.email);
+    const isMasterAdmin = isMasterEmail(user?.email);
     if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
       router.push("/");
     }
@@ -169,7 +169,7 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
-  const isMasterAdmin = isMasterAdminEmail(user?.email);
+  const isMasterAdmin = isMasterEmail(user?.email);
   
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;

@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { isMasterAdminEmail } from "@/server/master-admins";
+import { isMasterEmail } from "@/server/master-admins";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, query, orderBy, doc, updateDoc, addDoc, deleteDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,7 +31,7 @@ export default function AdminSupport() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = isMasterAdminEmail(user?.email);
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadSupport = adminProfile?.isAdmin || isMasterAdmin;
 
   const ticketsQuery = useMemoFirebase(() => {

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { DeleteUserButton } from "@/components/admin/delete-user";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, query, where, doc, updateDoc, addDoc, deleteField } from "firebase/firestore";
+import { collection, query, where, doc, updateDoc, addDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -18,6 +18,7 @@ import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { syncPublicProfile, publicProfileHref } from "@/lib/public-profile";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 export default function AdminMufahems() {
   const firestore = useFirestore();
@@ -82,36 +83,26 @@ export default function AdminMufahems() {
     }
   };
 
-  // #10-ج: تقييد الإلغاءات — السيرفر بيكتب offersBlockedUntil (Timestamp) وcancellations30d،
-  // والصفحة بتعرض البادج وبتسمح للأدمن يرفع التقييد. الرفع بيشيل الحقول اللي السيرفر بيقراها.
-  const untilOf = (v: any): Date | null => {
-    if (!v) return null;
-    const d = typeof v?.toDate === "function" ? v.toDate() : new Date(v);
-    return isNaN(d.getTime()) ? null : d;
+  // #10-ج: تقييد الإلغاءات — المصدر الوحيد map واحد على users/{uid} اسمه istifhamCancelRestriction
+  // { active, count, sinceMs, untilMs, type, liftedAtMs, liftedBy }. القيم أرقام milliseconds مش Timestamp.
+  // التقييد فعّال = active === true && untilMs > Date.now(). الرفع من الدالة liftIstifhamRestriction.
+  const restriction = (u: any) => {
+    const r = u?.istifhamCancelRestriction;
+    if (!r || r.active !== true) return null;
+    const untilMs = Number(r.untilMs || 0);
+    if (!untilMs || untilMs <= Date.now()) return null;
+    return { untilMs, count: Number(r.count || 0) };
   };
-  const blockedUntil = (u: any): Date | null => {
-    const d = untilOf(u?.offersBlockedUntil);
-    return d && d.getTime() > Date.now() ? d : null;
-  };
-  const daysLeft = (d: Date) => Math.max(1, Math.ceil((d.getTime() - Date.now()) / 86400000));
+  const daysLeft = (untilMs: number) => Math.max(1, Math.ceil((untilMs - Date.now()) / 86400000));
 
   const liftRestriction = async (u: any) => {
-    if (!firestore) return;
     setIsUpdating(true);
     try {
-      await updateDoc(doc(firestore, "users", u.id), {
-        offersBlockedUntil: deleteField(),
-        offersBlockedAt: deleteField(),
-        offersBlockedReason: deleteField(),
-        offersRestrictionLiftedAt: new Date().toISOString(),
-      });
-      await logAdminActivity(firestore, actor, {
-        action: 'lift_offer_restriction',
-        targetUserId: u.id,
-        targetUserName: u.fullName,
-        details: 'رفع تقييد تقديم العروض من صفحة المفهمين'
-      });
-      setSelectedUser((cur: any) => (cur && cur.id === u.id ? { ...cur, offersBlockedUntil: null } : cur));
+      // الدالة نفسها بتسجل الرفع في adminLogs — مفيش تسجيل تاني من هنا
+      await httpsCallable(getFunctions(), "liftIstifhamRestriction")({ uid: u.id });
+      setSelectedUser((cur: any) => (cur && cur.id === u.id
+        ? { ...cur, istifhamCancelRestriction: { ...(cur.istifhamCancelRestriction || {}), active: false } }
+        : cur));
       toast({ title: "اترفع التقييد", description: u.fullName });
     } catch (e: any) {
       toast({ variant: "destructive", title: "تعذر رفع التقييد", description: e?.message });
@@ -203,9 +194,9 @@ export default function AdminMufahems() {
                     <Badge className={`px-4 py-1.5 rounded-xl font-black ${u.status === 'blocked' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
                       {u.status === 'blocked' ? 'محظور' : 'نشط'}
                     </Badge>
-                    {blockedUntil(u) && (
+                    {restriction(u) && (
                       <Badge className="px-3 py-1 rounded-xl font-black bg-amber-100 text-amber-800">
-                        متقيّد · {daysLeft(blockedUntil(u) as Date)} يوم
+                        متقيّد · {daysLeft(restriction(u)!.untilMs)} يوم
                       </Badge>
                     )}
                   </div>
@@ -236,7 +227,7 @@ export default function AdminMufahems() {
                     >
                       <Eye className="h-5 w-5" />
                     </Button>
-                    {blockedUntil(u) && (
+                    {restriction(u) && (
                       <Button
                         variant="outline"
                         size="icon"
@@ -309,13 +300,13 @@ export default function AdminMufahems() {
                 </div>
               )}
 
-              {blockedUntil(selectedUser) && (
+              {restriction(selectedUser) && (
                 <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-5 space-y-3">
                   <p className="font-black text-amber-900">
-                    متقيّد من تقديم العروض · فاضل {daysLeft(blockedUntil(selectedUser) as Date)} يوم
+                    متقيّد من تقديم العروض · فاضل {daysLeft(restriction(selectedUser)!.untilMs)} يوم
                   </p>
                   <p className="text-sm font-bold text-amber-800">
-                    إلغاءات آخر ٣٠ يوم: {Number(selectedUser.cancellations30d || 0)}
+                    عدد الإلغاءات المحسوبة: {restriction(selectedUser)!.count}
                   </p>
                   <Button onClick={() => liftRestriction(selectedUser)} disabled={isUpdating} className="w-full h-12 rounded-2xl font-black bg-amber-600 hover:bg-amber-700">
                     <ShieldOff className="ml-2 h-4 w-4" /> رفع التقييد

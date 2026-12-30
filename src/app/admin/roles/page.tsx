@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MASTER_ADMIN_EMAILS, isMasterAdminEmail } from "@/server/master-admins";
+import { MASTER_EMAILS, isMasterEmail } from "@/server/master-admins";
 import { SECTIONS } from "@/server/admin-sections";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { doc, getDoc, updateDoc, addDoc, collection, query, where, getDocs, limit, deleteField } from "firebase/firestore";
@@ -145,7 +145,7 @@ export default function AdminRoles() {
     const target = userToUpdate || targetUser;
     if (!firestore || !target) return;
     
-    const masterEmails = MASTER_ADMIN_EMAILS;
+    const masterEmails = MASTER_EMAILS;
     if (masterEmails.includes(target.email)) {
       toast({ variant: "destructive", title: "تنبيه", description: "لا يمكن سحب صلاحيات المسؤول الماستر." });
       return;
@@ -313,7 +313,7 @@ export default function AdminRoles() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap gap-1 justify-end">
-                        {isMasterAdminEmail(admin.email) || admin.isStaff !== true ? (
+                        {isMasterEmail(admin.email) || admin.isStaff !== true ? (
                           <Badge variant="outline" className="text-[10px] font-bold">أدمن كامل</Badge>
                         ) : ((admin.staffSections || []).length ? (
                           (admin.staffSections || []).map((p: string) => (
@@ -327,7 +327,7 @@ export default function AdminRoles() {
                       </div>
                     </TableCell>
                     <TableCell className="px-6 text-left">
-                      {!isMasterAdminEmail(admin.email) && (
+                      {!isMasterEmail(admin.email) && (
                         <Button 
                           variant="ghost" 
                           size="icon" 
