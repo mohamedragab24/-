@@ -40,6 +40,8 @@ export default function AdminDashboard() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const router = useRouter();
+  // لازم يكون على مستوى الكومبوننت — قبل كده كان جوه useEffect (React error #321: invalid hook call)
+  const { master: isMasterAdmin } = useAdminClaims();
   const [hasMounted, setHasMounted] = useState(false);
 
   useEffect(() => {
@@ -74,11 +76,10 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
-    const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
     if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
       router.push("/");
     }
-  }, [profile, isProfileLoading, router, user?.email]);
+  }, [profile, isProfileLoading, router, isMasterAdmin]);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -138,7 +139,6 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 

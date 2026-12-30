@@ -9,12 +9,14 @@ export function ensureServerAdmin(): any {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const admin = require("firebase-admin");
   if (admin.apps?.length) return admin;
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (raw) {
     const sa = JSON.parse(raw);
     admin.initializeApp({ credential: admin.credential.cert(sa), projectId: sa.project_id });
-  } else {
+  } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCLOUD_PROJECT || process.env.FIREBASE_CONFIG) {
     admin.initializeApp();
+  } else {
+    throw new Error("FIREBASE_SERVICE_ACCOUNT مش موجود في البيئة");
   }
   return admin;
 }

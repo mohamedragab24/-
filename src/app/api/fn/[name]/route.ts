@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureServerAdmin } from "@/lib/server-admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ name: stri
   let fns: any;
   let admin: any;
   try {
+    // firebase-admin لازم يتهيّأ **قبل** تحميل index.js، لأن الموديول بينادي admin.firestore() وهو بيتحمّل
+    ensureServerAdmin();
     // require متأخر حتى لا يفشل الـ build لو متغيرات البيئة غير مضبوطة
     fns = require("../../../../server/functions/index.js");
     admin = require("firebase-admin");
