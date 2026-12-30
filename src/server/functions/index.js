@@ -241,80 +241,59 @@ async function sendPurchaseNotification(uid, courseId, course) {
 }
 
 /** Securely create a pending payment request for the current user. The actual purchase is completed only by the payment webhook. */
+/**
+ * شراء كورس جاهز عبر باي موب (الوسيلة الوحيدة) — أو الدفع من رصيد المحفظة عبر payFromWallet.
+ * بيرجّع نيّة دفع بـcheckoutUrl، والكورس بيتفعّل بعد تأكيد العملية (activateCoursePurchase).
+ * مفيش أي طريقة دفع قديمة (فودافون كاش/تحويل يدوي بإيصال) ولا خصم من رصيد هنا.
+ */
 exports.purchaseCourse = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   const courseId = String(request.data?.courseId || '').trim();
-  const paymentMethod = String(request.data?.paymentMethod || '').trim();
-  const phone = String(request.data?.phone || '').trim();
   if (!courseId) throw new HttpsError('invalid-argument', 'معرف الكورس غير صحيح');
-  // SHR-18/41: مفيش محفظة ولا رصيد داخلي — كل خدمة بتتدفع من وسيلة الدفع مباشرة
-  if (!paymentMethod || paymentMethod === 'balance') throw new HttpsError('failed-precondition', 'الدفع من الرصيد اتشال — اختر وسيلة دفع مباشرة');
 
-  const supported = ['vodafone_cash', 'orange_cash', 'etisalat_cash', 'we_pay', 'instapay', 'bank_transfer'];
-  let dynamicMethod = null;
-  if (!supported.includes(paymentMethod)) {
-    const methodSnap = await db.collection('paymentMethods').doc(paymentMethod).get();
-    dynamicMethod = methodSnap.exists ? (methodSnap.data() || {}) : null;
-    if (!dynamicMethod || dynamicMethod.active === false) throw new HttpsError('invalid-argument', 'طريقة الدفع غير مدعومة أو غير مفعلة');
+  const courseSnap = await db.collection('courses').doc(courseId).get();
+  if (!courseSnap.exists) throw new HttpsError('not-found', 'الكورس غير موجود');
+  const course = courseSnap.data() || {};
+  if (course.status && course.status !== 'published' && course.isPublished !== true) throw new HttpsError('failed-precondition', 'الكورس غير منشور');
+  const purchaseRef = db.collection('purchases').doc(`${uid}_${courseId}`);
+  const existing = await purchaseRef.get();
+  if (existing.exists && existing.data()?.status === 'completed') {
+    const old = existing.data() || {};
+    return { ok: true, alreadyPurchased: true, paymentId: String(old.paymentId || ''), orderNumber: String(old.orderNumber || ''), amountPaid: Number(old.amountPaid || 0) };
   }
-  if (phone.replace(/[^\d+]/g, '').length < 8) {
-    throw new HttpsError('invalid-argument', 'اكتب رقم الحساب أو الهاتف الذي تم الدفع منه');
-  }
+  if (course.purchaseEnabled === false) throw new HttpsError('failed-precondition', 'شراء هذا الكورس متوقف حاليًا');
+  // SHR-29: ممنوع شراء كورس سعره تحت الحد الأدنى لشريحة سعته
+  await require('./course-pricing')._coursePricing.assertCoursePriceAtLeastFloor(courseId);
 
+  let intent;
   try {
-    const courseSnap = await db.collection('courses').doc(courseId).get();
-    if (!courseSnap.exists) throw new HttpsError('not-found', 'الكورس غير موجود');
-    const course = courseSnap.data() || {};
-    if (course.status && course.status !== 'published' && course.isPublished !== true) throw new HttpsError('failed-precondition', 'الكورس غير منشور');
-    const amount = Math.max(0, Number(course.price || 0));
-    const purchaseRef = db.collection('purchases').doc(`${uid}_${courseId}`);
-    const existing = await purchaseRef.get();
-    if (existing.exists && existing.data()?.status === 'completed') {
-      const old = existing.data() || {};
-      return { ok: true, alreadyPurchased: true, paymentId: String(old.paymentId || ''), orderNumber: String(old.orderNumber || ''), amountPaid: Number(old.amountPaid || amount) };
-    }
-    // إيقاف الشراء: المفهم أو الأدمن أوقف استقبال طلبات شراء جديدة (الطلبات المعلّقة قبل الإيقاف تكتمل عادي)
-    if (course.purchaseEnabled === false) throw new HttpsError('failed-precondition', 'شراء هذا الكورس متوقف حاليًا');
-    // SHR-29: ممنوع شراء كورس سعره تحت الحد الأدنى لشريحة سعته
-    await require('./course-pricing')._coursePricing.assertCoursePriceAtLeastFloor(courseId);
-
-    const paymentRef = db.collection('payments').doc();
-    const now = admin.firestore.FieldValue.serverTimestamp();
-    const userSnap = await db.collection('users').doc(uid).get();
-    const userData = userSnap.data() || {};
-    const orderNumber = `FH-${Date.now().toString(36).toUpperCase()}-${paymentRef.id.slice(0, 6).toUpperCase()}`;
-    const common = {
-      orderNumber, uid, courseId, courseName: String(course.title || course.name || ''), amount,
-      userName: String(userData.fullName || userData.name || request.auth.token?.name || ''),
-      email: String(request.auth.token?.email || userData.email || ''),
-      phone: String(userData.phone || ''),
-      paymentPhone: phone,
-      publicId: String(userData.publicId || ''),
-      source: String(request.data?.source || 'web'), createdAt: now
-    };
-
-    {
-      // الدفع الخارجي: لا يُفعَّل الكورس إلا بعد التحقق من عملية حقيقية وصلت عبر بوت تليجرام.
-      const accounts = dynamicMethod ? methodAccounts(dynamicMethod) : [];
-      await paymentRef.set({
-        ...common, status: 'pending_verification', paymentMethod,
-        paymentMethodName: String(dynamicMethod?.name || paymentMethod),
-        paymentAccounts: accounts, paymentPhoneKey: phoneKey(phone),
-        providerKey: String(dynamicMethod?.providerKey || ''), providerName: String(dynamicMethod?.providerName || ''),
-        serviceName: String(dynamicMethod?.name || ''), paymentGroup: String(dynamicMethod?.group || ''),
-      });
-      // لو كانت العملية وصلت للبوت بالفعل نؤكد فورًا
-      let status = 'pending_verification';
-      try { status = (await tryConfirmPayment(paymentRef.id)).status; } catch (e) { console.error('instant verify failed', e); }
-      return { ok: true, pending: status !== 'completed', status, paymentId: paymentRef.id, orderNumber, amountPaid: amount };
-    }
-
+    intent = await require('../payments/adapter').createIntent({
+      uid,
+      service: 'course',
+      refId: courseId,
+      method: String(request.data?.method || 'card'),
+      source: String(request.data?.source || 'web'),
+      idempotencyKey: `course_${uid}_${courseId}`,
+      customer: { name: request.auth.token?.name || '', email: request.auth.token?.email || '' },
+    });
   } catch (e) {
-    if (e instanceof HttpsError) throw e;
-    console.error('purchaseCourse failed', e);
-    throw new HttpsError('internal', `تعذر إتمام الشراء: ${String(e?.message || e).slice(0, 180)}`);
+    const code = String(e?.code || '');
+    if (code.startsWith('config/') || code === 'invalid/method' || code === 'unauthenticated') {
+      throw new HttpsError('failed-precondition', e?.message || 'بوابة الدفع غير جاهزة');
+    }
+    throw new HttpsError('internal', e?.message || 'تعذر بدء عملية الشراء');
   }
+  return {
+    ok: true,
+    pending: true,
+    status: 'pending_verification',
+    paymentId: intent.paymentId,
+    orderNumber: intent.orderNumber,
+    checkoutUrl: intent.checkoutUrl,
+    amount: intent.amount,
+    currency: intent.currency,
+  };
 });
 
 /** يعيد محاولة مطابقة الطلب المعلّق مع عمليات البوت (تستدعيها صفحة إتمام الطلب كل بضع ثوانٍ). */
