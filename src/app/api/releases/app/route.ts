@@ -63,6 +63,12 @@ export async function POST(req: NextRequest) {
   }
 
   const publishedAt = new Date().toISOString();
+  // خريطة الملفات لكل معمارية (اختيارية): { "arm64-v8a": {url,size,sha256,name}, ... }
+  // بتتسجل مع الإصدار عشان اللوحة/التقارير تشوف حجم وبصمة كل ملف، مش الملف الأساسي بس.
+  const apks: Record<string, any> | null =
+    body && typeof body.apks === "object" && !Array.isArray(body.apks) && Object.keys(body.apks).length
+      ? body.apks
+      : null;
   try {
     const { getFirestore } = await import("firebase-admin/firestore");
     await getFirestore().collection("appReleases").doc(platform).set({
@@ -78,10 +84,11 @@ export async function POST(req: NextRequest) {
       publishedBy: "ci",
       source: "ci_upload",
       updatedAt: new Date(),
+      ...(apks ? { apks } : {}),
     }, { merge: true });
   } catch (e: any) {
     return NextResponse.json({ error: `تم التخزين بس تعذر تحديث السجل: ${e?.message || e}` }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, platform, version, size: buf.length, sha256, publishedAt });
+  return NextResponse.json({ ok: true, platform, version, size: buf.length, sha256, publishedAt, ...(apks ? { apks: Object.keys(apks) } : {}) });
 }
