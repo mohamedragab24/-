@@ -186,7 +186,7 @@ export default function CourseDetailPage() {
   const isMufhem = profile?.role === "mufhem";
   const isAdminUser = (profile as any)?.isAdmin === true || (profile as any)?.role === "admin";
   const isInstructor = Boolean(
-    isMufhem && user?.uid && course.instructorId && course.instructorId === user.uid
+    isMufhem && user?.uid && [course.instructorId, (course as any).ownerUid, (course as any).instructorUid, (course as any).createdBy].filter(Boolean).includes(user.uid)
   );
 
   // Helper to determine if a lesson is locked for the current user
@@ -630,7 +630,7 @@ export default function CourseDetailPage() {
             </div>
 
             {/* الاختبارات وملفات PDF */}
-            <CourseExtrasPanel courseId={courseId} lessons={safeLessons} canEdit={isInstructor || isAdminUser} />
+            <CourseExtrasPanel courseId={courseId} lessons={safeLessons} canEdit={!course.isPublished && (isInstructor || isAdminUser)} />
 
           </div>
         </div>
