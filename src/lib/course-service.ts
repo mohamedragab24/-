@@ -58,11 +58,15 @@ export async function attachLessonCounts(db: Firestore, courses: Course[], concu
   return out;
 }
 
-export async function listInstructorCourses(db: Firestore, instructorId: string) {
-  const snap = await getDocs(query(collection(db, 'courses'), where('instructorId', '==', instructorId)));
-  const out: Course[] = [];
-  for (const d of snap.docs) out.push(mapCourse(d.id, d.data()));
-  return out;
+/**
+ * كورسات المفهم نفسه (بما فيها غير المنشورة) من السيرفر.
+ * الملكية ممكن تكون في instructorId أو ownerUid أو instructorUid أو createdBy،
+ * فالسؤال في المتصفح على حقل واحد كان بينسى كورسات. الدالة بتجمع الأربعة.
+ */
+export async function listInstructorCourses(): Promise<Course[]> {
+  const r: any = await httpsCallable(getFunctions(), "listInstructorCourses")({});
+  const rows = Array.isArray(r?.data?.courses) ? r.data.courses : [];
+  return rows.map((d: any) => mapCourse(String(d.id), d));
 }
 
 export async function uploadCourseFile(storage: FirebaseStorage, file: File, courseId: string, kind: 'cover' | 'lesson', lessonNumber?: number) {

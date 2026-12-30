@@ -105,7 +105,7 @@ export default function CoursesPage() {
       const published = await listPublishedCourses(firestore);
       let pool = published;
       if (isMufhem && user?.uid) {
-        const mine = await listInstructorCourses(firestore, user.uid);
+        const mine = await listInstructorCourses();
         const seen = new Set(published.map((c) => c.id));
         pool = [...published, ...mine.filter((c) => !seen.has(c.id))];
       }
