@@ -31,3 +31,20 @@ exports.getCourseLessons = onCall(async (request) => {
   });
   return { ok: true, courseId, count: lessons.length, lessons };
 });
+
+/**
+ * كورسات المفهم — بما فيها غير المنشورة (لوحة المفهم).
+ * بديل قراءة كوليكشن courses من المتصفح بعد تقييد القواعد.
+ */
+exports.listInstructorCourses = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  const out = new Map();
+  for (const field of ['instructorId', 'ownerUid', 'instructorUid', 'createdBy']) {
+    const snap = await db.collection('courses').where(field, '==', uid).limit(300).get().catch(() => null);
+    if (!snap) continue;
+    for (const d of snap.docs) out.set(d.id, { id: d.id, ...(d.data() || {}) });
+  }
+  const courses = Array.from(out.values()).sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+  return { ok: true, count: courses.length, courses };
+});

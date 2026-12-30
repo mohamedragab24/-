@@ -389,7 +389,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /lessons/{lessonId} {
-        allow read: if true;
+        // SEC-7: مستند الدرس فيه videoUrl/r2Key — القراءة للمفهم صاحب الكورس أو المشتري أو الأدمن بس.
+        // العرض العام بقى من getCourseLessons (ميتاداتا بدون روابط)، والملف من getSignedVideoUrl.
+        allow read: if isAdmin()
+          || (isSignedIn() && (
+            get(/databases/$(database)/documents/courses/$(courseId)).data.instructorId == request.auth.uid
+            || exists(/databases/$(database)/documents/users/$(request.auth.uid)/purchases/$(courseId))
+          ));
 
         // Parent course is already saved before lesson writes, so use get()
         // instead of getAfter() for reliable permission checks.
