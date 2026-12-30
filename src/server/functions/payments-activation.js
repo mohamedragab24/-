@@ -194,22 +194,12 @@ async function activateWalletTopup({ paymentId, userId, amount } = {}) {
   if (!pid || !uid) throw new Error('activateWalletTopup: paymentId/userId مطلوبة');
   const value = round2(amount);
   if (!(value > 0)) throw new Error('activateWalletTopup: مبلغ غير صحيح');
-  const userRef = db.collection('users').doc(uid);
-  const walletRef = db.collection('wallets').doc(uid);
-  const out = await db.runTransaction(async (t) => {
-    const [w, u] = [await t.get(walletRef), await t.get(userRef)];
-    const raw = Number(w.data()?.balance);
-    const balance = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
-    const done = Array.isArray(w.data()?.topupPaymentIds) ? w.data().topupPaymentIds : [];
-    if (done.includes(pid)) return { already: true, balance: round2(balance) };
-    const next = round2(balance + value);
-    const ids = [...done, pid].slice(-200);
-    t.set(walletRef, { balance: next, topupPaymentIds: ids, updatedAt: FV.serverTimestamp() }, { merge: true });
-    t.set(userRef, { balance: next, updatedAt: FV.serverTimestamp() }, { merge: true });
-    return { already: false, balance: next };
-  });
-  if (!out.already) await notify(uid, 'تم شحن المحفظة', `تمت إضافة ${value} جنيه إلى رصيد محفظتك.`, { type: 'wallet_topup', amount: value }, `topup_${pid}`);
-  return { ok: true, already: out.already, balance: out.balance };
+  // مفيش رصيد مخزّن: سطر الشحن نفسه (kind=wallet_topup) هو اللي بيدخل في حساب الرصيد من الدفتر.
+  // الدالة بتأكد إن السطر اتكتب فعلًا وبتبعت إشعار — ومابتكتبش أي حقل رصيد.
+  const ledgerId = require('../payments/ledger').ledgerIdFor('paymob', String(pid));
+  const balance = await require('./wallet-balance').availableBalance(uid);
+  await notify(uid, 'تم شحن المحفظة', `تمت إضافة ${value} جنيه إلى رصيد محفظتك.`, { type: 'wallet_topup', amount: value }, `topup_${pid}`);
+  return { ok: true, balance, ledgerId: ledgerId || '' };
 }
 
 module.exports = { activateCoursePurchase, activateIstifhamPayment, activateGroupSubscription, activateGroupStudents, activateWalletTopup };

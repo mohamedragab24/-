@@ -81,15 +81,9 @@ exports.adminCheckTransactionStatus = onCall(async (request) => {
 // ---------------------------------------------------------------- المحفظة (Paymob هي الوسيلة الوحيدة)
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** رصيد المحفظة الحالي (قراءة فقط). */
+/** رصيد المحفظة الحالي — محسوب من payments_ledger (مفيش حقل مخزّن). */
 async function readBalance(uid) {
-  const [w, u] = await Promise.all([
-    db.collection('wallets').doc(uid).get(),
-    db.collection('users').doc(uid).get(),
-  ]);
-  const raw = Number(w.data()?.balance);
-  const bal = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
-  return round2(bal);
+  return require('./wallet-balance').availableBalance(uid);
 }
 
 /** getMyWallet → { ok, balance, currency } (للتلات منصات). */
@@ -146,29 +140,23 @@ exports.payFromWallet = onCall(async (request) => {
     throw new HttpsError('failed-precondition', e?.message || 'تعذر حساب المبلغ');
   }
 
-  const userRef = db.collection('users').doc(uid);
-  const walletRef = db.collection('wallets').doc(uid);
   const paymentRef = db.collection('payments').doc();
   const orderNumber = `WL-${Date.now().toString(36).toUpperCase()}-${paymentRef.id.slice(0, 6).toUpperCase()}`;
   const providerTxId = `wallet_${paymentRef.id}`;
   let balanceAfter = 0;
 
   await db.runTransaction(async (t) => {
-    const [w, u] = [await t.get(walletRef), await t.get(userRef)];
-    const raw = Number(w.data()?.balance);
-    const cur = Number.isFinite(raw) ? raw : (Number(u.data()?.balance) || 0);
+    // الرصيد محسوب من الدفتر داخل نفس الترانساكشن (كل القراءات قبل أي كتابة)
+    const cur = await require('./wallet-balance').availableBalance(uid, t);
     if (cur + 0.0001 < charge.amount) {
       throw new HttpsError('failed-precondition', `رصيد المحفظة غير كافٍ. المطلوب ${charge.amount} جنيه ورصيدك ${round2(cur)} جنيه.`);
     }
     balanceAfter = round2(cur - charge.amount);
-    // كل القراءات قبل أي كتابة
     await require('../payments/ledger').writeCharge(t, {
       uid, kind: charge.kind, refId: charge.refId, amount: charge.amount,
       providerKey: 'wallet', providerTxId, orderNumber, paymentId: paymentRef.id,
       method: 'wallet', methodLabel: 'رصيد المحفظة', source: String(request.data?.source || 'web'),
     });
-    t.set(walletRef, { balance: balanceAfter, updatedAt: FV.serverTimestamp() }, { merge: true });
-    t.set(userRef, { balance: balanceAfter, updatedAt: FV.serverTimestamp() }, { merge: true });
     t.set(paymentRef, {
       orderNumber, uid, service: charge.service, kind: charge.kind, refId: charge.refId,
       courseId: charge.kind === 'course' ? charge.refId : '',
@@ -191,11 +179,13 @@ exports.payFromWallet = onCall(async (request) => {
 
   if (ent.state !== 'applied') {
     await db.runTransaction(async (t) => {
-      const w = await t.get(walletRef);
-      const cur = Number(w.data()?.balance) || 0;
-      const back = round2(cur + charge.amount);
-      t.set(walletRef, { balance: back, updatedAt: FV.serverTimestamp() }, { merge: true });
-      t.set(userRef, { balance: back, updatedAt: FV.serverTimestamp() }, { merge: true });
+      // إرجاع المبلغ = تعليم سطر المدين refunded (الرصيد بيتحسب من الدفتر فبيرجع تلقائيًا)
+      const debitId = require('../payments/ledger').ledgerIdFor('wallet', providerTxId);
+      if (debitId) {
+        const ref = db.collection('payments_ledger').doc(debitId);
+        const snap = await t.get(ref);
+        if (snap.exists) t.update(ref, { status: 'refunded', refundedAt: FV.serverTimestamp(), refundReason: 'entitlement_failed' });
+      }
       t.set(paymentRef, {
         status: 'refunded',
         entitlement: { state: 'failed', details: String(ent.details || '').slice(0, 300), atMs: Date.now() },
