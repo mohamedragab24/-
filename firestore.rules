@@ -118,7 +118,8 @@ service cloud.firestore {
 
     // قواعد المستخدمين
     match /users/{userId} {
-      allow read: if true;
+      // N7: قراءة users للمالك أو الأدمن/الموظف المسؤول بس — العرض العام بقى من /profiles
+      allow read: if isOwner(userId) || isAdmin() || staffHas('users');
 
       // ===== أ-٤: شرط السن ١٦ سنة وقفل تاريخ الميلاد =====
       function ageOk() {
@@ -243,8 +244,10 @@ service cloud.firestore {
 
     // الاستفهامات والطلبات التعليمية
     match /istifhams/{id} {
-      // SHR-03: مستند الجلسة فيه بيانات تسجيل — القراءة للمسجلين فقط (المسار العام للعروض بيمر من الدوال)
-      allow read: if isSignedIn();
+      // N7 + SHR-03: مستند الجلسة فيه بيانات تسجيل — القراءة لطرفيها أو الأدمن بس.
+      // ⚠️ لازم تنشر بعد ما الواجهات تتحول لـprofiles وللدوال (publicIstifhams) — قبل كده بتقفل صفحة العروض.
+      allow read: if isAdmin() || (isSignedIn()
+        && (resource.data.get('mustafhemId', '') == request.auth.uid || resource.data.get('mufhemId', '') == request.auth.uid));
       allow create: if isSignedIn() && !deleting();
       // SHR-21 + ج-٥ + N1: التحديث لطرفي الاستفهام (المستفهم أو المفهم المسند) أو الأدمن بس
       allow update: if isAdmin() || (isSignedIn() && !deleting()
