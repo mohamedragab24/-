@@ -8,7 +8,7 @@
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, X-Publish-Token, Authorization",
 };
 
 // أي مفتاح تحت lessons/ (بأي عمق) = ميديا درس. أي مسار تاني بيشتغل زي الأول.
@@ -35,6 +35,17 @@ function constantTimeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+// ===== الكتابة (PUT/DELETE) لازم توكن نشر سري — القراءة تفضل عامة =====
+// التوكن بيتحط كـsecret في الـWorker: wrangler secret put PUBLISH_TOKEN
+function publishAllowed(request, env) {
+  const expected = String(env?.PUBLISH_TOKEN || '');
+  if (!expected) return false; // مفيش توكن مضبوط → اقفل الكتابة (fail closed)
+  const h = request.headers.get('X-Publish-Token') || '';
+  const auth = request.headers.get('Authorization') || '';
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  return constantTimeEqual(h, expected) || constantTimeEqual(bearer, expected);
 }
 
 function deny(code, status = 403) {
@@ -99,6 +110,7 @@ export default {
 
     // رفع ملف إلى R2
     if (request.method === "PUT") {
+      if (!publishAllowed(request, env)) return deny("PUBLISH_TOKEN_REQUIRED", 401);
       await env.R2_BUCKET.put(key, request.body, {
         httpMetadata: {
           contentType: request.headers.get("Content-Type") || "application/octet-stream",
@@ -153,6 +165,7 @@ export default {
 
     // حذف ملف من R2
     if (request.method === "DELETE") {
+      if (!publishAllowed(request, env)) return deny("PUBLISH_TOKEN_REQUIRED", 401);
       await env.R2_BUCKET.delete(key);
       return new Response(
         JSON.stringify({
