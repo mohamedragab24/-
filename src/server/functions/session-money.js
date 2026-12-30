@@ -11,7 +11,7 @@
  *   التعاقد، وإلغاء الحجز، وإلغاء غياب المفهم. لو الجلسة بدأت: الإلغاء بيبقى من مسار الشكوى.
  */
 const { onCall, HttpsError } = require('./shim').https;
-const { db, FV, DAY, HOUR, round2, toMs, isAdminUid, notifyUser, addLedgerEntry, legal, sessionEndedAtMs } = require('./session-shared');
+const { db, FV, DAY, HOUR, round2, toMs, isAdminUid, notifyUser, addLedgerEntry, legal, sessionEndedAtMs, alertAdmins } = require('./session-shared');
 
 const reqUid = (request) => {
   const uid = request.auth?.uid;
@@ -57,6 +57,22 @@ async function releaseEarning(refId, reason = 'hold_period_ended') {
 }
 
 /** يلغي الحصة (قرار breach) — ترجع للمستفهم وتبقى صفر للمفهم. */
+/** SHR-17: استرداد عيب بعد ما الحصة اتحولت — مطالبة سالبة على المفهم. */
+async function claimEarning({ uid, amount, refId, source = 'session', reason = 'defect_after_release' }) {
+  const value = round2(amount);
+  if (!(value > 0)) throw new HttpsError('invalid-argument', 'مبلغ المطالبة غير صحيح');
+  const id = await addLedgerEntry({ kind: 'claim', source, refId, uid, amount: -value, status: 'available', note: reason });
+  return id;
+}
+exports._claimEarning = claimEarning;
+
+/** المستحقات: يعلم سطر paid_out عند الصرف. */
+async function markEarningPaidOut(ledgerId, payoutId) {
+  if (!ledgerId) return;
+  await db.collection('ledgerEntries').doc(String(ledgerId)).set({ status: 'paid_out', payoutId: String(payoutId || ''), paidOutAtMs: Date.now() }, { merge: true });
+}
+exports._markEarningPaidOut = markEarningPaidOut;
+
 async function voidEarning(refId, reason = 'complaint_breach', complaintId = '') {
   const ref = db.collection('sessionEarnings').doc(earningId(refId));
   const cur = (await ref.get()).data();
@@ -146,6 +162,9 @@ exports.cancelIstifham = onCall(async (request) => {
   const startMs = toMs(r.meetingTime) || Number(r.meetingTimeMs || 0);
   const started = startMs && Date.now() >= startMs;
   const choice = request.data?.choice === 'replacement' ? 'replacement' : 'refund';
+  // SHR-09: بعد 7 أيام من التعاقد الرد الكامل بيتحول لصفر (المسار الإداري)
+  const contractMs = toMs(r.createdAt) || Number(r.createdAtMs || 0) || Number(r.paidAtMs || 0);
+  const contractExpired = !!contractMs && Date.now() - contractMs > contractDays * DAY;
 
   // غياب المفهم: بعد 10 دقائق من الموعد بيحق للمستفهم يختار رد كامل أو جلسة بديلة على حساب المفهم
   const mufhemAbsent = !!startMs && Date.now() >= startMs + 10 * 60 * 1000 && !r.meetingJoins?.mufhem;
@@ -158,8 +177,15 @@ exports.cancelIstifham = onCall(async (request) => {
   }, { merge: true });
 
   let refundId = '';
+  // SHR-09: بعد نافذة العدول (7 أيام) الرد الكامل = صفر، والبند يتحول لمراجعة إدارية
+  const adminReview = contractExpired && !mufhemAbsent;
   if (choice === 'refund' || isMufhem || mufhemAbsent === false) {
-    const amount = round2(Number(r.amountPaid || r.amount || 0));
+    const full = round2(Number(r.amountPaid || r.amount || 0));
+    const amount = adminReview ? 0 : full;
+    if (adminReview) {
+      await ref.set({ contractExpired: true, refundAmount: 0, refundNeedsAdminReview: true, contractExpiredAtMs: Date.now() }, { merge: true });
+      try { await alertAdmins('contract_window_expired', 'عدول بعد نافذة الـ7 أيام', 'طلب إلغاء بعد انتهاء نافذة العدول — الرد الكامل اتحول لصفر للمراجعة الإدارية.', { requestId }); } catch (_) {}
+    }
     if (amount > 0) {
       const out = await require('./refund-core')._refund({
         source: 'session', refId: requestId, uid: r.mustafhemId, amount,

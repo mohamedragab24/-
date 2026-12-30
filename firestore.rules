@@ -266,10 +266,12 @@ service cloud.firestore {
         // ج-٦: المفهم المتقيّد ما يقدّمش عرض جديد
         allow create: if isSignedIn() && !deleting() && !cancelRestricted() && offerGenderOk(id) && idVerified();
         allow read: if true;
-        // SEC-3: التعديل لصاحب العرض أو صاحب الاستفهام أو الأدمن بس
+        // SEC-3 + W-01: التعديل لصاحب العرض أو صاحب الاستفهام أو الأدمن بس، وبحقول محدودة
         allow update: if isAdmin() || (isSignedIn()
           && (resource.data.get('mufhemId', '') == request.auth.uid
-              || get(/databases/$(database)/documents/istifhams/$(id)).data.get('mustafhemId', '') == request.auth.uid));
+              || get(/databases/$(database)/documents/istifhams/$(id)).data.get('mustafhemId', '') == request.auth.uid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'withdrawnAtMs', 'acceptedAtMs', 'updatedAt']));
       }
     }
 
@@ -281,8 +283,13 @@ service cloud.firestore {
 
     match /progress/{id} {
       allow read: if isSignedIn() && (resource == null || resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      // W-01 / A-04: العميل يكتب موضع المشاهدة بس — النسبة والإكمال من السيرفر
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid
+        && !('percent' in request.resource.data) && !('completed' in request.resource.data);
+      allow update: if isSignedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['positionSeconds', 'lastWatchedAt', 'updatedAt']);
       allow delete: if false;
     }
     match /bookmarks/{id} {
@@ -425,8 +432,8 @@ service cloud.firestore {
 
     match /course_enrollments/{enrollmentId} {
       allow read: if isSignedIn() && (request.auth.uid == resource.data.studentId || request.auth.uid == resource.data.instructorId || isAdmin());
-      allow create: if isSignedIn();
-      allow update: if isSignedIn() && (request.auth.uid == resource.data.studentId || isAdmin());
+      // W-01: التسجيل بيتكتب من السيرفر بس (الشراء/التفعيل)
+      allow create, update, delete: if isAdmin();
     }
 
     // الوظائف والتوظيف

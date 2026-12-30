@@ -75,10 +75,12 @@ async function addLedgerEntry(entry) {
     refId: String(entry.refId || ''),
     uid: String(entry.uid || ''),
     amount: round2(entry.amount),
-    status: String(entry.status || 'pending'), // pending | available | void
+    status: String(entry.status || 'pending'), // pending | available | paid_out | void
     method: String(entry.method || ''),
     note: String(entry.note || '').slice(0, 300),
     complaintId: String(entry.complaintId || ''),
+    payoutId: String(entry.payoutId || ''),
+    paymentId: String(entry.paymentId || ''),
     atMs: Date.now(),
     at: FV.serverTimestamp(),
   };

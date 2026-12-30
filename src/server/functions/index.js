@@ -249,6 +249,7 @@ async function sendPurchaseNotification(uid, courseId, course) {
 exports.purchaseCourse = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
+  await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
   const courseId = String(request.data?.courseId || '').trim();
   if (!courseId) throw new HttpsError('invalid-argument', 'معرف الكورس غير صحيح');
 

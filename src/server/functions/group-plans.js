@@ -34,7 +34,7 @@ const DEFAULT_PRICING = {
     { minGroups: 11, maxGroups: 9999, pct: 40 },
   ],
   trial: { days: 7, students: 50, gb: 25 },
-  periodDays: 30, graceDays: 3, readonlyDays: 10, retentionDays: 30,
+  periodDays: 30, graceDays: 3, readonlyDays: 10, hiddenDays: 7, retentionDays: 30,
 };
 
 const reqUid = (request) => {
@@ -91,6 +91,8 @@ function effectiveState(g, pricing, now = Date.now()) {
   const late = (now - end) / DAY;
   if (late <= Number(pricing.graceDays)) return 'grace';
   if (late <= Number(pricing.graceDays) + Number(pricing.readonlyDays)) return 'readonly';
+  // SHR-35: بعد readonly فيه hidden 7 أيام (المحتوى يختفي عن الكل ما عدا الإدارة) ثم suspend
+  if (late <= Number(pricing.graceDays) + Number(pricing.readonlyDays) + Number(pricing.hiddenDays ?? 7)) return 'hidden';
   return 'suspended';
 }
 
@@ -229,7 +231,7 @@ const loadOwned = async (uid, groupId) => {
   return { ref, g, id };
 };
 
-const pricingView = (p) => ({ tiers: p.tiers, discounts: p.discounts, trial: p.trial, periodDays: p.periodDays, graceDays: p.graceDays, readonlyDays: p.readonlyDays, retentionDays: p.retentionDays });
+const pricingView = (p) => ({ tiers: p.tiers, discounts: p.discounts, trial: p.trial, periodDays: p.periodDays, graceDays: p.graceDays, readonlyDays: p.readonlyDays, hiddenDays: p.hiddenDays ?? 7, retentionDays: p.retentionDays });
 
 /** التسعيرة + حالة المستخدم (هل استخدم الأسبوع المجاني، عدد مجموعاته، خصم المجموعة الجديدة). */
 exports.getGroupPricing = onCall(async (request) => {

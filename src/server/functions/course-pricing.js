@@ -16,10 +16,10 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 const DEFAULT_COURSE_PRICING = {
   tiers: [
-    { id: 'c1', gb: 1, price: 300 },
-    { id: 'c2', gb: 2, price: 500 },
-    { id: 'c3', gb: 3, price: 700 },
-    { id: 'c5', gb: 5, price: 1300 },
+    { id: 'c1', gb: 1, price: 300, friendsFloor: 200 },
+    { id: 'c2', gb: 2, price: 500, friendsFloor: 350 },
+    { id: 'c3', gb: 3, price: 700, friendsFloor: 550 },
+    { id: 'c5', gb: 5, price: 1300, friendsFloor: 1000 },
   ],
   maxGb: 5,
 };
@@ -39,7 +39,7 @@ async function getSettings(force = false) {
   if (!force && _cache.v && Date.now() - _cache.at < 30000) return _cache.v;
   const s = (await db.collection('settings').doc('coursePricing').get().catch(() => null))?.data() || {};
   const tiers = (Array.isArray(s.tiers) && s.tiers.length ? s.tiers : DEFAULT_COURSE_PRICING.tiers)
-    .map((t) => ({ id: String(t.id || `c${t.gb}`), gb: Number(t.gb), price: Number(t.price) }))
+    .map((t) => ({ id: String(t.id || `c${t.gb}`), gb: Number(t.gb), price: Number(t.price), friendsFloor: Number(t.friendsFloor || 0) }))
     .filter((t) => t.gb > 0 && t.price > 0)
     .sort((a, b) => a.gb - b.gb);
   const v = { tiers: tiers.length ? tiers : DEFAULT_COURSE_PRICING.tiers, maxGb: Number(s.maxGb || DEFAULT_COURSE_PRICING.maxGb) };
@@ -140,6 +140,27 @@ async function assertCoursePriceAtLeastFloor(courseId) {
   return { ok: true, floor, tier, content };
 }
 
+/**
+ * SHR-29: أرضية سعر الفرد في عرض الصحاب لشريحة الكورس.
+ * بترفض لو سعر الفرد أقل من أرضية الشريحة، أو إجمالي العرض أقل من الحد الأدنى.
+ */
+async function assertFriendsFloor(courseId, perStudentPrice, seats = 1) {
+  const content = await computeCourseContent(courseId);
+  const settings = await getSettings();
+  const tier = capacityTier(content.bytes, settings);
+  const floor = Number(tier.friendsFloor || 0);
+  const price = Number(perStudentPrice || 0);
+  const n = Math.max(1, Number(seats || 1));
+  if (floor > 0 && price > 0 && price < floor) {
+    throw new HttpsError('failed-precondition', `سعر الفرد (${round2(price)} جنيه) أقل من الحد الأدنى لشريحة الكورس (${round2(floor)} جنيه)`);
+  }
+  const total = round2(price * n);
+  if (floor > 0 && total > 0 && total < floor) {
+    throw new HttpsError('failed-precondition', 'إجمالي سعر العرض أقل من الحد الأدنى للشريحة');
+  }
+  return { ok: true, floor, perStudent: round2(price), seats: n, total, tier: { id: tier.id, gb: tier.gb, price: tier.price } };
+}
+
 /** يزامن عدّادات الكورس على المستند (كاش للواجهة) — يتنادى عند المراجعة/النشر. */
 async function syncCourseContentStats(courseId) {
   const content = await computeCourseContent(courseId);
@@ -167,7 +188,7 @@ exports.adminSetCoursePricing = onCall(async (request) => {
 });
 
 module.exports = Object.assign(exports, {
-  _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
+  _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, assertFriendsFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
 });
 
 /**

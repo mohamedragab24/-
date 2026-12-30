@@ -41,6 +41,7 @@ const isAdminUid = async (uid) => {
  */
 exports.payIstifham = onCall(async (request) => {
   const uid = reqUid(request);
+  await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
   const requestId = String(request.data?.requestId || '').trim();
   const offerId = String(request.data?.offerId || '').trim();
   if (!requestId || !offerId) throw new HttpsError('invalid-argument', 'بيانات الدفع ناقصة');
