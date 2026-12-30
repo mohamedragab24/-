@@ -69,7 +69,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "إعدادات التخزين غير مكتملة", missing, reason: msg.slice(0, 120) }, { status: 500 });
   }
 
-  const res = NextResponse.redirect(url, 302);
+  let res: NextResponse;
+  try {
+    res = NextResponse.redirect(url, 302);
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    console.error("[app-download] redirect failed:", msg, "urlLen", String(url).length);
+    return NextResponse.json({ error: "تعذر إنشاء رابط التحميل", reason: msg.slice(0, 120), urlLen: String(url).length, urlHead: String(url).slice(0, 60) }, { status: 500 });
+  }
   res.headers.set("Cache-Control", "no-store");
   res.headers.set("X-App-Version", String(rel.version || ""));
   if (rel.sha256) res.headers.set("X-App-Sha256", String(rel.sha256));
