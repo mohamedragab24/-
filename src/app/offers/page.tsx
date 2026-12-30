@@ -83,7 +83,6 @@ export default function MySentOffersPage() {
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-12 mb-20" dir="rtl">
       <div className="border-r-8 border-primary pr-6 space-y-2">
         <h1 className="text-4xl font-black font-headline text-zinc-900">عروضي المرسلة</h1>
-        <p className="text-muted-foreground text-lg font-bold">تابع حالة عروضك والأسعار التي اقترحتها للمستفهمين.</p>
       </div>
 
       <div className="grid gap-8">

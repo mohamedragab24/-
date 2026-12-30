@@ -37,7 +37,7 @@ dir="rtl"
     </h1>
 
     <p className="text-xs text-gray-500 mb-6">
-      شكراً لثقتك بمنصة فهمني
+      شكراً لثقتك بمنصة فهمت
     </p>
 
     <div className="bg-gray-50 rounded-xl p-4 text-right text-sm space-y-3 mb-6">

@@ -70,7 +70,6 @@ export default function JobsPage() {
         <div className="absolute inset-0 bg-primary/5 rounded-[4rem] -z-10 blur-3xl"></div>
         <div className="bg-primary/10 w-24 h-24 rounded-[2.5rem] flex items-center justify-center mx-auto text-primary shadow-inner mb-6"><Briefcase size={48} /></div>
         <h1 className="text-4xl md:text-7xl font-black font-headline tracking-tight text-zinc-900 leading-tight">انضم إلى <span className="text-primary">فريقنا</span></h1>
-        <p className="text-muted-foreground text-xl md:text-2xl max-w-3xl mx-auto leading-relaxed font-bold">نحن دائماً نبحث عن المواهب الاستثنائية التي ترغب في تغيير مستقبل التعليم العربي.</p>
       </div>
 
       <div className="grid gap-6">
@@ -105,7 +104,7 @@ export default function JobsPage() {
         <DialogContent className="sm:max-w-[650px] rounded-[3rem]" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-right text-3xl font-black">التقدم لوظيفة: {selectedJob?.title}</DialogTitle>
-            <DialogDescription className="text-right">أدخل بياناتك وسيتم التواصل معك من قبل فريق التوظيف.</DialogDescription>
+            <DialogDescription className="text-right">فريق التوظيف هيتواصل معاك.</DialogDescription>
           </DialogHeader>
           <div className="py-6 space-y-6 max-h-[60vh] overflow-y-auto px-2">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

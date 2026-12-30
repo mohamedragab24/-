@@ -171,7 +171,6 @@ export default function TeachersPage() {
         <DialogContent className="sm:max-w-[700px] rounded-[2rem] border-none shadow-2xl p-0 overflow-hidden" dir="rtl">
           <DialogHeader className="sr-only">
             <DialogTitle>ملف المفهم: {selectedTeacher?.fullName}</DialogTitle>
-            <DialogDescription>عرض النبذة التعريفية ومعرض أعمال الخبير التعليمي.</DialogDescription>
           </DialogHeader>
           <ScrollArea className="max-h-[90vh]">
             <div className="p-8 space-y-8">

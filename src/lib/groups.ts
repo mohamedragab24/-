@@ -52,7 +52,7 @@ export async function uploadGroupFile(
     xhr.setRequestHeader("Content-Type", contentType);
     xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress?.(Math.round((ev.loaded / ev.total) * 100)); };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`فشل الرفع (${xhr.status})`)));
-    xhr.onerror = () => reject(new Error("تعذر الرفع إلى R2. تأكد من إعداد CORS للـ bucket (r2-cors.json)."));
+    xhr.onerror = () => reject(new Error("الملف ماترفعش. اتأكد من الإنترنت وجرّب تاني."));
     xhr.send(file);
   });
   return { key: signed.key, size: file.size, contentType };

@@ -386,14 +386,14 @@ export function CourseEditorDialog({
       upsertCourse(courseData);
       toast({
         title: "تم الحفظ بنجاح",
-        description: "تم حفظ بيانات الكورس والدروس على Firebase، والملفات على Cloudflare R2."
+        description: "الكورس اتحفظ."
       });
     } catch (error: any) {
       console.error("[CourseEditor] save failed", error);
       const code = String(error?.code || "");
       const message = String(error?.message || "");
       const description = code === "permission-denied" || message.includes("permission")
-        ? "Firebase رفض الحفظ بسبب الصلاحيات. تأكد أن الحساب مسجل دخول وأنه مُفهم."
+        ? "الحفظ مرفوض. سجّل الدخول بحساب مُفهم وجرّب تاني."
         : message || "حدث خطأ غير معروف أثناء حفظ الكورس.";
       toast({
         title: "تعذر حفظ الكورس",
@@ -416,9 +416,6 @@ export function CourseEditorDialog({
               <Layers className="text-primary h-6 w-6" />
               {courseToEdit ? "تعديل الكورس الجاهز" : "إنشاء كورس جاهز جديد (رفع فيديوهات وصور)"}
             </DialogTitle>
-            <DialogDescription className="text-zinc-500 font-bold">
-              ارفع الفيديوهات والصور مباشرة من جهازك بدون روابط خارجية. التحكم في إخفاء أو نشر الكورس متاح للإدارة فقط.
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-6 py-4">
@@ -635,7 +632,6 @@ export function CourseEditorDialog({
                   <Film className="w-5 h-5 text-primary" />
                   دروس وفيديوهات الكورس ({lessons.length})
                 </h3>
-                <span className="text-xs text-zinc-500 font-bold">يتم رفع ملفات الفيديو وتشفيرها داخل مشغل المنصة</span>
               </div>
 
               {/* بطاقة رفع درس وفيديو جديد من الجهاز */}

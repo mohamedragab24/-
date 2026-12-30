@@ -179,7 +179,7 @@ export function CourseExtrasPanel({ courseId, lessons, canEdit }: { courseId: st
     try {
       const vtt = await file.text();
       await call("setLessonCaptions", { courseId, lessonId: captionLessonId, vtt });
-      toast({ title: "تم حفظ الترجمة", description: "الترجمة هتظهر في مشغل الفيديو (زمّيله إعادة فتح الصفحة)." });
+      toast({ title: "تم حفظ الترجمة", description: "الترجمة هتظهر في مشغل الفيديو (لو مش ظاهرة افتح الصفحة تاني)." });
     } catch (e: any) {
       toast({ variant: "destructive", title: "تعذر حفظ الترجمة", description: e?.message });
     } finally { setBusy(null); if (vttRef.current) vttRef.current.value = ""; }

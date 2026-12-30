@@ -156,7 +156,7 @@ export function CoursePurchaseDialog({
         variant: "destructive",
         title: "تعذر إتمام الشراء",
         description: generic
-          ? "تعذر الاتصال بخدمة الشراء. تأكد من نشر دوال Firebase (purchaseCourse) ثم حاول مرة أخرى."
+          ? "الشراء مش متاح دلوقتي. جرّب بعد شوية."
           : error?.message || "حاول مرة أخرى.",
       });
     }
@@ -172,9 +172,6 @@ export function CoursePurchaseDialog({
             <Lock className="text-primary h-6 w-6" />
             {isAlreadyBought ? "أنت مشترك بالفعل في الكورس" : isOwner ? "أنت صاحب هذا الكورس" : "شراء الكورس وتفعيل المشاهدة الفورية"}
           </DialogTitle>
-          <DialogDescription className="text-zinc-500 font-bold">
-            مشاهدة مباشرة ومحمية داخل منصة فهمت بالجنيه المصري.
-          </DialogDescription>
         </DialogHeader>
 
         {isAlreadyBought ? (
@@ -185,7 +182,7 @@ export function CoursePurchaseDialog({
             <div className="space-y-2">
               <h4 className="font-black text-xl text-zinc-900">أنت مشترك بالفعل في هذا الكورس!</h4>
               <p className="text-sm text-zinc-600 font-bold max-w-md mx-auto leading-relaxed">
-                لا يمكن إعادة شراء كورس قمت بالاشتراك فيه مسبقاً. كافة أجزاء وفيديوهات الكورس مفتوحة ومتاحة لك للمشاهدة في أي وقت.
+                الكورس عندك بالفعل.
               </p>
             </div>
             <Button
@@ -207,7 +204,7 @@ export function CoursePurchaseDialog({
             <div className="space-y-2">
               <h4 className="font-black text-xl text-zinc-900">أنت ناشر ومفهم هذا الكورس!</h4>
               <p className="text-sm text-zinc-600 font-bold max-w-md mx-auto leading-relaxed">
-                لا يمكن للمفهم شراء كورسه الخاص. يمكنك معاينة المحتوى وتعديل الدروس ومتابعة إحصائيات الطلاب والمبيعات.
+                ده كورسك، مش محتاج تشتريه.
               </p>
             </div>
             <Button

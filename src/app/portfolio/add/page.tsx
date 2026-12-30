@@ -109,7 +109,6 @@ export default function AddPortfolioWork() {
     <div className="p-6 md:p-10 max-w-4xl mx-auto space-y-10 mb-24 text-right" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-4xl font-black font-headline text-zinc-900">إضافة نموذج تفهيم</h1>
-        <p className="text-muted-foreground text-lg font-bold">اعرض مهاراتك من خلال نماذج تعليمية مميزة تجذب المستفهمين.</p>
       </div>
 
       <Card className="rounded-[3rem] border-2 shadow-2xl p-10 bg-white">

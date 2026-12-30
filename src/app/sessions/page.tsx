@@ -49,7 +49,6 @@ export default function SessionsPage() {
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-10 mb-20 text-right" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-4xl font-black font-headline text-zinc-900">سجل جلساتي</h1>
-        <p className="text-muted-foreground text-lg font-bold">متابعة الجلسات التعليمية الحالية والسابقة.</p>
       </div>
 
       <div className="grid gap-6">

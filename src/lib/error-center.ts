@@ -39,31 +39,31 @@ export function explain(raw: any, where?: string): AppError {
     if (low.includes("permission-denied") || low.includes("missing or insufficient permissions")) {
       title = "ليس لديك صلاحية لتنفيذ هذه العملية";
       cause = "قواعد Firestore المنشورة لا تسمح بهذه العملية، أو حسابك لا يملك الدور المطلوب.";
-      fix = "لو أنت المدير: انشر ملف firestore.rules (Firebase Console ← Firestore ← Rules ← Publish). وإلا تأكد أنك مسجّل بالحساب الصحيح.";
+      fix = "اتأكد إنك مسجّل بالحساب الصح وجرّب تاني.";
     } else if (low.includes("unauthenticated") || low.includes("auth/id-token") || low.includes("requires-recent-login")) {
       title = "انتهت جلسة الدخول";
       cause = "التوكن انتهت صلاحيته.";
       fix = "سجّل الخروج ثم سجّل الدخول من جديد.";
     } else if (low.includes("network-request-failed") || low.includes("failed to fetch") || low.includes("networkerror") || low.includes("load failed")) {
       title = "تعذّر الاتصال بالسيرفر";
-      cause = "لا يوجد إنترنت، أو الموقع على Vercel متوقف/لم يُنشر، أو CORS يمنع الطلب.";
-      fix = "تأكد من الإنترنت، وافتح رابط الموقع للتأكد أنه يعمل، وإن كان الطلب لدومين مختلف فأضفه في إعدادات CORS.";
+      cause = "مفيش اتصال بالخدمة.";
+      fix = "اتأكد من الإنترنت وجرّب تاني.";
     } else if (low.includes("functions/not-found") || low.includes("not-found")) {
       title = "العنصر المطلوب غير موجود";
-      cause = "تم حذفه، أو أن المعرّف غير صحيح، أو أن الدالة لم تُنشر بعد على Vercel.";
-      fix = "حدّث الصفحة، ولو تكرر ارفع آخر نسخة من المنصة على Vercel.";
+      cause = "العنصر ده مش موجود أو اتحذف.";
+      fix = "حدّث الصفحة، ولو المشكلة اتكررت كلّم الدعم.";
     } else if (low.includes("chunkloaderror") || low.includes("loading chunk")) {
       title = "نسخة الموقع تغيّرت";
       cause = "تم نشر تحديث جديد أثناء فتح الصفحة.";
       fix = "حدّث الصفحة (Reload).";
     } else if (low.includes("quota") || low.includes("resource-exhausted")) {
       title = "تم تجاوز الحد المسموح لهذه الخدمة";
-      cause = "حصة Firebase المجانية أو حد الطلبات انتهى.";
+      cause = "الخدمة مشغولة دلوقتي.";
       fix = "انتظر التجديد أو رقّ الخطة.";
     } else if (low.includes("internal") || low.includes("500")) {
       title = "حدث خطأ في السيرفر";
       cause = "خطأ داخلي لم يُحدَّد سببه.";
-      fix = "افتح Vercel ← Logs وابحث عن الخطأ، أو انسخ التفاصيل التقنية وأرسلها للمطوّر.";
+      fix = "انسخ التفاصيل وابعتها للدعم.";
     } else {
       cause = "لم يتم التعرّف على سبب محدد.";
       fix = "انسخ التفاصيل التقنية وأرسلها للمطوّر.";

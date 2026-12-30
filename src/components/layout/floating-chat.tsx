@@ -181,7 +181,7 @@ export function FloatingChat() {
                   <ScrollArea className="flex-1 p-4 bg-zinc-50/50">
                     <div className="space-y-4">
                       <div className="p-3 bg-blue-50 rounded-2xl text-[10px] font-bold text-blue-700 text-center border border-blue-100">
-                        مرحباً بك! فريق الدعم متواجد لخدمتك. يمكنك إرسال المرفقات إذا لزم الأمر.
+                        أهلًا، اكتب سؤالك.
                       </div>
                       {messages?.map((msg: any) => (
                         <div key={msg.id} className={`flex ${msg.isAdmin ? 'justify-start' : 'justify-end'}`}>

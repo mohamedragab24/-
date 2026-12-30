@@ -121,7 +121,6 @@ export default function MakeOfferPage() {
       <div className="flex items-center justify-between border-r-8 border-primary pr-6">
         <div className="space-y-2">
           <h1 className="text-3xl md:text-4xl font-black font-headline text-zinc-900">تقديم عرض تفهيم</h1>
-          <p className="text-muted-foreground text-lg font-bold">ضع خطة الشرح الخاصة بك وموعد جاهزيتك لإقناع المستفهم.</p>
         </div>
         <Button variant="ghost" onClick={() => router.back()} className="h-14 rounded-2xl font-bold gap-2">
           <ChevronRight className="h-5 w-5" /> <span>رجوع</span>
@@ -169,7 +168,7 @@ export default function MakeOfferPage() {
                     onChange={(e) => setFormData({...formData, readyAt: e.target.value})} 
                     required 
                   />
-                  <p className="text-[10px] text-muted-foreground font-bold text-center">(يرجى الالتزام بالموعد الذي حدده المستفهم قدر الإمكان لزيادة فرصة قبول عرضك)</p>
+                  <p className="text-[10px] text-muted-foreground font-bold text-center">الأقرب لموعد المستفهم فرصته أكبر</p>
                 </div>
               </div>
 
@@ -177,7 +176,7 @@ export default function MakeOfferPage() {
                 <Label className="font-black text-lg flex items-center gap-2 justify-end">تفاصيل العرض <FileText size={18} className="text-primary"/></Label>
                 <Textarea 
                   className="h-48 rounded-[2rem] border-2 p-6 text-lg font-medium leading-relaxed focus:border-primary" 
-                  placeholder="(اشرح اسلوبك ومؤهلاتك والأدوات التي ستستخدمها ووضح لماذا انت الأنسب لهذه المهمة)"
+                  placeholder="هتشرح إزاي؟ وإيه خبرتك؟"
                   value={formData.details} 
                   onChange={(e) => setFormData({...formData, details: e.target.value})} 
                   required 
@@ -187,7 +186,7 @@ export default function MakeOfferPage() {
               <div className="p-6 bg-blue-50 rounded-2xl border-2 border-dashed border-blue-200 space-y-4">
                 <AlertCircle size={24} className="shrink-0 mt-1 text-blue-600" />
                 <p className="text-xs font-bold leading-relaxed text-blue-800">
-                  تنبيه: التزامك بالموعد والجودة المحددة في العرض هو أساس الثقة في فهمت. لا يحق لك طلب مبالغ إضافية خارج المنصة.
+                  ممنوع تطلب أي مبلغ إضافي بره المنصة.
                 </p>
               </div>
 

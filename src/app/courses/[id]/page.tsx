@@ -309,7 +309,7 @@ export default function CourseDetailPage() {
                 {!isEnrolled && <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between text-right gap-4">
                   <div className="space-y-0.5">
                     <h5 className="font-black text-amber-900 text-sm">معاينة مجانية لمدة دقيقتين</h5>
-                    <p className="text-xs text-amber-700 font-bold">المشاهدة الكاملة لجميع الحلقات متاحة داخل تطبيق فهمت بعد تسجيل الدخول بالحساب المشتري.</p>
+                    <p className="text-xs text-amber-700 font-bold">سجّل الدخول في التطبيق بالحساب اللي اشتريت بيه.</p>
                   </div>
                   <Button onClick={() => setPurchaseOpen(true)} disabled={course.purchaseEnabled === false} className="bg-primary text-white font-black text-xs h-10 px-5 rounded-xl shrink-0">{course.purchaseEnabled === false ? "شراء هذا الكورس متوقف حاليًا" : `شراء الكورس (${course.price} ج.م)`}</Button>
                 </div>}
@@ -377,7 +377,7 @@ export default function CourseDetailPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-zinc-500 font-bold">
-                      مُقدم هذا الكورس • يمكنك متابعته واستلام إشعارات كورساته القادمة فور نزولها
+                      مقدم الكورس
                     </p>
                   </div>
                 </div>
@@ -463,7 +463,7 @@ export default function CourseDetailPage() {
                   <Badge className="bg-primary/10 text-primary border-none font-bold text-xs">أنت ناشر هذا الكورس</Badge>
                   <h4 className="font-black text-lg text-zinc-900">صلاحيات كاملة للمفهم</h4>
                   <p className="text-xs text-zinc-500 font-bold leading-relaxed">
-                    بصفتك المفهم وناشر الكورس، يمكنك مشاهدة كافة الأجزاء والفيديوهات بحرية بدون شراء، وإدارة المحتوى ومتابعة إحصائيات طلابك.
+                    ده كورسك: تقدر تشوف كل الدروس وتعدّلها.
                   </p>
                 </div>
                 <div className="pt-2 border-t flex flex-col gap-2">
@@ -488,7 +488,7 @@ export default function CourseDetailPage() {
 
                 {isEnrolled && (
                   <Button variant="outline" className="w-full font-black text-red-600" onClick={async () => {
-                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 14 يومًا من الشراء بشرط ألا يتجاوز تقدمك 25% وألا تكون أنهيت الكورس). اكتب السبب (اختياري):");
+                    const reason = window.prompt("طلب إلغاء الاشتراك واسترداد المبلغ (متاح خلال 14 يومًا من الشراء ولم تشاهد أكثر من 30% من الكورس). سبب الإلغاء (اختياري):");
                     if (reason === null) return;
                     try {
                       const { firebaseApp } = initializeFirebase();

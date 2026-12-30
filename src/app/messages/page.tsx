@@ -32,7 +32,6 @@ export default function MessagesListPage() {
     <div className="p-6 md:p-10 max-w-4xl mx-auto space-y-10" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-4xl font-black font-headline text-zinc-900">مركز الرسائل</h1>
-        <p className="text-muted-foreground text-lg font-bold">المحادثات التوضيحية مع المفهمين حول استفهاماتك.</p>
       </div>
 
       <Card className="shadow-2xl rounded-[3rem] border-2 overflow-hidden bg-white">

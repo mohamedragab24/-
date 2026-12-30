@@ -102,7 +102,6 @@ function CreateRequestContent() {
       <div className="flex items-center justify-between border-r-8 border-primary pr-6">
         <div className="space-y-2">
           <h1 className="text-4xl font-black font-headline text-zinc-900">طرح استفهام جديد</h1>
-          <p className="text-muted-foreground text-lg font-bold">املأ البيانات بدقة لتصل إلى أفضل المفهمين في تخصصك.</p>
         </div>
         <Button variant="ghost" onClick={() => router.back()} className="h-14 rounded-2xl font-bold gap-2">
           <ArrowRight className="h-5 w-5" /> <span>رجوع</span>

@@ -142,7 +142,6 @@ function CheckoutContent() {
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-10" dir="rtl">
       <div className="border-r-8 border-primary pr-6">
         <h1 className="text-4xl font-black font-headline">إتمام الدفع الآمن</h1>
-        <p className="text-muted-foreground text-lg">أنت على وشك تفعيل غرفتك التعليمية الخاصة.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">

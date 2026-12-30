@@ -30,8 +30,8 @@ export function httpsCallable<T = any, R = any>(_functions: unknown, name: strin
     } catch (netErr: any) {
       const err = Object.assign(new Error("تعذّر الاتصال بالسيرفر"), {
         code: "functions/unavailable",
-        cause: "لا يوجد إنترنت، أو موقع Vercel متوقف، أو الطلب اتحجب (CORS/VPN).",
-        fix: "تأكد من الإنترنت وافتح رابط الموقع للتأكد أنه يعمل ثم أعد المحاولة.",
+        cause: "مفيش اتصال بالخدمة، ممكن يكون الإنترنت أو الـ VPN.",
+        fix: "اتأكد من الإنترنت، اقفل الـ VPN لو شغال، وجرّب تاني.",
         technical: `fetch /api/fn/${name} failed: ${String(netErr?.message || netErr)}`,
         fnName: name,
       });
@@ -48,8 +48,8 @@ export function httpsCallable<T = any, R = any>(_functions: unknown, name: strin
       if (!json) {
         // السيرفر رد بصفحة غير JSON: غالبًا Vercel timeout أو crash
         message = res.status === 504 || res.status === 408 ? "انتهت مهلة السيرفر" : `السيرفر رد بخطأ ${res.status}`;
-        cause = res.status === 504 ? "العملية أخذت أكثر من حد الوقت في Vercel (60 ثانية في الخطة المجانية)." : "الدالة انهارت قبل أن ترد، أو الموقع غير منشور.";
-        fix = "افتح Vercel ← Logs لمسار /api/fn/" + name + " لرؤية السبب الدقيق، وتأكد أن آخر نشر نجح (Deployments).";
+        cause = res.status === 504 ? "العملية أخدت وقت أطول من المسموح." : "الدالة انهارت قبل أن ترد، أو الموقع غير منشور.";
+        fix = "جرّب تاني بعد شوية، ولو المشكلة اتكررت كلّم الدعم.";
       }
       const err = Object.assign(new Error(message), {
         code: `functions/${code}`, cause, fix, technical: e.technical || `HTTP ${res.status} /api/fn/${name}`, link: e.link, fnName: name,
