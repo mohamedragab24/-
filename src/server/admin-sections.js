@@ -111,7 +111,7 @@ const NAV = [
     { label: 'تفاصيل عمليات الدفع', href: '/admin/payment-receipts', section: 'finance' },
     { label: 'مراجعة عمليات الدفع', href: '/admin/payment-review', section: 'finance' },
     { label: 'طلبات الاسترداد', href: '/admin/refunds', section: 'finance' },
-    { label: 'نسب المفهم والمنصة', href: '/admin/commission', section: 'finance' },
+    { label: 'نسبة المنصة ومستحقات المفهم', href: '/admin/commission', section: 'finance' },
     { label: 'تسعيرة واشتراكات المجموعات', href: '/admin/group-pricing', section: 'finance' },
     { label: 'بوابات الدفع ووسائل التحصيل', href: '/admin/payment-methods', section: 'finance' },
     { label: 'الكوبونات', href: '/admin/coupons', section: 'finance' },
