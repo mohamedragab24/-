@@ -1,37 +1,27 @@
 
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, query, where, doc, orderBy, limit } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { initializeFirebase } from "@/firebase";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { BadgeCent, Download, Plus, Search, CheckCircle2, XCircle, Wallet, MinusCircle } from "lucide-react";
+import { BadgeCent, Download, CheckCircle2, XCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { useAdminClaims } from "@/lib/admin-claims";
-import { FinanceOverview } from "@/components/admin/finance-overview";
 
 export default function AdminFinance() {
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
-  const [searchId, setSearchId] = useState("");
-  const [targetUser, setTargetUser] = useState<any>(null);
-  const [amount, setAmount] = useState("");
-  const [actionType, setActionType] = useState<'deposit' | 'withdrawal'>('deposit');
-  const [paymentMethod, setPaymentMethod] = useState('');
-  const [reason, setReason] = useState('');
-  
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
   const [selectedPayout, setSelectedPayout] = useState<any>(null);
   const [rejectionReason, setRejectionReason] = useState("");
@@ -43,7 +33,7 @@ export default function AdminFinance() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadFinance = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingPayoutQuery = useMemoFirebase(() => {
@@ -69,37 +59,21 @@ export default function AdminFinance() {
   const completedPayouts = rawCompleted?.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   const rejectedPayouts = rawRejected?.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  const handleSearch = async () => {
-    if (!firestore || !searchId.trim()) {
-      toast({ variant: "destructive", title: "تنبيه", description: "يرجى إدخال البريد الإلكتروني أو المعرف للبحث." });
-      return;
-    }
-    
-    setTargetUser(null);
-    try {
-      const usersRef = collection(firestore, "users");
-      const q = query(usersRef, where("email", "==", searchId.trim()));
-      const snap = await getDocs(q);
-      
-      if (!snap.empty) {
-        setTargetUser({ ...snap.docs[0].data(), id: snap.docs[0].id });
-      } else {
-        const userRef = doc(firestore, "users", searchId.trim());
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          setTargetUser({ ...userSnap.data(), id: userSnap.id });
-        } else {
-          toast({ variant: "destructive", title: "خطأ", description: "عذراً، هذا المستخدم غير موجود." });
-        }
-      }
-    } catch (e) {
-      toast({ variant: "destructive", title: "خطأ", description: "حدث خطأ أثناء محاولة البحث." });
-    }
-  };
-
-  // WEB-17: تعديل الرصيد اليدوي اتشال — مفيش محفظة ولا رصيد داخلي، والتصحيح المالي بسطر في الدفتر
-
   const [receiptPayout, setReceiptPayout] = useState<any>(null);
+  // #23: إجماليات المدفوعات من دفتر المدفوعات
+  // TODO(بعد دمج السيرفر): احسب الإجماليات من `_ledgerView.buildPayments` بدل الخريطة المحلية.
+  const ledgerQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "payments_ledger"), orderBy("createdAt", "desc"), limit(500)) : null), [firestore]);
+  const { data: ledgerRows } = useCollection<any>(ledgerQ);
+  const { paymentsSettled, paymentsPending } = useMemo(() => {
+    let settled = 0, pending = 0;
+    (ledgerRows || []).forEach((r: any) => {
+      const amt = Number(r.amount || 0);
+      if (["paid", "settled"].includes(String(r.status))) settled += amt;
+      else if (String(r.status) === "pending") pending += amt;
+    });
+    return { paymentsSettled: Math.round(settled * 100) / 100, paymentsPending: Math.round(pending * 100) / 100 };
+  }, [ledgerRows]);
+
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptNote, setReceiptNote] = useState("");
   const [payoutBusy, setPayoutBusy] = useState(false);
@@ -109,20 +83,14 @@ export default function AdminFinance() {
   // تأكيد الدفع: يرفع إيصال التحويل (صورة/PDF) إلى R2 ثم يسجّله على الطلب فيظهر للمفهم وللأدمن
   const confirmPayout = async () => {
     if (!receiptPayout) return;
-    if (!receiptFile && !receiptNote.trim()) { toast({ variant: "destructive", title: "ارفع صورة الإيصال أو اكتب رقم العملية" }); return; }
+    // #27: تأكيد التحويل برقم عملية المزود — مفيش رفع إيصال في النظام الجديد
+    if (!receiptNote.trim()) { toast({ variant: "destructive", title: "اكتب رقم عملية التحويل" }); return; }
     setPayoutBusy(true);
     try {
       const { firebaseApp } = initializeFirebase();
       const fns = getFunctions(firebaseApp, "us-central1");
-      let receiptUrl = "";
-      if (receiptFile) {
-        const signed: any = await httpsCallable(fns, "createMediaUploadUrl")({ kind: "receipt", fileName: receiptFile.name, contentType: receiptFile.type || "image/jpeg", size: receiptFile.size });
-        const put = await fetch(signed.data.url, { method: "PUT", headers: { "Content-Type": receiptFile.type || "image/jpeg" }, body: receiptFile });
-        if (!put.ok) throw new Error("فشل رفع الإيصال");
-        receiptUrl = signed.data.publicUrl;
-      }
-      await httpsCallable(fns, "adminCompletePayout")({ payoutId: receiptPayout.id, receiptUrl, note: receiptNote.trim() });
-      toast({ title: "تم تأكيد التحويل", description: "ظهر الإيصال للمفهم وفي سجلك." });
+      await httpsCallable(fns, "adminCompletePayout")({ payoutId: receiptPayout.id, receiptUrl: "", note: receiptNote.trim(), providerTxId: receiptNote.trim() });
+      toast({ title: "تم تأكيد التحويل", description: "رقم العملية اتسجل على سطر المستحق وفي سجل الأدمن." });
       setReceiptPayout(null);
     } catch (e: any) {
       toast({ variant: "destructive", title: "خطأ", description: e?.message && e.message !== "internal" ? e.message : "فشل معالجة الطلب." });
@@ -151,34 +119,43 @@ export default function AdminFinance() {
     <div className="p-6 md:p-10 space-y-10" dir="rtl">
       <Dialog open={!!receiptPayout} onOpenChange={(o) => { if (!o) setReceiptPayout(null); }}>
         <DialogContent dir="rtl" className="rounded-[2rem]">
-          <DialogHeader className="text-right"><DialogTitle className="font-black">تأكيد تحويل {receiptPayout?.amount} ج.م</DialogTitle><DialogDescription className="text-right">حوّل المبلغ على {receiptPayout?.transferTarget || receiptPayout?.phoneNumber} ثم ارفع صورة الإيصال لمنع أي لبس.</DialogDescription></DialogHeader>
+          <DialogHeader className="text-right"><DialogTitle className="font-black">تأكيد تحويل {receiptPayout?.amount} ج.م</DialogTitle><DialogDescription className="text-right">حوّل المبلغ على {receiptPayout?.transferTarget || receiptPayout?.phoneNumber} ثم سجّل رقم عملية التحويل (مرجع المزود).</DialogDescription></DialogHeader>
           <div className="space-y-4 text-right">
             <Input type="file" accept="image/*,application/pdf" onChange={(e) => setReceiptFile(e.target.files?.[0] || null)} />
             <Input placeholder="رقم العملية / ملاحظة (اختياري مع الصورة)" value={receiptNote} onChange={(e) => setReceiptNote(e.target.value)} />
           </div>
-          <DialogFooter><Button onClick={confirmPayout} disabled={payoutBusy} className="w-full font-black">{payoutBusy ? "جاري الرفع..." : "تأكيد وإرسال الإيصال للمفهم"}</Button></DialogFooter>
+          <DialogFooter><Button onClick={confirmPayout} disabled={payoutBusy} className="w-full font-black">{payoutBusy ? "جارٍ التسجيل..." : "تأكيد التحويل"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <div className="flex justify-between items-center border-r-8 border-purple-500 pr-6">
         <div className="space-y-1">
           <h1 className="text-4xl font-black font-headline">إدارة المالية</h1>
-          <p className="text-muted-foreground text-lg">التحكم في الأرصدة وإدارة طلبات السحب.</p>
+          <p className="text-muted-foreground text-lg">مدفوعات ومستحقات، خالصة ومعلقة.</p>
         </div>
       </div>
 
-      <Tabs defaultValue="payouts" className="w-full">
+      <Tabs defaultValue="payments" className="w-full">
         <TabsList className="grid w-full grid-cols-2 h-16 p-1 bg-muted rounded-2xl mb-8">
-          <TabsTrigger value="actions" className="rounded-xl text-lg font-bold">
-            <Wallet className="h-5 w-5 ml-2" /> نظرة مالية
+          <TabsTrigger value="payments" className="rounded-xl text-lg font-bold">
+            <BadgeCent className="h-5 w-5 ml-2" /> المدفوعات
           </TabsTrigger>
           <TabsTrigger value="payouts" className="rounded-xl text-lg font-bold">
-            <Download className="h-5 w-5 ml-2" /> طلبات السحب
+            <Download className="h-5 w-5 ml-2" /> المستحقات
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="actions">
-          <FinanceOverview />
+        {/* #23: مفيش أي إدخال رصيد أو شحن/خصم — الصفحة بتعرض سطور الدفتر بس. */}
+        <TabsContent value="payments">
+          <Card className="rounded-3xl border-2 p-5 space-y-4">
+            <div className="grid sm:grid-cols-3 gap-4 text-center">
+              <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-black text-emerald-700">مدفوعات خالصة</p><p className="text-2xl font-black">{paymentsSettled} ج.م</p></div>
+              <div className="rounded-2xl bg-amber-50 p-4"><p className="text-xs font-black text-amber-700">مدفوعات معلقة</p><p className="text-2xl font-black">{paymentsPending} ج.م</p></div>
+              <div className="rounded-2xl bg-zinc-50 p-4"><p className="text-xs font-black text-zinc-700">الإجمالي</p><p className="text-2xl font-black">{paymentsSettled + paymentsPending} ج.م</p></div>
+            </div>
+            <p className="text-xs font-bold text-zinc-500">المصدر: دفتر المدفوعات.</p>
+          </Card>
         </TabsContent>
+
 
         <TabsContent value="payouts">
           <Tabs defaultValue="pending" className="w-full">
@@ -211,7 +188,7 @@ export default function AdminFinance() {
         <DialogContent dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-right text-2xl font-black">رفض طلب السحب</DialogTitle>
-            <DialogDescription className="text-right">يرجى كتابة سبب الرفض، سيتم إخطار المستخدم وإعادة الرصيد له.</DialogDescription>
+            <DialogDescription className="text-right">اكتب سبب الرفض. المستخدم بيتبلّغ، والمبلغ يرجع لمستحقاته.</DialogDescription>
           </DialogHeader>
           <div className="py-6">
             <Label className="font-bold mb-2 block">سبب الرفض</Label>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import { collection, deleteDoc, getDocs, doc, writeBatch } from "firebase/firestore";
 import { useFirestore, useUser, useDoc, useMemoFirebase } from "@/firebase";
 import { Course } from "@/lib/types";
@@ -13,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Search, Edit3, Trash2, Eye, Layers, Loader2 } from "lucide-react";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 async function deleteCourseCompletely(db: any, courseId: string) {
   const lessonsSnap = await getDocs(collection(db, "courses", courseId, "lessons"));
@@ -40,7 +40,7 @@ export default function AdminCourseManagementPage() {
 
   const adminRef = useMemoFirebase(() => firestore && user ? doc(firestore, "users", user.uid) : null, [firestore, user]);
   const { data: profile } = useDoc(adminRef);
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const isAdmin = !!profile?.isAdmin || profile?.role === "admin" || isMasterAdmin;
 
   const load = async () => {
@@ -71,7 +71,7 @@ export default function AdminCourseManagementPage() {
       await deleteCourseCompletely(firestore, deleteTarget.id);
       setCourses((prev) => prev.filter((c) => c.id !== deleteTarget.id));
       setDeleteTarget(null);
-      toast({ title: "تم حذف الكورس", description: "تم حذف الكورس ودروسه من قاعدة البيانات. سجلات المشتريات لم تُحذف حفاظاً على السجل المالي." });
+      toast({ title: "تم حذف الكورس", description: "اتحذف الكورس ودروسه. سجلات المشتريات باقية." });
     } catch (e: any) {
       console.error(e);
       toast({ variant: "destructive", title: "تعذر حذف الكورس", description: e?.message || "حدث خطأ أثناء الحذف." });

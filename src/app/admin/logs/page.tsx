@@ -34,8 +34,8 @@ function actionMeta(action: string) {
     case 'create_admin':     return { label: "إنشاء حساب أدمن",  icon: UserPlus,   cls: "bg-emerald-600", group: "admins" };
     case 'grant_admin':      return { label: "منح صلاحية أدمن",  icon: ShieldCheck, cls: "bg-red-500",    group: "admins" };
     case 'revoke_admin':     return { label: "سحب صلاحية أدمن",  icon: ShieldX,     cls: "bg-red-700",    group: "admins" };
-    case 'manual_recharge':  return { label: "شحن رصيد يدوي",    icon: Wallet,      cls: "bg-green-600",  group: "finance" };
-    case 'manual_deduction': return { label: "خصم رصيد يدوي",    icon: Wallet,      cls: "bg-orange-500", group: "finance" };
+    case 'manual_recharge':  return { label: "تسوية مالية",       icon: Wallet,      cls: "bg-green-600",  group: "finance" };
+    case 'manual_deduction': return { label: "تسوية مالية",       icon: Wallet,      cls: "bg-orange-500", group: "finance" };
     case 'verify_user':      return { label: "توثيق حساب",       icon: BadgeCheck,  cls: "bg-blue-500",   group: "users" };
     case 'unverify_user':    return { label: "إلغاء توثيق",      icon: BadgeMinus,  cls: "bg-zinc-500",   group: "users" };
     case 'ban_user':         return { label: "حظر مستخدم",       icon: Ban,         cls: "bg-red-600",    group: "users" };

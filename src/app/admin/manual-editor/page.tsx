@@ -81,7 +81,6 @@ export default function ManualEditorPage() {
     sideTeachers: "المُفهمين",
     sidePortfolio: "أعمال المفهمين",
     sideRequests: "استفهاماتي",
-    sideWallet: "المحفظة",
     sideSettings: "الإعدادات",
     sideAdmin: "لوحة المسؤول",
     sideLogout: "تسجيل الخروج",

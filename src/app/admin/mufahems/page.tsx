@@ -12,11 +12,13 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Search, UserMinus, UserCheck, Eye, ShieldCheck, Mail, Phone, Calendar, Clock, Fingerprint, Loader2 } from "lucide-react";
+import { Search, UserMinus, UserCheck, Eye, ShieldCheck, ShieldOff, Mail, Phone, Calendar, Clock, Fingerprint, Loader2, ExternalLink, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { syncPublicProfile, publicProfileHref } from "@/lib/public-profile";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 export default function AdminMufahems() {
   const firestore = useFirestore();
@@ -81,10 +83,66 @@ export default function AdminMufahems() {
     }
   };
 
+  // #10-ج: تقييد الإلغاءات — المصدر الوحيد map واحد على users/{uid} اسمه istifhamCancelRestriction
+  // { active, count, sinceMs, untilMs, type, liftedAtMs, liftedBy }. القيم أرقام milliseconds مش Timestamp.
+  // التقييد فعّال = active === true && untilMs > Date.now(). الرفع من الدالة liftIstifhamRestriction.
+  const restriction = (u: any) => {
+    const r = u?.istifhamCancelRestriction;
+    if (!r || r.active !== true) return null;
+    const untilMs = Number(r.untilMs || 0);
+    if (!untilMs || untilMs <= Date.now()) return null;
+    return { untilMs, count: Number(r.count || 0) };
+  };
+  const daysLeft = (untilMs: number) => Math.max(1, Math.ceil((untilMs - Date.now()) / 86400000));
+
+  const liftRestriction = async (u: any) => {
+    setIsUpdating(true);
+    try {
+      // الدالة نفسها بتسجل الرفع في adminLogs — مفيش تسجيل تاني من هنا
+      await httpsCallable(getFunctions(), "liftIstifhamRestriction")({ uid: u.id });
+      setSelectedUser((cur: any) => (cur && cur.id === u.id
+        ? { ...cur, istifhamCancelRestriction: { ...(cur.istifhamCancelRestriction || {}), active: false } }
+        : cur));
+      toast({ title: "اترفع التقييد", description: u.fullName });
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "تعذر رفع التقييد", description: e?.message });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  // N7: البروفايل العام — كتابة/تحديث مستند profiles/{uid} من بيانات الحساب (بيانات عرض عامة فقط)
+  const syncOne = async (u: any) => {
+    const ok = await syncPublicProfile(firestore, u.id, u);
+    toast(ok
+      ? { title: "تم تحديث البروفايل العام", description: u.fullName }
+      : { variant: "destructive", title: "تعذر التحديث", description: "لو القواعد لسه ما نشرتش، الكتابة على profiles محتاجة القاعدة الجديدة." });
+  };
+
+  const syncAll = async () => {
+    const list = (mufahems || []).filter((u: any) => u.accountDeleted !== true && u.status !== "deleted");
+    if (!list.length) return;
+    setIsUpdating(true);
+    let done = 0;
+    for (const u of list) { if (await syncPublicProfile(firestore, (u as any).id, u)) done++; }
+    setIsUpdating(false);
+    toast({ title: "تمت المزامنة", description: `${done} من ${list.length} بروفايل عام.` });
+  };
+
   return (
     <div className="p-6 md:p-10 space-y-10" dir="rtl">
       <div className="flex flex-col md:flex-row justify-between items-center gap-6 border-r-8 border-accent pr-6">
-        <h1 className="text-4xl font-black font-headline text-zinc-900">إدارة المفهمين</h1>
+        <div className="flex flex-col md:flex-row items-center gap-3 w-full md:w-auto">
+          <h1 className="text-4xl font-black font-headline text-zinc-900">إدارة المفهمين</h1>
+          <Button
+            variant="outline"
+            onClick={syncAll}
+            disabled={isUpdating}
+            className="rounded-2xl h-12 font-black border-2"
+          >
+            {isUpdating ? <Loader2 className="animate-spin ml-2 h-4 w-4" /> : <RefreshCw className="ml-2 h-4 w-4" />} مزامنة البروفايلات العامة
+          </Button>
+        </div>
         <div className="relative w-full md:w-96">
           <Search className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground h-5 w-5" />
           <Input 
@@ -132,12 +190,35 @@ export default function AdminMufahems() {
                 </TableCell>
                 <TableCell className="font-bold">{u.phoneNumber}</TableCell>
                 <TableCell>
-                  <Badge className={`px-4 py-1.5 rounded-xl font-black ${u.status === 'blocked' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
-                    {u.status === 'blocked' ? 'محظور' : 'نشط'}
-                  </Badge>
+                  <div className="flex flex-col items-start gap-2">
+                    <Badge className={`px-4 py-1.5 rounded-xl font-black ${u.status === 'blocked' ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
+                      {u.status === 'blocked' ? 'محظور' : 'نشط'}
+                    </Badge>
+                    {restriction(u) && (
+                      <Badge className="px-3 py-1 rounded-xl font-black bg-amber-100 text-amber-800">
+                        متقيّد · {daysLeft(restriction(u)!.untilMs)} يوم
+                      </Badge>
+                    )}
+                  </div>
                 </TableCell>
                 <TableCell className="px-8 text-left">
                   <div className="flex items-center justify-end gap-3">
+                    {publicProfileHref(u.publicId) && (
+                      <a href={publicProfileHref(u.publicId) as string} target="_blank" rel="noreferrer" title="البروفايل العام">
+                        <Button variant="outline" size="icon" className="rounded-xl h-10 w-10 border-2">
+                          <ExternalLink className="h-5 w-5" />
+                        </Button>
+                      </a>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      onClick={() => syncOne(u)}
+                      title="تحديث البروفايل العام"
+                      className="rounded-xl h-10 w-10 border-2"
+                    >
+                      <RefreshCw className="h-5 w-5" />
+                    </Button>
                     <Button 
                       variant="outline" 
                       size="icon" 
@@ -146,6 +227,18 @@ export default function AdminMufahems() {
                     >
                       <Eye className="h-5 w-5" />
                     </Button>
+                    {restriction(u) && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        onClick={() => liftRestriction(u)}
+                        disabled={isUpdating}
+                        title="رفع تقييد العروض"
+                        className="rounded-xl h-10 w-10 border-2 border-amber-300 text-amber-700"
+                      >
+                        <ShieldOff className="h-5 w-5" />
+                      </Button>
+                    )}
                     <Button 
                       variant={u.status === 'blocked' ? 'default' : 'destructive'} 
                       size="icon" 
@@ -191,7 +284,35 @@ export default function AdminMufahems() {
                 <DetailItem icon={Calendar} label="تاريخ الميلاد" value={new Date(selectedUser.birthDate).toLocaleDateString('ar-EG')} />
                 <DetailItem icon={Clock} label="تاريخ الانضمام" value={selectedUser.createdAt ? new Date(selectedUser.createdAt).toLocaleString('ar-EG') : "غير متوفر"} />
                 <DetailItem icon={Fingerprint} label="User ID" value={selectedUser.id} full />
+                <DetailItem icon={ExternalLink} label="البروفايل العام (publicId)" value={String(selectedUser.publicId ?? "غير متوفر")} full />
               </div>
+
+              {publicProfileHref(selectedUser.publicId) && (
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <a href={publicProfileHref(selectedUser.publicId) as string} target="_blank" rel="noreferrer" className="flex-1">
+                    <Button variant="outline" className="w-full h-12 rounded-2xl font-black border-2">
+                      <ExternalLink className="ml-2 h-4 w-4" /> فتح البروفايل العام
+                    </Button>
+                  </a>
+                  <Button variant="outline" onClick={() => syncOne(selectedUser)} className="flex-1 h-12 rounded-2xl font-black border-2">
+                    <RefreshCw className="ml-2 h-4 w-4" /> تحديث البروفايل العام
+                  </Button>
+                </div>
+              )}
+
+              {restriction(selectedUser) && (
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-5 space-y-3">
+                  <p className="font-black text-amber-900">
+                    متقيّد من تقديم العروض · فاضل {daysLeft(restriction(selectedUser)!.untilMs)} يوم
+                  </p>
+                  <p className="text-sm font-bold text-amber-800">
+                    عدد الإلغاءات المحسوبة: {restriction(selectedUser)!.count}
+                  </p>
+                  <Button onClick={() => liftRestriction(selectedUser)} disabled={isUpdating} className="w-full h-12 rounded-2xl font-black bg-amber-600 hover:bg-amber-700">
+                    <ShieldOff className="ml-2 h-4 w-4" /> رفع التقييد
+                  </Button>
+                </div>
+              )}
 
               <Button 
                 onClick={() => toggleVerification(selectedUser)} 

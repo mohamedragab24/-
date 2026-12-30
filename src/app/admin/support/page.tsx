@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, query, orderBy, doc, updateDoc, addDoc, deleteDoc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 export default function AdminSupport() {
   const { user } = useUser();
@@ -31,7 +31,7 @@ export default function AdminSupport() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadSupport = adminProfile?.isAdmin || isMasterAdmin;
 
   const ticketsQuery = useMemoFirebase(() => {

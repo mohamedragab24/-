@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { MASTER_EMAILS, isMasterEmail } from "@/server/master-admins";
+import { SECTIONS } from "@/server/admin-sections";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { doc, getDoc, addDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
+import { doc, getDoc, updateDoc, addDoc, collection, query, where, getDocs, limit, deleteField } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +13,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ShieldAlert, ShieldCheck, Search, UserPlus, UserMinus, Shield, Users, Trash2, Phone, Fingerprint, Mail, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useAdminActor, logAdminActivity } from "@/lib/admin-activity";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,7 +24,11 @@ export default function AdminRoles() {
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [targetUser, setTargetUser] = useState<any>(null);
-  const [permissions, setPermissions] = useState<string[]>(["support"]);
+  // N10: المصدر الوحيد للصلاحيات هو staffSections (اللي القواعد و api/fn بيقروا منها).
+  // adminPermissions القديم بقى بيتشال من الصفحة خالص.
+  const [sections, setSections] = useState<string[]>(["support"]);
+  const [fullAdmin, setFullAdmin] = useState(false);
+  const SECTION_LIST = Object.entries(SECTIONS).map(([key, v]: any) => ({ id: key, label: v.label }));
   const [isSearching, setIsSearching] = useState(false);
   const actor = useAdminActor();
 
@@ -31,7 +36,8 @@ export default function AdminRoles() {
   const [newAdminName, setNewAdminName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
-  const [newAdminPerms, setNewAdminPerms] = useState<string[]>(["support"]);
+  const [newAdminSections, setNewAdminSections] = useState<string[]>(["support"]);
+  const [newAdminFull, setNewAdminFull] = useState(false);
   const [isCreatingAdmin, setIsCreatingAdmin] = useState(false);
 
   const handleCreateAdmin = async () => {
@@ -45,14 +51,26 @@ export default function AdminRoles() {
     }
     setIsCreatingAdmin(true);
     try {
-      await httpsCallable(getFunctions(getApp(), 'us-central1'), 'createAdminAccount')({
+      const created: any = await httpsCallable(getFunctions(getApp(), 'us-central1'), 'createAdminAccount')({
         fullName: newAdminName.trim(),
         email: newAdminEmail.trim(),
         password: newAdminPassword,
-        permissions: newAdminPerms
+        // N10: بنبعت الاتنين مؤقتًا (السيرفر لسه بيقرا permissions)، وبعد كده بنكتب
+        // staffSections بنفسنا ونشيل adminPermissions من المستند نهائيًا.
+        permissions: newAdminSections,
+        sections: newAdminSections,
       });
+      const newUid = created?.data?.uid;
+      if (newUid) {
+        await updateDoc(doc(firestore!, "users", newUid), {
+          isAdmin: true,
+          isStaff: !newAdminFull,
+          staffSections: newAdminFull ? [] : newAdminSections,
+          adminPermissions: deleteField(),
+        });
+      }
       toast({ title: "تم إنشاء حساب الأدمن", description: `يمكن لـ ${newAdminName.trim()} الدخول الآن ببريده وكلمة المرور.` });
-      setNewAdminName(""); setNewAdminEmail(""); setNewAdminPassword(""); setNewAdminPerms(["support"]);
+      setNewAdminName(""); setNewAdminEmail(""); setNewAdminPassword(""); setNewAdminSections(["support"]); setNewAdminFull(false);
     } catch (e: any) {
       toast({ variant: "destructive", title: "تعذر إنشاء الحساب", description: e?.message || "خطأ غير معروف" });
     } finally {
@@ -108,7 +126,9 @@ export default function AdminRoles() {
 
       if (foundUser) {
         setTargetUser(foundUser);
-        setPermissions(foundUser.adminPermissions || ["support"]);
+        const foundSections = Array.isArray(foundUser.staffSections) ? foundUser.staffSections.map(String) : [];
+        setSections(foundSections.length ? foundSections : ["support"]);
+        setFullAdmin(!!foundUser.isAdmin && foundUser.isStaff !== true);
         toast({ title: "تم العثور على المستخدم", description: `المستخدم: ${foundUser.fullName}` });
       } else {
         toast({ variant: "destructive", title: "خطأ", description: "لم يتم العثور على أي مستخدم بهذه البيانات." });
@@ -124,48 +144,47 @@ export default function AdminRoles() {
   const toggleAdminStatus = async (userToUpdate: any = null) => {
     const target = userToUpdate || targetUser;
     if (!firestore || !target) return;
+    
+    const masterEmails = MASTER_EMAILS;
+    if (masterEmails.includes(target.email)) {
+      toast({ variant: "destructive", title: "تنبيه", description: "لا يمكن سحب صلاحيات المسؤول الماستر." });
+      return;
+    }
 
     const isNowAdmin = !target.isAdmin;
-
-    // WEB-20: الرتبة بتتغير من السيرفر بس — مفيش updateDoc على حقول الصلاحية
+    
     try {
-      const call = httpsCallable(getFunctions(getApp(), "us-central1"), "updateAdminAccount");
-      await call({
-        uid: target.id,
-        action: isNowAdmin ? 'grant' : 'revoke',
-        adminPermissions: isNowAdmin ? permissions : [],
+      // N10: نكتب staffSections بس، ونشيل adminPermissions القديم.
+      // أدمن كامل = isStaff:false؛ موظف محدود = isStaff:true + أقسامه.
+      await updateDoc(doc(firestore, "users", target.id), {
+        isAdmin: isNowAdmin,
+        isStaff: isNowAdmin ? !fullAdmin : false,
+        staffSections: isNowAdmin && !fullAdmin ? sections : [],
+        adminPermissions: deleteField(),
       });
 
-      // بعد نجاح السيرفر: الصف بيتحدث من رد السيرفر، والتوكن بيتجدد فورًا
-      try { await getAuth(getApp()).currentUser?.getIdToken(true); } catch (_) {}
-      const fresh = await getDoc(doc(firestore, "users", target.id));
-      const freshData: any = fresh.exists() ? fresh.data() : {};
-      // القائمة نفسها بتتحدث تلقائيًا من الاشتراك في Firestore
+      await logAdminActivity(firestore, actor, {
+        action: isNowAdmin ? 'grant_admin' : 'revoke_admin',
+        targetUserId: target.id,
+        targetUserName: target.fullName,
+        details: isNowAdmin ? (fullAdmin ? 'أدمن كامل الصلاحيات' : `تم منح أقسام: ${sections.join(', ')}`) : 'تم سحب كافة الصلاحيات الإدارية'
+      });
+
+      toast({ 
+        title: isNowAdmin ? "تم التعيين كمسؤول!" : "تم سحب الصلاحية", 
+        description: `تم تحديث رتبة ${target.fullName} بنجاح.` 
+      });
+      
       if (targetUser?.id === target.id) {
-        setTargetUser({ ...targetUser, isAdmin: freshData.isAdmin === true, adminPermissions: freshData.adminPermissions || [] });
+        setTargetUser({ ...targetUser, isAdmin: isNowAdmin, isStaff: isNowAdmin ? !fullAdmin : false, staffSections: isNowAdmin && !fullAdmin ? sections : [] });
       }
-
-      toast({
-        title: isNowAdmin ? "تم التعيين كمسؤول!" : "تم سحب الصلاحية",
-        description: `تم تحديث رتبة ${target.fullName} على السيرفر.`
-      });
-    } catch (e: any) {
-      const code = String(e?.code || '');
-      const msg = String(e?.message || '');
-      let description = "فشل تحديث الصلاحيات الإدارية.";
-      if (code.includes('permission-denied')) {
-        description = (msg.includes('حساب المالك') || msg.includes('الماستر'))
-          ? "سحب رتبة الماستر ممنوع."
-          : "إدارة الرتبة للمالك فقط.";
-      }
-      toast({ variant: "destructive", title: "مرفوض", description });
+    } catch (e) {
+      toast({ variant: "destructive", title: "خطأ", description: "فشل تحديث الصلاحيات الإدارية." });
     }
   };
 
-  const handlePermissionChange = (perm: string) => {
-    setPermissions(prev => 
-      prev.includes(perm) ? prev.filter(p => p !== perm) : [...prev, perm]
-    );
+  const handleSectionChange = (sec: string) => {
+    setSections(prev => (prev.includes(sec) ? prev.filter(p => p !== sec) : [...prev, sec]));
   };
 
   return (
@@ -219,25 +238,32 @@ export default function AdminRoles() {
 
                 <div className="space-y-4 bg-white p-6 rounded-2xl border">
                   <h5 className="font-black text-primary flex items-center gap-2 justify-end">
-                    <Shield size={18} /> الصلاحيات المتاحة
+                    <Shield size={18} /> نوع الحساب والأقسام
                   </h5>
-                  <div className="grid grid-cols-1 gap-3">
+                  <div className="grid grid-cols-1 gap-2">
                     {[
-                      { id: 'finance', label: 'إدارة المالية (شحن وسحب)' },
-                      { id: 'support', label: 'الدعم الفني (الرد على التذاكر)' },
-                      { id: 'moderator', label: 'الرقابة (حظر وتوثيق ومراجعة)' },
-                      { id: 'superadmin', label: 'سوبر أدمن (تحكم كامل في المنصة)' }
-                    ].map((p) => (
-                      <div key={p.id} className="flex items-center gap-3 p-3 rounded-xl border hover:bg-zinc-50 cursor-pointer justify-end">
-                        <Label htmlFor={p.id} className="cursor-pointer font-bold">{p.label}</Label>
-                        <Checkbox 
-                          id={p.id} 
-                          checked={permissions.includes(p.id)} 
-                          onCheckedChange={() => handlePermissionChange(p.id)}
-                        />
+                      { full: false, label: 'موظف محدود (يشوف الأقسام المختارة بس)' },
+                      { full: true, label: 'أدمن كامل (كل اللوحة)' },
+                    ].map((m) => (
+                      <div key={String(m.full)} className="flex items-center gap-3 p-3 rounded-xl border hover:bg-zinc-50 cursor-pointer justify-end">
+                        <Label htmlFor={`mode-${m.full}`} className="cursor-pointer font-bold">{m.label}</Label>
+                        <Checkbox id={`mode-${m.full}`} checked={fullAdmin === m.full} onCheckedChange={() => setFullAdmin(m.full)} />
                       </div>
                     ))}
                   </div>
+                  {!fullAdmin && (
+                    <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto">
+                      {SECTION_LIST.map((p: any) => (
+                        <div key={p.id} className="flex items-center gap-3 p-3 rounded-xl border hover:bg-zinc-50 cursor-pointer justify-end">
+                          <Label htmlFor={p.id} className="cursor-pointer font-bold">{p.label}</Label>
+                          <Checkbox id={p.id} checked={sections.includes(p.id)} onCheckedChange={() => handleSectionChange(p.id)} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs font-bold text-muted-foreground">
+                    القسم اللي تشيله بيتقفل فعليًا.
+                  </p>
                 </div>
 
                 <Button 
@@ -287,13 +313,21 @@ export default function AdminRoles() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap gap-1 justify-end">
-                        {admin.adminPermissions?.map((p: string) => (
-                          <Badge key={p} variant="secondary" className="text-[10px] font-bold px-2">{p}</Badge>
-                        )) || <Badge variant="outline" className="text-[10px]">مسؤول ماستر</Badge>}
+                        {isMasterEmail(admin.email) || admin.isStaff !== true ? (
+                          <Badge variant="outline" className="text-[10px] font-bold">أدمن كامل</Badge>
+                        ) : ((admin.staffSections || []).length ? (
+                          (admin.staffSections || []).map((p: string) => (
+                            <Badge key={p} variant="secondary" className="text-[10px] font-bold px-2">
+                              {(SECTIONS as any)[p]?.label || p}
+                            </Badge>
+                          ))
+                        ) : (
+                          <Badge variant="destructive" className="text-[10px] font-bold">بدون أقسام</Badge>
+                        ))}
                       </div>
                     </TableCell>
                     <TableCell className="px-6 text-left">
-                      {(
+                      {!isMasterEmail(admin.email) && (
                         <Button 
                           variant="ghost" 
                           size="icon" 
@@ -340,23 +374,31 @@ export default function AdminRoles() {
               <Input type="password" placeholder="6 أحرف على الأقل" className="h-14 rounded-2xl border-2" dir="ltr" value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} />
             </div>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[
-              { id: 'finance', label: 'المالية' },
-              { id: 'support', label: 'الدعم الفني' },
-              { id: 'moderator', label: 'الرقابة' },
-              { id: 'superadmin', label: 'سوبر أدمن' }
-            ].map((p) => (
-              <div key={p.id} className="flex items-center gap-2 p-3 rounded-xl border hover:bg-zinc-50 justify-end">
-                <Label htmlFor={`new-${p.id}`} className="cursor-pointer font-bold">{p.label}</Label>
-                <Checkbox
-                  id={`new-${p.id}`}
-                  checked={newAdminPerms.includes(p.id)}
-                  onCheckedChange={() => setNewAdminPerms(prev => prev.includes(p.id) ? prev.filter(x => x !== p.id) : [...prev, p.id])}
-                />
+              { full: false, label: 'موظف محدود (الأقسام المختارة بس)' },
+              { full: true, label: 'أدمن كامل (كل اللوحة)' },
+            ].map((m) => (
+              <div key={String(m.full)} className="flex items-center gap-2 p-3 rounded-xl border hover:bg-zinc-50 justify-end">
+                <Label htmlFor={`newmode-${m.full}`} className="cursor-pointer font-bold">{m.label}</Label>
+                <Checkbox id={`newmode-${m.full}`} checked={newAdminFull === m.full} onCheckedChange={() => setNewAdminFull(m.full)} />
               </div>
             ))}
           </div>
+          {!newAdminFull && (
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              {SECTION_LIST.map((p: any) => (
+                <div key={p.id} className="flex items-center gap-2 p-3 rounded-xl border hover:bg-zinc-50 justify-end">
+                  <Label htmlFor={`new-${p.id}`} className="cursor-pointer font-bold text-sm">{p.label}</Label>
+                  <Checkbox
+                    id={`new-${p.id}`}
+                    checked={newAdminSections.includes(p.id)}
+                    onCheckedChange={() => setNewAdminSections(prev => prev.includes(p.id) ? prev.filter(x => x !== p.id) : [...prev, p.id])}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
           <Button onClick={handleCreateAdmin} disabled={isCreatingAdmin} className="w-full h-14 text-xl font-black rounded-2xl bg-emerald-600 hover:bg-emerald-700 shadow-lg">
             {isCreatingAdmin ? <Loader2 className="animate-spin" /> : <><UserPlus className="ml-2 h-6 w-6" /> إنشاء حساب الأدمن</>}
           </Button>

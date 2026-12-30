@@ -198,7 +198,7 @@ export default function AdminLectureRecordings() {
               <span>{fmtDate(playRec.createdAt)}</span>
               {sourceLabel(playRec.source) && <span>· {sourceLabel(playRec.source)}</span>}
               {dateOf(playRec.createdAt) && dateOf(playRec.createdAt)! < FIX_DATE && (
-                <span className="text-amber-600">· تسجيل قديم قبل إصلاح 25 نوفمبر: لو كان اتسجل بدون صورة سيبقى كذلك، الإصلاح يشمل التسجيلات الجديدة فقط</span>
+                <span className="text-amber-600">· تسجيل قديم اتسجل من غير صورة</span>
               )}
             </div>
           )}

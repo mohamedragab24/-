@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { collection, query, where, getDocs, doc, orderBy, limit } from "firebase/firestore";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,6 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 /**
  * صفحة الملخص العام للوحة التحكم - تم إصلاح كافة الاستيرادات المفقودة.
@@ -40,8 +40,6 @@ export default function AdminDashboard() {
   const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
   const router = useRouter();
-  // لازم يكون على مستوى الكومبوننت — قبل كده كان جوه useEffect (React error #321: invalid hook call)
-  const { master: isMasterAdmin } = useAdminClaims();
   const [hasMounted, setHasMounted] = useState(false);
 
   useEffect(() => {
@@ -55,13 +53,22 @@ export default function AdminDashboard() {
 
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
 
-  const [stats, setStats] = useState({
+  // #20: أرقام المال null لحد ما adminFinanceOverview ترد — مفيش صفر مضلّل
+  const [stats, setStats] = useState<{
+    mufahems: number; mustafhems: number; pendingApprovals: number; pendingVerifications: number;
+    platformRevenue: number | null; paymentsSettled: number | null; paymentsPending: number | null;
+    earningsSettled: number | null; earningsPending: number | null;
+    totalUsers: number; pendingPayouts: number; avgRating: number;
+  }>({
     mufahems: 0,
     mustafhems: 0,
     pendingApprovals: 0,
     pendingVerifications: 0,
-    totalVolume: 0,
-    platformRevenue: 0,
+    platformRevenue: null,
+    paymentsSettled: null,
+    paymentsPending: null,
+    earningsSettled: null,
+    earningsPending: null,
     totalUsers: 0,
     pendingPayouts: 0,
     avgRating: 5.0
@@ -76,10 +83,11 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
+    const isMasterAdmin = isMasterEmail(user?.email);
     if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
       router.push("/");
     }
-  }, [profile, isProfileLoading, router, isMasterAdmin]);
+  }, [profile, isProfileLoading, router, user?.email]);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -103,28 +111,50 @@ export default function AdminDashboard() {
           getDocs(payoutQuery)
         ]);
 
-        let totalVolume = 0;
         let totalRatings = 0;
         let ratedCount = 0;
 
         completedSnap.forEach(doc => {
           const d = doc.data();
-          totalVolume += (d.amount || 0);
           if (d.understandingRating) {
             totalRatings += d.understandingRating;
             ratedCount++;
           }
         });
 
-        const platformRevenue = totalVolume * 0.2;
+        // #20: مفيش أي نسبة محسوبة في الواجهة. كل الأرقام من adminFinanceOverview على السيرفر،
+        // واللي بيتحسب هنا طرح مجموعين من الدفترين (مدفوعات − مستحقات) مش نسبة على رقم مخترع.
+        // لو الدالة مش متاحة (قبل الدمج) بنعرض null وتظهر «—».
+        let finance: any = null;
+        try {
+          const ov: any = await httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), "adminFinanceOverview")({});
+          const d = ov?.data || {};
+          const num = (v: any) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
+          const pSettled = num(d.payments?.settled);
+          const pPending = num(d.payments?.pending);
+          const eSettled = num(d.earnings?.settled);
+          const ePending = num(d.earnings?.pending);
+          finance = {
+            paymentsSettled: pSettled,
+            paymentsPending: pPending,
+            earningsSettled: eSettled,
+            earningsPending: ePending,
+            // إيراد المنصة = المحصّل الصافي − اللي اتحرّر للمفهمين (الاتنين settled بس).
+            // سطور الاسترداد سالبة في الدفتر فبتخصم لوحدها. مفيش أي نسبة أو ضرب هنا.
+            platformRevenue: pSettled !== null && eSettled !== null ? Math.round((pSettled - eSettled) * 100) / 100 : null,
+          };
+        } catch (_) { finance = null; }
 
         setStats({
           mufahems: mufSnap.size,
           mustafhems: musSnap.size,
           pendingApprovals: appSnap.size,
           pendingVerifications: verSnap.size,
-          totalVolume: totalVolume,
-          platformRevenue: platformRevenue,
+          platformRevenue: finance?.platformRevenue ?? null,
+          paymentsSettled: finance?.paymentsSettled ?? null,
+          paymentsPending: finance?.paymentsPending ?? null,
+          earningsSettled: finance?.earningsSettled ?? null,
+          earningsPending: finance?.earningsPending ?? null,
           totalUsers: mufSnap.size + musSnap.size,
           pendingPayouts: payoutSnap.size,
           avgRating: ratedCount > 0 ? totalRatings / ratedCount : 5.0
@@ -139,13 +169,18 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
+  const isMasterAdmin = isMasterEmail(user?.email);
+  
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;
 
+  // #20: كل القيم من الدفترين على السيرفر — null يعني «مش متاح» وتظهر «—» بدل صفر مضلّل
+  // adminFinanceOverview بترجّع الجنيه كوحدة كاملة برقم عشري بمنزلتين (1234.56 = ١٢٣٤ ج.م و٥٦ قرش)
+  const money = (v: number | null | undefined) => (v == null ? "—" : `${Number(v).toFixed(2)} ج.م`);
   const chartData = [
-    { name: "إجمالي التداول", value: stats.totalVolume, color: "hsl(var(--primary))" },
-    { name: "إيرادات المنصة", value: stats.platformRevenue, color: "hsl(var(--accent))" },
-    { name: "أرباح المفهمين", value: stats.totalVolume - stats.platformRevenue, color: "#10b981" },
+    { name: "إجمالي المدفوعات", value: stats.paymentsSettled ?? 0, color: "hsl(var(--primary))" },
+    { name: "إيرادات المنصة", value: stats.platformRevenue ?? 0, color: "hsl(var(--accent))" },
+    { name: "المستحقات", value: stats.earningsSettled ?? 0, color: "#10b981" },
   ];
 
   return (
@@ -153,18 +188,15 @@ export default function AdminDashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-r-8 border-primary pr-6">
         <div className="space-y-1 text-right">
           <h1 className="text-4xl md:text-5xl font-black font-headline text-zinc-900">نظرة عامة على النظام</h1>
-          <p className="text-muted-foreground text-lg font-bold">تحليل شامل للإحصائيات، المستخدمين، والإيرادات المالية في منصة فهمت.</p>
-        </div>
-        <div className="flex items-center gap-3 bg-primary/10 px-6 py-3 rounded-2xl shadow-sm border border-primary/10">
-          <Activity className="text-primary animate-pulse" />
-          <span className="font-bold text-primary">النظام يعمل بكفاءة عالية</span>
+          <p className="text-muted-foreground text-lg font-bold">أرقام المنصة والمستحقات.</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
         <StatCard title="إجمالي المستخدمين" value={stats.totalUsers} icon={Users2} color="bg-blue-500" />
-        <StatCard title="إيرادات المنصة" value={`${stats.platformRevenue.toLocaleString()} ج.م`} icon={BadgeCent} color="bg-green-600" />
-        <StatCard title="طلبات سحب معلقة" value={stats.pendingPayouts} icon={Download} color="bg-orange-500" />
+        <StatCard title="إيرادات المنصة" value={money(stats.platformRevenue)} icon={BadgeCent} color="bg-green-600" />
+        <StatCard title="إجمالي المدفوعات (محصّل)" value={money(stats.paymentsSettled)} icon={BadgeCent} color="bg-primary" />
+        <StatCard title="المستحقات (متحرّر)" value={money(stats.earningsSettled)} icon={Download} color="bg-orange-500" />
         <StatCard title="معدل تقييم المنصة" value={stats.avgRating.toFixed(1)} icon={Star} color="bg-yellow-500" />
       </div>
 
@@ -196,7 +228,7 @@ export default function AdminDashboard() {
         <Card className="lg:col-span-2 shadow-2xl rounded-[3rem] border-2 p-8 bg-white">
           <CardHeader className="p-0 mb-8">
             <CardTitle className="font-black text-2xl flex items-center gap-3 justify-end text-zinc-800">
-              توزيع السيولة والنمو <TrendingUp className="text-primary" />
+              المدفوعات والمستحقات <TrendingUp className="text-primary" />
             </CardTitle>
           </CardHeader>
           <div className="h-64">
@@ -269,17 +301,27 @@ export default function AdminDashboard() {
         <Card className="rounded-[3rem] border-2 shadow-2xl p-10 bg-zinc-900 text-white flex flex-col justify-center gap-10 relative overflow-hidden">
           <div className="absolute top-0 left-0 p-16 opacity-5 rotate-45"><BadgeCent size={200}/></div>
           <div className="space-y-4 relative z-10 text-right">
-            <p className="text-zinc-400 font-black text-xl uppercase tracking-widest">إجمالي حجم التداول</p>
-            <h2 className="text-7xl font-black tabular-nums tracking-tighter">{stats.totalVolume.toLocaleString()} <span className="text-2xl font-bold opacity-40">ج.م</span></h2>
+            <p className="text-zinc-400 font-black text-xl uppercase tracking-widest">إجمالي المدفوعات المحصّلة</p>
+            <h2 className="text-7xl font-black tabular-nums tracking-tighter">{money(stats.paymentsSettled)}</h2>
           </div>
           <div className="grid grid-cols-2 gap-8 relative z-10 border-t border-white/10 pt-10">
             <div className="text-right space-y-1">
-              <p className="text-xs text-zinc-500 font-black">دخل المنصة (20%)</p>
-              <p className="text-3xl font-black text-primary">{stats.platformRevenue.toLocaleString()}</p>
+              <p className="text-xs text-zinc-500 font-black">إيرادات المنصة</p>
+              <p className="text-3xl font-black text-primary">{money(stats.platformRevenue)}</p>
             </div>
             <div className="text-right space-y-1 border-r border-white/10 pr-8">
-              <p className="text-xs text-zinc-500 font-black">أرباح الخبراء (80%)</p>
-              <p className="text-3xl font-black text-accent">{(stats.totalVolume - stats.platformRevenue).toLocaleString()}</p>
+              <p className="text-xs text-zinc-500 font-black">المستحقات المتحرّرة للمفهمين</p>
+              <p className="text-3xl font-black text-accent">{money(stats.earningsSettled)}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-8 relative z-10 border-t border-white/10 pt-6">
+            <div className="text-right space-y-1">
+              <p className="text-xs text-zinc-500 font-black">تحت التحصيل (معلّق)</p>
+              <p className="text-xl font-black text-zinc-300">{money(stats.paymentsPending)}</p>
+            </div>
+            <div className="text-right space-y-1 border-r border-white/10 pr-8">
+              <p className="text-xs text-zinc-500 font-black">مستحقات معلّقة (محجوزة)</p>
+              <p className="text-xl font-black text-zinc-300">{money(stats.earningsPending)}</p>
             </div>
           </div>
         </Card>

@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import {
   Wallet,
   ClipboardList,
@@ -50,7 +51,6 @@ import { signOut } from "firebase/auth";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 export function AppSidebar() {
   const pathname = usePathname();
@@ -75,7 +75,7 @@ export function AppSidebar() {
     router.push("/login"); 
   };
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const isAdmin = profile?.isAdmin || isMasterAdmin;
   const isMufhem = profile?.role === "mufhem";
 
@@ -192,7 +192,7 @@ export function AppSidebar() {
                     </SidebarMenuSubItem>
                     <SidebarMenuSubItem>
                       <SidebarMenuSubButton asChild onClick={handleLinkClick}>
-                        <Link href="/payments" className="font-bold text-xs py-2">مدفوعاتي</Link>
+                        <Link href="/wallet" className="font-bold text-xs py-2">محفظتي</Link>
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
                     <SidebarMenuSubItem>

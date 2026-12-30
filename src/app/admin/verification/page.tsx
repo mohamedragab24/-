@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { isMasterEmail } from "@/server/master-admins";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, query, where, doc, updateDoc, addDoc, limit } from "firebase/firestore";
@@ -26,7 +27,6 @@ import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import Link from "next/link";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 /**
  * صفحة مراجعة طلبات التوثيق الرسمية المرفوعة من قبل المستخدمين.
@@ -44,7 +44,7 @@ export default function AdminVerification() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadVerifications = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingVerQuery = useMemoFirebase(() => {

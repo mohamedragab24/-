@@ -2,6 +2,7 @@
 "use client";
 
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
+import { isMasterEmail } from "@/server/master-admins";
 import { collection, query, where, doc } from "firebase/firestore";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +11,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { useAdminClaims } from "@/lib/admin-claims";
 
 export default function AdminSessionsReview() {
   const { user } = useUser();
@@ -24,7 +24,7 @@ export default function AdminSessionsReview() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const { master: isMasterAdmin, admin: isAdminClaim, staff: isStaffClaim } = useAdminClaims();
+  const isMasterAdmin = isMasterEmail(user?.email);
   const canReadSessions = adminProfile?.isAdmin || isMasterAdmin;
 
   const sessionsQuery = useMemoFirebase(() => {
@@ -48,11 +48,11 @@ export default function AdminSessionsReview() {
       <div className="border-r-8 border-blue-600 pr-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
         <div className="text-right">
           <h1 className="text-4xl font-black font-headline text-zinc-900">سجلات الرقابة والتوثيق</h1>
-          <p className="text-muted-foreground text-lg">مراجعة المحاضرات المسجلة على Firebase Storage والتحقق من التقييمات وفض النزاعات.</p>
+          <p className="text-muted-foreground text-lg">مراجعة المحاضرات المسجلة، والتقييمات، والنزاعات.</p>
         </div>
         <div className="bg-blue-50 p-4 rounded-2xl border-2 border-dashed border-blue-200 flex items-center gap-3 text-blue-700">
           <ShieldCheck />
-          <span className="font-black">نظام التوثيق السحابي (Firebase Storage) مفعّل</span>
+          <span className="font-black">التوثيق بالتسجيل شغّال</span>
         </div>
       </div>
 
@@ -135,7 +135,7 @@ export default function AdminSessionsReview() {
                 </Button>
               )}
             </div>
-            <DialogDescription className="text-right text-lg">مراجعة المحتوى المرئي المحفوظ في Firebase Storage لضمان الجودة وفض النزاعات.</DialogDescription>
+            <DialogDescription className="text-right text-lg">مراجعة التسجيل قبل الفصل في النزاع.</DialogDescription>
           </DialogHeader>
           
           <div className="p-10 space-y-10 max-h-[75vh] overflow-y-auto bg-white">

@@ -1,219 +1,99 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { useMemo, useState } from "react";
+import { collection, limit, orderBy, query } from "firebase/firestore";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { callGroupFn, fnErrorMessage } from "@/lib/groups";
-import { FileCheck2, RefreshCcw, Download, UploadCloud } from "lucide-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCollection, useFirestore, useMemoFirebase } from "@/firebase";
 
 /**
- * WEB-10 — شاشة إدارة قبول الشروط.
- * بتعرض النسخة السارية (رقمها وبصمتها وتاريخ النشر)، وتوزيع المستخدمين على النسخ،
- * وعدّاد اللي لسه على نسخة قديمة، وسطور acceptance_log مع ip وuser_agent والمنصة،
- * وفلتر بالتاريخ والنسخة والمنصة، وتصدير CSV، ونشر نسخة جديدة (بتحسب البصمة).
+ * #49 — سجل نسخ الشروط: كل نسخة منشورة وتاريخها، ومين قبلها وامتى.
+ *
+ * المصدر: `terms_versions` (نسخة لكل إصدار) و`acceptance_log` (سطر قبول لكل مستخدم).
+ * المستخدم الجديد بيتسجل قبوله تلقائيًا من شاشة التسجيل، والشاشة دي بتعرض السجل.
  */
-
-type Row = {
-  id: string; uid: string; email: string; version: string; previousVersion: string;
-  platform: string; acceptedAt: string; ip: string; userAgent: string;
-};
-type Report = {
-  current: { version: string; publishedAt: string; hash: string };
-  versions: { version: string; hash: string; publishedAt: string }[];
-  distribution: { version: string; users: number | null }[];
-  staleUsers: number | null;
-  rows: Row[];
-  truncated: boolean;
+const fmt = (v: any) => {
+  const ms = v?.toMillis ? v.toMillis() : Number(v || 0);
+  return ms ? new Date(ms).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", hour12: false, timeZone: "Africa/Cairo" }) : "—";
 };
 
 export default function AdminTermsPage() {
-  const [rep, setRep] = useState<Report | null>(null);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
+  const firestore = useFirestore();
+  const [tab, setTab] = useState<"versions" | "acceptance">("versions");
 
-  const [version, setVersion] = useState("");
-  const [platform, setPlatform] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const vQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "terms_versions"), orderBy("publishedAt", "desc"), limit(100)) : null), [firestore]);
+  const { data: versions, isLoading: vLoading } = useCollection<any>(vQ);
+  const aQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "acceptance_log"), orderBy("acceptedAt", "desc"), limit(300)) : null), [firestore]);
+  const { data: acceptance, isLoading: aLoading } = useCollection<any>(aQ);
 
-  const [newVersion, setNewVersion] = useState("");
-  const [newText, setNewText] = useState("");
-  const [publishing, setPublishing] = useState(false);
-
-  const load = useCallback(async () => {
-    setBusy(true); setErr("");
-    try {
-      const r = await callGroupFn<Report>("getTermsAcceptanceReport", {
-        version: version || undefined,
-        platform: platform || undefined,
-        from: from || undefined,
-        to: to || undefined,
-      });
-      setRep(r);
-    } catch (e: any) {
-      setErr(fnErrorMessage(e));
-    } finally { setBusy(false); }
-  }, [version, platform, from, to]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const exportCsv = () => {
-    if (!rep) return;
-    const head = ["المستخدم", "البريد", "النسخة", "النسخة السابقة", "المنصة", "وقت القبول", "IP", "المتصفح"];
-    const lines = [head.join(",")].concat(rep.rows.map((r) => [
-      r.uid, r.email, r.version, r.previousVersion, r.platform, r.acceptedAt, r.ip,
-      String(r.userAgent || "").replace(/"/g, "'"),
-    ].map((v) => `"${String(v ?? "")}"`).join(",")));
-    const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `terms-acceptance-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const publish = async () => {
-    if (!newVersion.trim() || newText.trim().length < 200) return;
-    if (!confirm(`نشر نسخة ${newVersion}؟ كل مستخدم هيتطلب منه قبول جديد قبل أي عملية.`)) return;
-    setPublishing(true);
-    try {
-      const r: any = await callGroupFn("publishTermsVersion", { version: newVersion.trim(), text: newText });
-      alert(`تم النشر. البصمة: ${r.hash}`);
-      setNewVersion(""); setNewText("");
-      await load();
-    } catch (e: any) {
-      alert(fnErrorMessage(e));
-    } finally { setPublishing(false); }
-  };
+  const latest = useMemo(() => (versions || [])[0], [versions]);
 
   return (
-    <div className="p-4 md:p-8 space-y-6" dir="rtl">
-      <div className="flex items-center gap-3">
-        <FileCheck2 className="text-primary" size={28} />
-        <h1 className="text-2xl md:text-3xl font-black">قبول الشروط والإصدارات</h1>
+    <div className="p-6 md:p-10 space-y-6" dir="rtl">
+      <div className="border-r-8 border-primary pr-6">
+        <h1 className="text-3xl font-black">سجل نسخ الشروط</h1>
+        <p className="text-muted-foreground">النسخ المنشورة وقبول المستخدمين.</p>
       </div>
 
-      {err && <div className="rounded-xl border-2 border-red-200 bg-red-50 p-4 font-bold text-red-700">{err}</div>}
+      {latest && (
+        <Card className="rounded-3xl border-2">
+          <CardContent className="p-5 space-y-1">
+            <p className="font-black">النسخة السارية: {latest.version || latest.id}</p>
+            <p className="text-sm font-bold text-zinc-600">نُشرت: {fmt(latest.publishedAt)}</p>
+          </CardContent>
+        </Card>
+      )}
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="rounded-2xl">
-          <CardHeader><CardTitle className="text-base font-black">النسخة السارية</CardTitle></CardHeader>
-          <CardContent className="space-y-1">
-            <p className="text-2xl font-black">{rep?.current?.version || "—"}</p>
-            <p className="text-xs font-bold text-muted-foreground break-all">البصمة: {rep?.current?.hash || "—"}</p>
-            <p className="text-xs font-bold text-muted-foreground">تاريخ النشر: {rep?.current?.publishedAt || "—"}</p>
-          </CardContent>
-        </Card>
-        <Card className="rounded-2xl">
-          <CardHeader><CardTitle className="text-base font-black">على نسخة قديمة</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-2xl font-black">{rep?.staleUsers ?? "—"}</p>
-            <p className="text-xs font-bold text-muted-foreground">مستخدم محتاج إعادة قبول قبل أي عملية</p>
-          </CardContent>
-        </Card>
-        <Card className="rounded-2xl">
-          <CardHeader><CardTitle className="text-base font-black">توزيع المستخدمين</CardTitle></CardHeader>
-          <CardContent className="space-y-1">
-            {(rep?.distribution || []).map((d) => (
-              <p key={d.version} className="text-sm font-bold flex items-center justify-between gap-2">
-                <span>{d.version}</span>
-                <Badge variant="outline">{d.users ?? "—"}</Badge>
-              </p>
-            ))}
-            {!rep?.distribution?.length && <p className="text-xs font-bold text-muted-foreground">مفيش إصدارات مسجلة بعد</p>}
-          </CardContent>
-        </Card>
+      <div className="flex gap-2">
+        <button onClick={() => setTab("versions")} className={`px-5 h-11 rounded-xl font-black border-2 ${tab === "versions" ? "bg-primary text-white" : "bg-white"}`}>النسخ ({(versions || []).length})</button>
+        <button onClick={() => setTab("acceptance")} className={`px-5 h-11 rounded-xl font-black border-2 ${tab === "acceptance" ? "bg-primary text-white" : "bg-white"}`}>سجل القبول ({(acceptance || []).length})</button>
       </div>
 
-      <Card className="rounded-2xl">
-        <CardHeader className="flex-row items-center justify-between gap-3">
-          <CardTitle className="text-base font-black">سجل القبول</CardTitle>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => void load()} disabled={busy}>
-              <RefreshCcw size={16} className="ml-1" /> تحديث
-            </Button>
-            <Button size="sm" variant="outline" onClick={exportCsv} disabled={!rep?.rows?.length}>
-              <Download size={16} className="ml-1" /> CSV
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="space-y-1">
-              <Label className="text-xs font-black">النسخة</Label>
-              <Input value={version} onChange={(e) => setVersion(e.target.value)} placeholder="v9-2026-12-27" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-black">المنصة</Label>
-              <Input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="web / android / windows" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-black">من تاريخ</Label>
-              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-black">إلى تاريخ</Label>
-              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-right border-b">
-                  <th className="p-2 font-black">المستخدم</th>
-                  <th className="p-2 font-black">البريد</th>
-                  <th className="p-2 font-black">النسخة</th>
-                  <th className="p-2 font-black">قبلها</th>
-                  <th className="p-2 font-black">المنصة</th>
-                  <th className="p-2 font-black">وقت القبول</th>
-                  <th className="p-2 font-black">IP</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(rep?.rows || []).map((r) => (
-                  <tr key={r.id} className="border-b last:border-0">
-                    <td className="p-2 font-mono text-xs" dir="ltr">{r.uid}</td>
-                    <td className="p-2 font-bold" dir="ltr">{r.email}</td>
-                    <td className="p-2 font-bold">{r.version}</td>
-                    <td className="p-2 font-bold text-muted-foreground">{r.previousVersion || "—"}</td>
-                    <td className="p-2 font-bold">{r.platform}</td>
-                    <td className="p-2 font-bold text-xs">{r.acceptedAt}</td>
-                    <td className="p-2 font-mono text-xs" dir="ltr">{r.ip || "—"}</td>
-                  </tr>
+      <Card className="rounded-3xl overflow-hidden">
+        <Table>
+          {tab === "versions" ? (
+            <>
+              <TableHeader><TableRow>
+                <TableHead className="text-right">النسخة</TableHead>
+                <TableHead className="text-right">تاريخ النشر</TableHead>
+                <TableHead className="text-right">ملاحظات</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {vLoading && <TableRow><TableCell colSpan={3} className="text-center py-10 font-bold opacity-60">جارٍ التحميل…</TableCell></TableRow>}
+                {!vLoading && (versions || []).length === 0 && <TableRow><TableCell colSpan={3} className="text-center py-10 font-bold opacity-50">مفيش نسخ مسجلة بعد</TableCell></TableRow>}
+                {!vLoading && (versions || []).map((v: any) => (
+                  <TableRow key={v.id}>
+                    <TableCell className="font-black">{v.version || v.id}</TableCell>
+                    <TableCell className="text-xs">{fmt(v.publishedAt)}</TableCell>
+                    <TableCell className="text-xs">{v.note || "—"}</TableCell>
+                  </TableRow>
                 ))}
-                {!rep?.rows?.length && (
-                  <tr><td colSpan={7} className="p-4 text-center font-bold text-muted-foreground">مفيش سطور مطابقة</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {rep?.truncated && <p className="text-xs font-black text-amber-700">النتيجة مقطوعة عند ٥٠٠ سطر — ضيّق الفلتر بالتاريخ.</p>}
-        </CardContent>
-      </Card>
-
-      <Card className="rounded-2xl">
-        <CardHeader><CardTitle className="text-base font-black flex items-center gap-2"><UploadCloud size={18} /> نشر نسخة جديدة</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          <div className="space-y-1">
-            <Label className="text-xs font-black">رقم النسخة</Label>
-            <Input value={newVersion} onChange={(e) => setNewVersion(e.target.value)} placeholder="v10-2027-01-15" />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-black">النص الكامل للشروط</Label>
-            <Textarea value={newText} onChange={(e) => setNewText(e.target.value)} className="h-48 font-bold" placeholder="الصق النص الكامل هنا" />
-          </div>
-          <Button onClick={() => void publish()} disabled={publishing || !newVersion.trim() || newText.trim().length < 200} className="font-black">
-            {publishing ? "جارٍ النشر…" : "انشر النسخة"}
-          </Button>
-          <p className="text-xs font-bold text-muted-foreground">
-            النشر بيحسب بصمة SHA-256 للنص، ويحفظ النص في terms_versions، ويحدّث config/legal — وكل مستخدم هيتطلب منه قبول جديد.
-          </p>
-        </CardContent>
+              </TableBody>
+            </>
+          ) : (
+            <>
+              <TableHeader><TableRow>
+                <TableHead className="text-right">المستخدم</TableHead>
+                <TableHead className="text-right">النسخة</TableHead>
+                <TableHead className="text-right">وقت القبول</TableHead>
+                <TableHead className="text-right">السياق</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {aLoading && <TableRow><TableCell colSpan={4} className="text-center py-10 font-bold opacity-60">جارٍ التحميل…</TableCell></TableRow>}
+                {!aLoading && (acceptance || []).length === 0 && <TableRow><TableCell colSpan={4} className="text-center py-10 font-bold opacity-50">مفيش قبول مسجل بعد</TableCell></TableRow>}
+                {!aLoading && (acceptance || []).map((a: any) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="font-bold">{a.email || a.uid || "—"}</TableCell>
+                    <TableCell><Badge>{a.version || "—"}</Badge></TableCell>
+                    <TableCell className="text-xs">{fmt(a.acceptedAt)}</TableCell>
+                    <TableCell className="text-xs">{a.source || a.context || "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </>
+          )}
+        </Table>
       </Card>
     </div>
   );

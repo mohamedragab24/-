@@ -40,7 +40,7 @@ export default function AdminDeviceRequests() {
     <div className="p-6 md:p-10 space-y-8" dir="rtl">
       <div className="border-r-8 border-blue-600 pr-6">
         <h1 className="text-3xl font-black">طلبات تغيير الجهاز</h1>
-        <p className="text-muted-foreground">الـ IP هنا هو ما رصده الخادم وقت الطلب؛ قد يتغير مع الشبكة أو VPN ولا يحدد الجهاز بشكل فريد.</p>
+        <p className="text-muted-foreground">الـ IP هنا هو اللي اتسجل وقت الطلب. بيتغير مع الشبكة أو الـ VPN ومش بيحدد الجهاز لوحده.</p>
       </div>
       <Card className="rounded-3xl overflow-hidden">
         <Table>

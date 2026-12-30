@@ -31,6 +31,7 @@ import { CertificatesSection } from "@/components/certificates-section";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { COUNTRIES, validatePhone, normalizePhoneInput, buildWaNumber, splitFullPhone, getCountry } from "@/lib/phone";
+import { syncPublicProfile, publicProfileHref } from "@/lib/public-profile";
 
 export default function ProfilePage() {
   const { user, auth } = useFirebase();
@@ -202,6 +203,19 @@ export default function ProfilePage() {
       }
 
       await updateDoc(userRef, updateData);
+
+      // N7: البروفايل العام (profiles) بيتحدّث مع الحساب — بيانات عرض عامة فقط،
+      // والصورة تتنقل بعد اعتماد الإدارة (بناخد الصورة الرسمية مش المنتظرة).
+      const publicUid = (user as any)?.uid || (profile as any)?.id;
+      if (publicUid && (profile?.role === "mufhem" || profile?.mode === "mofahhem")) {
+        await syncPublicProfile(firestore, publicUid, {
+          ...profile,
+          fullName: formData.fullName,
+          bio: formData.bio,
+          profilePictureUrl: currentOfficial,
+        });
+      }
+
       toast({ title: "تم حفظ التغييرات", description: "سيتم مراجعة الصورة الشخصية من قبل الإدارة." });
     } catch (e) {
       toast({ variant: "destructive", title: "خطأ في الحفظ" });
@@ -249,6 +263,11 @@ export default function ProfilePage() {
                   {profile?.isVerified && <VerifiedBadge className="h-6 w-6 text-blue-500" />}
                 </h2>
                 <Badge variant="outline" className="mt-2 text-primary font-bold">{profile?.role === 'mufhem' ? 'مُفهم' : 'مُستفهم'}</Badge>
+                {profile?.role === 'mufhem' && publicProfileHref(profile?.publicId) && (
+                  <a href={publicProfileHref(profile?.publicId) as string} target="_blank" rel="noreferrer" className="mt-2 block text-xs font-black text-primary underline">
+                    عرض بروفايلي العام
+                  </a>
+                )}
                 {profile?.publicId && (
                   <p className="mt-3 text-sm font-black text-zinc-500">الرقم التعريفي: <span className="font-mono tracking-[0.25em] text-zinc-900 bg-zinc-100 rounded-lg px-3 py-1 select-all" dir="ltr">{profile.publicId}</span></p>
                 )}
