@@ -1,11 +1,12 @@
-name: Daily cron
+name: Daily cron (manual only)
 
-# بديل vercel.json crons. الوقت UTC (نفس جدول Vercel القديم).
-# يحتاج Secret باسم CRON_SECRET في GitHub -> Settings -> Secrets and variables -> Actions
+# ⚠️ الجدولة اتشالت من هنا: بقى فيه cron جوه Vercel بيغطي نفس الشغل
+# (/api/cron/tick كل ساعة + /api/cron/tick6 كل ٦ ساعات، وtick6 بينفذ cleanup-recordings
+# جوه session-lifecycle وcheck-app-release مرة يوميًا الساعة ٣ UTC).
+# وجود الجدول هنا مع الجدول الجديد كان بيعمل نفس التنظيف مرتين.
+# الـworkflow باقي للتشغيل اليدوي فقط (Actions -> Daily cron -> Run workflow).
+# ملاحظة: groups-cron.yml لسه مجدول — مسارات المجموعات (usage/warnings/billing/freeze) مش مغطاة في tick/tick6.
 on:
-  schedule:
-    - cron: "0 3 * * *"
-    - cron: "0 6 * * *"
   workflow_dispatch:
 
 jobs:
@@ -13,13 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Cleanup recordings (03:00 UTC)
-        if: github.event.schedule == '0 3 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -fsS -m 120 -H "Authorization: Bearer $CRON_SECRET" https://www.fahemt.online/api/cron/cleanup-recordings
       - name: Check app release (06:00 UTC)
-        if: github.event.schedule == '0 6 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
