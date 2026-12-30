@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { callGroupFn, fnErrorMessage } from "@/lib/groups";
 import { FileCheck, Loader2, Search } from "lucide-react";
 
-/** مراجعة عمليات الدفع: كل رسالة وصلت من تطبيق بوابة الدفع + حالتها + ربطها بطلب شراء/شحن. */
+/** #31: مراجعة عمليات الدفع من دفتر المدفوعات (payments_ledger) — مفيش مسار شحن محفظة. */
 const STATUS: Record<string, { label: string; cls: string }> = {
   pending_review: { label: "بانتظار الطلب", cls: "bg-amber-100 text-amber-800" },
   accepted: { label: "مقبولة", cls: "bg-emerald-100 text-emerald-800" },
@@ -30,8 +30,24 @@ export default function AdminPaymentReviewPage() {
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
-  const txQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "telegramTransactions"), orderBy("receivedAt", "desc"), limit(300)) : null), [firestore]);
-  const { data: txs, isLoading } = useCollection<any>(txQ);
+  // #31: المصدر الوحيد للحالة هو دفتر المدفوعات — مفيش قراءة من telegramTransactions
+  const txQ = useMemoFirebase(() => (firestore ? query(collection(firestore, "payments_ledger"), orderBy("createdAt", "desc"), limit(300)) : null), [firestore]);
+  const { data: ledgerRows, isLoading } = useCollection<any>(txQ);
+  const txs = useMemo(() => (ledgerRows || []).map((r: any) => ({
+    id: r.id,
+    txId: r.providerTxId || "",
+    orderNumber: r.orderNumber || r.refId || "",
+    userName: r.meta?.userName || r.uid || "",
+    courseName: r.kind === "course" ? (r.meta?.courseName || "") : r.kind === "session" ? "جلسة استفهام" : r.kind === "group" ? "اشتراك مجموعة" : "",
+    phone: r.meta?.phone || "",
+    providerKey: r.providerKey || "",
+    providerName: r.methodLabel || r.method || r.providerKey || "",
+    amount: r.amount,
+    rawText: "",
+    receivedAt: r.createdAt,
+    reviewStatus: r.status === "refunded" ? "rejected" : r.status === "pending" ? "pending_review" : "accepted",
+    ledgerStatus: r.status,
+  })), [ledgerRows]);
   const mQ = useMemoFirebase(() => (firestore ? collection(firestore, "paymentMethods") : null), [firestore]);
   const { data: gateways } = useCollection<any>(mQ);
   const providers = useMemo(() => { const m = new Map<string, string>(); (gateways || []).forEach((g: any) => { if (g.providerKey) m.set(g.providerKey, g.providerName || g.name); }); return Array.from(m, ([id, name]) => ({ id, name })); }, [gateways]);
@@ -85,7 +101,7 @@ export default function AdminPaymentReviewPage() {
                   <span className="text-xs text-zinc-500 font-bold">وصلت: {fmt(t.receivedAt)}</span>
                 </div>
                 <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-2 text-sm">
-                  {([["رقم العملية", t.txId || "غير متوفر"], ["المستخدم", t.userName || (t.uid ? t.uid : "—")], ["الكورس/النوع", t.kind === "wallet_topup" ? "شحن المحفظة" : (t.courseName || "—")], ["المبلغ", t.amount != null ? `${t.amount} ج.م` : "—"], ["مزود الخدمة", t.providerName || "—"], ["طريقة الدفع", t.methodName || "—"], ["رقم الحساب/المحفظة", t.phone || "—"], ["تاريخ العملية", fmt(t.timeMs)], ["رقم الطلب", t.orderNumber || "—"]] as [string, any][]).map(([k, v]) => (
+                  {([["رقم العملية", t.txId || "غير متوفر"], ["المستخدم", t.userName || "—"], ["الخدمة", t.courseName || "—"], ["المبلغ", t.amount != null ? `${t.amount} ج.م` : "—"], ["مزود الخدمة", t.providerName || "—"], ["طريقة الدفع", t.methodName || "—"], ["رقم الحساب", t.phone || "—"], ["تاريخ العملية", fmt(t.timeMs)], ["رقم الطلب", t.orderNumber || "—"]] as [string, any][]).map(([k, v]) => (
                     <div key={k}><dt className="text-[11px] text-zinc-500 font-bold">{k}</dt><dd className="font-black break-all" dir="auto">{String(v)}</dd></div>
                   ))}
                 </dl>

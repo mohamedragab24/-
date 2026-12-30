@@ -1,73 +1,92 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { collection, limit, orderBy, query } from "firebase/firestore";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { getFunctions, httpsCallable } from "@/lib/fn-client";
-import { initializeFirebase } from "@/firebase";
-import { useToast } from "@/hooks/use-toast";
-import { Eye, Loader2, Receipt, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCollection, useFirestore, useMemoFirebase } from "@/firebase";
+import { Search } from "lucide-react";
 
-const ST: Record<string, string> = { completed: "مكتمل", pending_verification: "بانتظار التأكيد", rejected: "مرفوض", expired: "منتهي" };
-const fmt = (ms: number) => ms ? new Date(ms).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", hour12: false, timeZone: "Africa/Cairo" }) : "—";
+/**
+ * #30 — تفاصيل عمليات الدفع: سطور دفتر المدفوعات (payments_ledger).
+ *
+ * كل سطر فيه رقم عملية المزود ومرجع المنصة والمبلغ والحالة وطريقة الدفع.
+ * مفيش إيصالات مرفوعة ولا «نوع شحن» — المحفظة اتشالت من المنصة.
+ */
+const ST: Record<string, { label: string; cls: string }> = {
+  paid: { label: "مدفوع", cls: "bg-emerald-100 text-emerald-800" },
+  settled: { label: "مسوّى", cls: "bg-emerald-100 text-emerald-800" },
+  pending: { label: "معلّق", cls: "bg-amber-100 text-amber-800" },
+  refunded: { label: "مسترد", cls: "bg-violet-100 text-violet-800" },
+  failed: { label: "فشل", cls: "bg-red-100 text-red-800" },
+};
+const KIND: Record<string, string> = { course: "كورس", session: "جلسة استفهام", group: "اشتراك مجموعة", addon: "مساحة إضافية", refund: "استرداد" };
+const fmt = (ms: number) => (ms ? new Date(ms).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", hour12: false, timeZone: "Africa/Cairo" }) : "—");
 
-/** إيصالات الدفع اللي رفعها المستخدمون (شراء كورسات وشحن المحفظة) للمراجعة. */
-export default function AdminPaymentReceiptsPage() {
-  const { toast } = useToast();
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState("");
+export default function AdminPaymentLedgerPage() {
+  const firestore = useFirestore();
+  const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const call = async (name: string, data: any): Promise<any> => {
-    const { firebaseApp } = initializeFirebase();
-    return (await httpsCallable(getFunctions(firebaseApp, "us-central1"), name)(data)).data;
-  };
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setItems((await call("adminListPaymentReceipts", { q: q.trim(), status })).items || []); }
-    catch (e: any) { toast({ variant: "destructive", title: "تعذر تحميل الإيصالات", description: e?.message }); }
-    finally { setLoading(false); }
-  }, [q, status, toast]);
-  useEffect(() => { void load(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = useMemoFirebase(() => (firestore ? query(collection(firestore, "payments_ledger"), orderBy("createdAt", "desc"), limit(300)) : null), [firestore]);
+  const { data, isLoading } = useCollection<any>(q);
 
-  const open = async (id: string, index: number) => {
-    setBusy(id + index);
-    try { const r = await call("getPaymentReceiptUrl", { paymentId: id, index }); window.open(r.url, "_blank", "noopener"); }
-    catch (e: any) { toast({ variant: "destructive", title: "تعذر فتح الإيصال", description: e?.message }); }
-    finally { setBusy(null); }
-  };
+  const rows = useMemo(() => (data || []).filter((r: any) => {
+    if (status && String(r.status || "") !== status) return false;
+    const s = search.trim().toLowerCase();
+    if (!s) return true;
+    return [r.orderNumber, r.providerTxId, r.uid, r.refId, r.methodLabel, r.method, r.providerKey].some((v) => String(v || "").toLowerCase().includes(s));
+  }), [data, status, search]);
 
   return (
-    <div className="space-y-6" dir="rtl">
-      <div className="flex items-center gap-3 border-r-8 border-primary pr-4"><Receipt className="text-primary" /><div><h1 className="text-3xl font-black">إيصالات الدفع</h1><p className="text-sm text-zinc-500 font-bold">الإيصالات اللي رفعها المستخدمون على طلبات الشراء والشحن. الإيصال معلومة مساندة والتأكيد بيتم بمطابقة رسالة بوابة الدفع.</p></div></div>
-      <div className="flex flex-wrap gap-2 items-center">
-        {[["", "الكل"], ["pending_verification", "بانتظار التأكيد"], ["completed", "مكتمل"], ["rejected", "مرفوض"]].map(([k, l]) => (
-          <Button key={k} size="sm" variant={status === k ? "default" : "outline"} className="rounded-xl font-black" onClick={() => setStatus(k)}>{l}</Button>
-        ))}
-        <div className="relative flex-1 min-w-[220px]"><Search className="absolute right-3 top-3 h-4 w-4 text-zinc-400" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void load()} placeholder="بحث: رقم الطلب، الاسم، الإيميل، الرقم التعريفي، رقم العملية…" className="pr-9 h-10 rounded-xl" /></div>
-        <Button size="sm" className="rounded-xl font-black" onClick={() => void load()}>بحث</Button>
+    <div className="p-6 md:p-10 space-y-6" dir="rtl">
+      <div className="border-r-8 border-primary pr-6">
+        <h1 className="text-3xl font-black">تفاصيل عمليات الدفع</h1>
+        <p className="text-muted-foreground">سطر لكل عملية مؤكدة من دفتر المدفوعات: رقم عملية المزود ومرجع المنصة والمبلغ والحالة.</p>
       </div>
-      {loading ? <Loader2 className="animate-spin" /> : items.length === 0 ? <p className="text-zinc-500 font-bold">لا توجد إيصالات.</p> : items.map((p) => (
-        <Card key={p.id} className="rounded-2xl"><CardContent className="p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <Badge className="font-black">{ST[p.status] || p.status || "—"}</Badge>
-            <span className="text-xs text-zinc-500 font-bold">آخر إيصال: {fmt(p.lastReceiptAtMs)}</span>
+      <Card className="rounded-3xl border-2 p-4">
+        <div className="flex flex-wrap gap-3">
+          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+            <Search className="h-5 w-5 text-zinc-400" />
+            <Input placeholder="رقم عملية / رقم طلب / مستخدم / مرجع" value={search} onChange={(e) => setSearch(e.target.value)} className="h-12 rounded-xl border-2 font-bold" />
           </div>
-          <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-2 text-sm">
-            {([["رقم الطلب", p.orderNumber || p.id], ["المستخدم", p.userName || "—"], ["الإيميل", p.email || "—"], ["الرقم التعريفي", p.publicId || "—"], ["النوع", p.type === "wallet_topup" ? "شحن المحفظة" : (p.courseName || "كورس")], ["المبلغ", p.amount != null ? `${p.amount} ج.م` : "—"], ["طريقة الدفع", p.paymentMethodName || "—"], ["رقم العملية", p.providerTxId || "—"]] as [string, any][]).map(([k, v]) => (
-              <div key={k}><dt className="text-[11px] text-zinc-500 font-bold">{k}</dt><dd className="font-black break-all" dir="auto">{String(v)}</dd></div>
+          <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-12 rounded-xl border-2 font-bold px-3 bg-white">
+            <option value="">كل الحالات</option>
+            <option value="paid">مدفوع</option>
+            <option value="settled">مسوّى</option>
+            <option value="pending">معلّق</option>
+            <option value="refunded">مسترد</option>
+          </select>
+        </div>
+      </Card>
+      <Card className="rounded-3xl overflow-hidden">
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead className="text-right">رقم الطلب</TableHead>
+            <TableHead className="text-right">الخدمة</TableHead>
+            <TableHead className="text-right">المبلغ</TableHead>
+            <TableHead className="text-right">طريقة الدفع</TableHead>
+            <TableHead className="text-right">رقم عملية المزود</TableHead>
+            <TableHead className="text-right">التاريخ</TableHead>
+            <TableHead className="text-right">الحالة</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>
+            {isLoading && <TableRow><TableCell colSpan={7} className="text-center py-10 font-bold opacity-60">جارٍ التحميل…</TableCell></TableRow>}
+            {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center py-10 font-bold opacity-50">مفيش عمليات مطابقة</TableCell></TableRow>}
+            {!isLoading && rows.map((r: any) => (
+              <TableRow key={r.id}>
+                <TableCell className="font-bold">{r.orderNumber || r.refId || "—"}</TableCell>
+                <TableCell>{KIND[r.kind] || r.kind || "—"}</TableCell>
+                <TableCell className="font-black">{Number(r.amount || 0)} {r.currency || "ج.م"}</TableCell>
+                <TableCell className="text-xs">{r.methodLabel || r.method || "—"}</TableCell>
+                <TableCell className="text-xs" dir="ltr">{r.providerTxId || "—"}</TableCell>
+                <TableCell className="text-xs">{fmt(r.createdAt?.toMillis ? r.createdAt.toMillis() : Number(r.createdAtMs || 0))}</TableCell>
+                <TableCell><Badge className={(ST[String(r.status)] || {}).cls || "bg-zinc-100 text-zinc-700"}>{(ST[String(r.status)] || {}).label || r.status}</Badge></TableCell>
+              </TableRow>
             ))}
-          </dl>
-          <div className="flex gap-2 flex-wrap">
-            {Array.from({ length: p.receiptCount }, (_, i) => (
-              <Button key={i} size="sm" variant="outline" className="rounded-xl font-black gap-1" disabled={busy === p.id + i} onClick={() => void open(p.id, i)}>{busy === p.id + i ? <Loader2 className="animate-spin" size={14} /> : <Eye size={14} />} إيصال {i + 1}</Button>
-            ))}
-          </div>
-        </CardContent></Card>
-      ))}
+          </TableBody>
+        </Table>
+      </Card>
     </div>
   );
 }
