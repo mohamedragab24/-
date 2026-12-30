@@ -9,6 +9,7 @@ import { Loader2 } from "lucide-react";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 /**
  * ج-٧: حوار إلغاء الاستفهام.
@@ -55,12 +56,23 @@ export function CancelOfferDialog({
     }
     setBusy(true);
     try {
-      await httpsCallable(getFunctions(), "cancelIstifham")({
+      const r: any = await httpsCallable(getFunctions(), "cancelIstifham")({
         requestId,
         reasonCode,
         reasonNote: note,
       });
-      toast({ title: "اتلغى الاستفهام", description: "العرض بقى «ملغي بواسطتك» والمستفهم هيتشعر بالإلغاء." });
+      // الرد بيرجّع { ok, restriction } — لو التقييد اتفعّل في نفس اللحظة بنعرضه فورًا
+      const restriction = r?.data?.restriction;
+      if (restriction) {
+        const days = restrictionDaysLeft(Number(restriction.untilMs || 0));
+        toast({
+          variant: "destructive",
+          title: "تقديم العروض مقفول مؤقتًا",
+          description: `باقي ${days} يوم، بسبب تكرار الإلغاء.`,
+        });
+      } else {
+        toast({ title: "اتلغى الاستفهام", description: "العرض بقى «ملغي بواسطتك» والمستفهم هيتشعر بالإلغاء." });
+      }
       onOpenChange(false);
       onCancelled?.();
     } catch (e: any) {
