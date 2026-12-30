@@ -9,6 +9,7 @@ on:
     branches:
       - fahemt/integration-v9
       - feat/port-from-platform
+      - fix/rules-server-batch1
 
 jobs:
   build:
