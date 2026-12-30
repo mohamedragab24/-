@@ -44,7 +44,7 @@ import {
   isUserEnrolled,
   syncPurchasedCourses
 } from "@/lib/courses-data";
-import { listAllCourses, listPublishedCourses } from "@/lib/course-service";
+import { attachLessonCounts, listInstructorCourses, listPublishedCourses } from "@/lib/course-service";
 import { CourseEditorDialog } from "@/components/courses/course-editor-dialog";
 import { R2MediaImage } from "@/components/r2-media-image";
 import { CourseSalesDialog } from "@/components/courses/course-sales-dialog";
@@ -101,9 +101,15 @@ export default function CoursesPage() {
       if (!isMufhem && user?.uid) {
         await syncPurchasedCourses(firestore, user.uid);
       }
-      const remoteCourses = isMufhem
-        ? await listAllCourses(firestore)
-        : await listAllCourses(firestore);
+      // SEC-7: قايمة الكورسات من مستندات الكورسات بس، وعدد الدروس من getCourseLessons
+      const published = await listPublishedCourses(firestore);
+      let pool = published;
+      if (isMufhem && user?.uid) {
+        const mine = await listInstructorCourses(firestore, user.uid);
+        const seen = new Set(published.map((c) => c.id));
+        pool = [...published, ...mine.filter((c) => !seen.has(c.id))];
+      }
+      const remoteCourses = await attachLessonCounts(firestore, pool);
       setCourses(remoteCourses.filter((c) => isMufhem || c.isPublished || isUserEnrolled(c.id, currentUserId)));
     } catch (error) {
       console.error("Failed to load courses from Firebase", error);

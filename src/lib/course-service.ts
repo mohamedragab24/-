@@ -36,6 +36,28 @@ export async function listAllCourses(db: Firestore) {
   return out.filter(Boolean);
 }
 
+/**
+ * SEC-7: الصفحات العامة بتعرض عدد الدروس بس — والعدد ده بييجي من getCourseLessons
+ * (ميتاداتا من غير videoUrl/r2Key/storagePath) بدل قراءة كوليكشن lessons من المتصفح.
+ */
+export async function attachLessonCounts(db: Firestore, courses: Course[], concurrency = 6): Promise<Course[]> {
+  const out: Course[] = [];
+  let cursor = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(concurrency, courses.length)) }, async () => {
+    while (cursor < courses.length) {
+      const c = courses[cursor++];
+      let lessons: any[] = [];
+      try {
+        const r: any = await httpsCallable(getFunctions(), "getCourseLessons")({ courseId: c.id });
+        lessons = Array.isArray(r?.data?.lessons) ? r.data.lessons : [];
+      } catch { lessons = []; }
+      out.push({ ...c, lessons });
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 export async function listInstructorCourses(db: Firestore, instructorId: string) {
   const snap = await getDocs(query(collection(db, 'courses'), where('instructorId', '==', instructorId)));
   const out: Course[] = [];

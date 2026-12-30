@@ -110,6 +110,9 @@ export default function CourseDetailPage() {
   const [isFollowing, setIsFollowing] = useState(false);
   // نسبة التقدم الرسمية من الخادم (نفس النسبة المستخدمة في قاعدة الاسترداد والشهادة)
   const [serverProgress, setServerProgress] = useState<{ percent: number; completedLessons: number; totalLessons: number } | null>(null);
+  // SEC-7: رابط الفيديو بيتطلب من السيرفر لكل درس (بيفحص الشراء ومفتاح التشغيل والصلاحية)
+  const [playbackUrl, setPlaybackUrl] = useState("");
+  const [playbackBusy, setPlaybackBusy] = useState(false);
   useEffect(() => {
     if (!user?.uid || !courseId) return;
     let alive = true;
@@ -196,6 +199,22 @@ export default function CourseDetailPage() {
   const activeLessonLocked = isLessonLocked(selectedLessonIndex);
   // المعاينة المجانية (الدرس الأول) تعمل للزائر وللمشترك أيضًا؛ المشترك لا يتقيّد بحد الدقيقتين
   const canPlayActiveLesson = !activeLessonLocked && Boolean(activeLesson?.isFreePreview);
+
+  useEffect(() => {
+    if (!canPlayActiveLesson || !activeLesson?.id || !courseId) { setPlaybackUrl(""); return; }
+    let live = true;
+    setPlaybackBusy(true);
+    setPlaybackUrl("");
+    httpsCallable(getFunctions(), "getSignedVideoUrl")({ courseId, lessonId: activeLesson.id })
+      .then((r: any) => { if (live) setPlaybackUrl(String(r?.data?.url || "")); })
+      .catch((e: any) => {
+        if (!live) return;
+        setPlaybackUrl("");
+        toast({ variant: "destructive", title: "مش هينفع نشغّل الدرس", description: e?.message || "جرّب تاني بعد شوية." });
+      })
+      .finally(() => { if (live) setPlaybackBusy(false); });
+    return () => { live = false; };
+  }, [canPlayActiveLesson, activeLesson?.id, courseId]);
   const isCurrentCompleted = userEnrollment?.completedLessonIds?.includes(activeLesson?.id || "") || false;
 
   const handleToggleLessonComplete = () => {
@@ -289,8 +308,19 @@ export default function CourseDetailPage() {
           <div className="lg:col-span-2 space-y-6">
             {canPlayActiveLesson ? (
               <div className="space-y-4">
+                {playbackBusy && (
+                  <div className="aspect-video rounded-3xl bg-zinc-900 text-white flex items-center justify-center font-bold">
+                    جاري تحضير الفيديو…
+                  </div>
+                )}
+                {!playbackBusy && !playbackUrl && (
+                  <div className="aspect-video rounded-3xl bg-zinc-900 text-white flex items-center justify-center font-bold">
+                    الفيديو مش متاح دلوقتي.
+                  </div>
+                )}
+                {!playbackBusy && playbackUrl && (
                 <ProtectedVideoPlayer
-                  videoUrl={String(activeLesson.videoUrl || "")}
+                  videoUrl={playbackUrl}
                   lessonTitle={activeLesson.title}
                   courseTitle={course.title}
                   studentName={currentUserName}
@@ -306,6 +336,7 @@ export default function CourseDetailPage() {
                   isCompleted={false}
                   previewLimitSeconds={isEnrolled || isInstructor ? undefined : 120}
                 />
+                )}
                 {!isEnrolled && <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between text-right gap-4">
                   <div className="space-y-0.5">
                     <h5 className="font-black text-amber-900 text-sm">معاينة مجانية لمدة دقيقتين</h5>
