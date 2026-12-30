@@ -3,6 +3,7 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useFirestore, useDoc, useMemoFirebase, useUser } from "@/firebase";
+import { usePublicProfiles } from "@/lib/public-profiles";
 import { doc, setDoc } from "firebase/firestore";
 import { 
   Star, 
@@ -39,12 +40,9 @@ export default function PortfolioItemDetails() {
 
   const { data: work, isLoading: isWorkLoading } = useDoc(workRef);
 
-  const teacherRef = useMemoFirebase(() => {
-    if (!firestore || !work?.mufhemId) return null;
-    return doc(firestore, "users", work.mufhemId);
-  }, [firestore, work?.mufhemId]);
-
-  const { data: teacher } = useDoc(teacherRef);
+  // N7: بيانات المفهم العامة من الخادم — مفيش قراءة مباشرة لمستند users بتاع حد تاني
+  const { data: teacherPublic } = usePublicProfiles({ ids: work?.mufhemId ? [work.mufhemId] : [] });
+  const teacher = (teacherPublic || []).find((p: any) => p.id === work?.mufhemId) || null;
 
   const handleStartChat = async () => {
     if (!currentUser) {

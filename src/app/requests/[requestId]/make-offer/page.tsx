@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 
 /**
@@ -74,13 +75,14 @@ export default function MakeOfferPage() {
     setIsSubmitting(true);
     try {
       // التفهيم لنفس الجنس فقط: الذكر لا يقدّم لمستفهمة، والأنثى لا تقدّم لمستفهم
-      const [meSnap, ownerSnap] = await Promise.all([
+      // N7: مستند المستخدم بتاع صاحب الطلب مش بيتقرا من المتصفح — الحقول العامة من الخادم
+      const [meSnap, ownerPub] = await Promise.all([
         getDoc(doc(firestore, "users", user.uid)),
-        getDoc(doc(firestore, "users", (request as any).mustafhemId)),
+        httpsCallable(getFunctions(), "getPublicProfiles")({ ids: [String((request as any).mustafhemId || "")] }),
       ]);
       const norm = (g: any) => { const v = String(g || "").trim().toLowerCase(); if (!v) return ""; if (v.startsWith("f") || v.includes("أنث") || v.includes("انث")) return "female"; if (v.startsWith("m") || v.includes("ذكر")) return "male"; return ""; };
       const myGender = norm(meSnap.data()?.gender);
-      const ownerGender = norm(ownerSnap.data()?.gender);
+      const ownerGender = norm((ownerPub as any)?.data?.profiles?.[0]?.gender);
       if (myGender && ownerGender && myGender !== ownerGender) {
         toast({ variant: "destructive", title: "غير مسموح", description: "لا يمكنك تقديم عرض لهذا المستخدم" });
         setIsSubmitting(false);

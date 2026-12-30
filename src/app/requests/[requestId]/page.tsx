@@ -32,6 +32,7 @@ import { useToast } from "@/hooks/use-toast";
 import { PlaceHolderImages } from "@/lib/placeholder-images";
 import { ActionButton } from "@/components/ui/action-button";
 import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
+import { usePublicProfiles } from "@/lib/public-profiles";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -77,11 +78,6 @@ export default function RequestDetailsPage() {
 
   const { data: offers } = useCollection(offersQuery);
 
-  const usersQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "users"));
-  }, [firestore]);
-  const { data: allUsers } = useCollection(usersQuery);
 
   const userRef = useMemoFirebase(() => {
     if (!firestore || !currentUser?.uid) return null;
@@ -89,8 +85,11 @@ export default function RequestDetailsPage() {
   }, [firestore, currentUser?.uid]);
 
   const { data: profile } = useDoc(userRef);
-  const ownerRef = useMemoFirebase(() => (firestore && request?.mustafhemId) ? doc(firestore, "users", request.mustafhemId) : null, [firestore, request?.mustafhemId]);
-  const { data: ownerProfile } = useDoc(ownerRef);
+  // N7: بيانات الناس المعروضة في الصفحة من الخادم (حقول عامة بس) — مفيش قراءة لمجموعة users من المتصفح
+  const { data: publicUsers } = usePublicProfiles({
+    ids: Array.from(new Set([...(offers || []).map((o: any) => o.mufhemId), request?.mustafhemId].filter(Boolean))) as string[],
+  });
+  const ownerProfile = (publicUsers || []).find((u: any) => u.id === request?.mustafhemId) || null;
 
   // ج-٧: التقييد بيتقرا من مستند المستخدم — بيقفل زر تقديم العرض ويظهر بانر بالمدة
   const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
@@ -283,7 +282,7 @@ export default function RequestDetailsPage() {
                     </h3>
                     <div className="grid gap-6">
                       {offers?.map((offer: any) => {
-                        const offerer = allUsers?.find(u => u.id === offer.mufhemId);
+                        const offerer = (publicUsers || []).find((u: any) => u.id === offer.mufhemId);
                         return (
                           <Card key={offer.id} className="rounded-3xl border-2 hover:border-primary/20 transition-all shadow-md overflow-hidden bg-white">
                             <CardContent className="p-6 flex flex-col md:flex-row justify-between items-center gap-6">

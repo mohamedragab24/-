@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { usePublicProfiles } from "@/lib/public-profiles";
 import Link from "next/link";
 import { 
   ArrowLeft, 
@@ -72,8 +73,9 @@ export default function CourseDetailPage() {
   const [isEnrolled, setIsEnrolled] = useState(false);
   const [userEnrollment, setUserEnrollment] = useState<CourseEnrollment | null>(null);
   const [purchaseOpen, setPurchaseOpen] = useState(false);
-  const instructorRef = useMemoFirebase(() => (firestore && course?.instructorId) ? doc(firestore, "users", course.instructorId) : null, [firestore, course?.instructorId]);
-  const { data: instructorProfile } = useDoc(instructorRef);
+  // N7: بيانات المفهم العامة من الخادم — مفيش قراءة مباشرة لمستند users بتاع حد تاني
+  const { data: instructorPublic } = usePublicProfiles({ ids: course?.instructorId ? [course.instructorId] : [] });
+  const instructorProfile = (instructorPublic || []).find((p: any) => p.id === course?.instructorId) || null;
   const followersQuery = useMemoFirebase(() => (firestore && course?.instructorId) ? collection(firestore, "users", course.instructorId, "followers") : null, [firestore, course?.instructorId]);
   const { data: followers } = useCollection(followersQuery);
 
