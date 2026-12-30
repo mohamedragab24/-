@@ -101,6 +101,30 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ name: stri
     }
   }
 
+  // الحساب المقفول بسبب طلب حذف: كل الدوال مقفولة ما عدا الخمسة المسموحة (ب-٨)
+  const DELETION_ALLOWED = new Set(['getDeletionStatus', 'cancelDeletionRequest', 'cancelDeletionByToken', 'requestDeletionOtp', 'confirmDeletionRequest']);
+  if (auth?.uid && !DELETION_ALLOWED.has(name)) {
+    try {
+      const d = await admin.firestore().collection("deletionRequests").doc(auth.uid).get();
+      const dd: any = d.exists ? d.data() : null;
+      if (dd && dd.status === "pending" && Date.now() < Number(dd.scheduledForMs || 0)) {
+        // details.code = account-locked عشان تطبيقات أندرويد/سطح المكتب تفتح شاشة القفل
+        return NextResponse.json({
+          error: {
+            code: "failed-precondition",
+            message: "الحساب مقفول بسبب طلب حذف قائم",
+            details: { code: "account-locked" },
+            cause: "طلب حذف الحساب مؤكد والحساب مقفول لحد الميعاد.",
+            fix: "افتح شاشة الحساب المقفول والغي الطلب لو غيّرت رأيك.",
+            fn: name,
+          },
+        }, { status: 400 });
+      }
+    } catch (e: any) {
+      console.error("deletion gate failed", e);
+    }
+  }
+
   let data: any = {};
   try {
     const body = await req.json();

@@ -53,3 +53,16 @@ jobs:
           head -c 800 /tmp/tick6.json || true
           echo
           [ "$code" = "200" ] || exit 1
+
+      - name: /api/cron/purge-scheduled-deletions (كل ساعة)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/purge.json -w '%{http_code}' --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/purge-scheduled-deletions")
+          echo "purge -> HTTP $code"
+          head -c 800 /tmp/purge.json || true
+          echo
+          [ "$code" = "200" ] || exit 1

@@ -1040,3 +1040,5 @@ Object.assign(exports, require('./email-settings'));
 (() => { const p = require('./payments-api'); p.attach(exports); })();
 // SHR-14/16/17/43 — دفترا المستخدم (مدفوعاتي/مستحقاتي) فوق طبقة الدفع: getMyLedger/getMyLedgers
 Object.assign(exports, require('./ledger-view'));
+Object.assign(exports, require('./istifham-cancel'));
+Object.assign(exports, require('./finance-overview'));

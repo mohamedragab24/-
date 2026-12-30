@@ -14,6 +14,28 @@ const db = admin.firestore();
 const FV = admin.firestore.FieldValue;
 const CONFIRM_PHRASE = 'حذف حسابي';
 const REAUTH_MS = 10 * 60 * 1000;
+const crypto = require('crypto');
+const { _sendViaInfobip: sendViaInfobip, _sha: sha, _maskEmail: maskEmail, _maskPhone: maskPhone } = require('./security');
+
+// ===== ب-٢: ثوابت مهلة الحذف وشكل مستند الطلب =====
+const DELETION_DAYS = 14;
+const DELETION_MS = DELETION_DAYS * 24 * 60 * 60 * 1000;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_MIN_GAP_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const REMINDER_BEFORE_MS = 24 * 60 * 60 * 1000; // تذكير قبل الحذف بـ ٢٤ ساعة: معتمد
+
+const deletionDoc = (uid) => db.collection('deletionRequests').doc(uid);
+const codeDoc = (uid) => db.collection('deletionCodes').doc(uid);
+
+// شكل deletionRequests/{uid}
+// {
+//   uid, status: 'pending' | 'cancelled' | 'done',
+//   requestedAtMs, scheduledForMs, canCancelUntilMs,
+//   channel: 'email' | 'phone', cancelTokenHash,
+//   ip, userAgent,
+//   cancelledAtMs, cancelledVia, doneAtMs, lastError, lastAttemptAtMs
+// }
 const LIVE_ISTIFHAM = ['accepted', 'paid', 'live', 'in_progress', 'in_session', 'scheduled'];
 const PII_FIELDS = ['email', 'phone', 'phoneNumber', 'whatsapp', 'whatsappNumber', 'birthDate', 'birthYear', 'address', 'city', 'country',
   'idCardFront', 'idCardBack', 'verificationRejectReason', 'fcmToken', 'deviceId', 'photoURL', 'telegram', 'facebook', 'linkedin'];
@@ -297,3 +319,187 @@ exports.adminDeleteUser = onCall(async (request) => {
   await db.collection('accountDeletions').doc(String(uid)).set({ handledBy: adminUid }, { merge: true });
   return { ok: true };
 });
+
+// ===== ب-٣: دالة طلب كود تأكيد الحذف =====
+exports.requestDeletionOtp = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  // التطبيق (أندرويد) بيبعت channel، وسطح المكتب بينادي من غير قناة → الافتراضي إيميل
+  const channel = request.data?.channel === 'phone' ? 'phone' : 'email';
+  const u = (await db.collection('users').doc(uid).get()).data() || {};
+  const authUser = await admin.auth().getUser(uid);
+  const to = channel === 'email'
+    ? String(u.email || authUser.email || '').trim().toLowerCase()
+    : String(u.phone || u.phoneNumber || authUser.phoneNumber || '').trim();
+  if (!to) throw new HttpsError('failed-precondition',
+    channel === 'email' ? 'لا يوجد بريد إلكتروني على حسابك' : 'لا يوجد رقم هاتف على حسابك');
+
+  const prev = (await codeDoc(uid).get()).data() || {};
+  if (prev.sentAtMs && Date.now() - prev.sentAtMs < OTP_MIN_GAP_MS) {
+    throw new HttpsError('resource-exhausted', 'انتظر دقيقة قبل طلب كود جديد', { waitSeconds: 60 });
+  }
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  await sendViaInfobip({
+    channel, to,
+    subject: 'فهمت - كود تأكيد حذف الحساب',
+    text: `كود تأكيد حذف حسابك في منصة فهمت: ${code}\nصالح لمدة 10 دقائق. لو مش انت اللي طلبت، متكتبوش وغيّر كلمة السر.`,
+  });
+  await codeDoc(uid).set({
+    hash: sha(`${uid}:delete:${code}`), expiresAtMs: Date.now() + OTP_TTL_MS,
+    attempts: 0, channel, sentAtMs: Date.now(),
+  });
+  return { ok: true, channel, sentTo: channel === 'email' ? maskEmail(to) : maskPhone(to) };
+});
+
+// ===== مساعدة: إيميل التأكيد / التذكير + لينك الإلغاء =====
+async function sendDeletionEmail({ uid, me, scheduledForMs, cancelToken, kind }) {
+  const to = String(me.email || '').trim().toLowerCase();
+  if (!to) return { ok: false, reason: 'no-email' };
+  const when = new Date(scheduledForMs).toLocaleDateString('ar-EG');
+  const link = cancelToken
+    ? `https://www.fahemt.online/delete-account/cancel?t=${uid}.${cancelToken}`
+    : 'https://www.fahemt.online/delete-account';
+  const text = kind === 'reminder'
+    ? `فهمت: حسابك هيتحذف نهائيًا يوم ${when}. لو غيّرت رأيك، الغي الطلب من الرابط ده:\n${link}`
+    : `فهمت: تم تأكيد طلب حذف حسابك. الحساب اتقفل نهائيًا وهيتحذف يوم ${when}.\nلو مش انت اللي طلبت، الغي الطلب فورًا من الرابط ده:\n${link}`;
+  try {
+    await sendViaInfobip({ channel: 'email', to, subject: 'فهمت - طلب حذف الحساب', text });
+    return { ok: true };
+  } catch (e) {
+    console.error('deletion email failed', e?.message || e);
+    return { ok: false, reason: String(e?.message || e) };
+  }
+}
+
+// ===== ب-٤: دالة تأكيد طلب الحذف (القفل والجدولة) =====
+exports.confirmDeletionRequest = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+
+  // نفس شرط إعادة تسجيل الدخول بتاع deleteMyAccount
+  const authTime = Number(request.auth.token?.auth_time || 0) * 1000;
+  if (!authTime || Date.now() - authTime > REAUTH_MS) {
+    throw new HttpsError('failed-precondition', 'لأمان حسابك، أعد تسجيل الدخول (أدخل كلمة السر) ثم أكد الحذف.', { code: 'reauth-required' });
+  }
+
+  const code = String(request.data?.code || '').trim();
+  const c = (await codeDoc(uid).get()).data();
+  if (!c) throw new HttpsError('failed-precondition', 'اطلب كود تأكيد أولًا');
+  if (Date.now() > Number(c.expiresAtMs || 0)) { await codeDoc(uid).delete(); throw new HttpsError('deadline-exceeded', 'انتهت صلاحية الكود، اطلب كودًا جديدًا'); }
+  if (Number(c.attempts || 0) >= OTP_MAX_ATTEMPTS) { await codeDoc(uid).delete(); throw new HttpsError('resource-exhausted', 'محاولات كثيرة خاطئة، اطلب كودًا جديدًا'); }
+  const same = c.hash && crypto.timingSafeEqual(Buffer.from(String(c.hash)), Buffer.from(sha(`${uid}:delete:${code}`)));
+  if (!same) {
+    await codeDoc(uid).update({ attempts: FV.increment(1) });
+    throw new HttpsError('permission-denied', 'الكود غير صحيح');
+  }
+
+  const me = (await db.collection('users').doc(uid).get()).data() || {};
+  if (isAdminData(me)) throw new HttpsError('permission-denied', 'حسابات الإدارة بتتحذف من المالك فقط.');
+  const r = await inspect(uid, me);
+  if (r.blockers.length) throw new HttpsError('failed-precondition', r.blockers[0].message, { code: 'deletion-blocked', blockers: r.blockers });
+
+  const now = Date.now();
+  const scheduledForMs = now + DELETION_MS;
+  const cancelToken = crypto.randomBytes(24).toString('hex');
+
+  await deletionDoc(uid).set({
+    uid, status: 'pending', requestedAtMs: now, scheduledForMs, canCancelUntilMs: scheduledForMs,
+    channel: c.channel, cancelTokenHash: sha(`cancel:${uid}:${cancelToken}`),
+    ip: String(request.rawRequest?.headers?.get?.('x-forwarded-for') || '').split(',')[0].trim(),
+    userAgent: String(request.rawRequest?.headers?.get?.('user-agent') || '').slice(0, 300),
+  });
+  await db.collection('users').doc(uid).set({ status: 'pending_deletion', deletionScheduledForMs: scheduledForMs }, { merge: true });
+  await codeDoc(uid).delete();
+
+  await sendDeletionEmail({ uid, me, scheduledForMs, cancelToken, kind: 'confirmed' });
+  await db.collection('adminLogs').add({ action: 'account_deletion_scheduled', targetUserId: uid, scheduledForMs, timestamp: FV.serverTimestamp() });
+  return { ok: true, scheduledForMs };
+});
+
+// ===== ب-٥: دالة قراءة حالة الحذف =====
+exports.getDeletionStatus = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  const me = (await db.collection('users').doc(uid).get()).data() || {};
+  const d = (await deletionDoc(uid).get()).data();
+  if (!d || d.status !== 'pending') {
+    if (me.status === 'blocked') return { status: 'blocked', scheduledForMs: 0, canCancel: false, blockers: [] };
+    return { status: 'none', scheduledForMs: 0, canCancel: false, blockers: [] };
+  }
+  const r = await inspect(uid, me);
+  return {
+    status: 'pending',
+    scheduledForMs: Number(d.scheduledForMs || 0),
+    canCancel: Date.now() < Number(d.canCancelUntilMs || d.scheduledForMs || 0),
+    blockers: r.blockers,
+  };
+});
+
+// ===== ب-٦: إلغاء الطلب من الحساب أو من لينك الإيميل =====
+async function cancelDeletionFor(uid, via) {
+  const d = (await deletionDoc(uid).get()).data();
+  if (!d || d.status !== 'pending') throw new HttpsError('failed-precondition', 'مفيش طلب حذف قائم على الحساب');
+  if (Date.now() >= Number(d.canCancelUntilMs || d.scheduledForMs || 0)) {
+    throw new HttpsError('failed-precondition', 'انتهت مهلة الإلغاء والطلب في التنفيذ');
+  }
+  await deletionDoc(uid).set({ status: 'cancelled', cancelledAtMs: Date.now(), cancelledVia: via }, { merge: true });
+  await db.collection('users').doc(uid).set({ status: 'active', deletionScheduledForMs: 0 }, { merge: true });
+  await db.collection('adminLogs').add({ action: 'account_deletion_cancelled', targetUserId: uid, via, timestamp: FV.serverTimestamp() });
+  return { ok: true };
+}
+
+exports.cancelDeletionRequest = onCall(async (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
+  return cancelDeletionFor(uid, 'self');
+});
+
+// التوكن: "<uid>.<random>" = من لينك الإيميل. من غير تسجيل دخول.
+exports.cancelDeletionByToken = onCall(async (request) => {
+  const t = String(request.data?.token || '').trim();
+  const [uid, raw] = t.split('.');
+  if (!uid || !raw) throw new HttpsError('invalid-argument', 'الرابط غير صحيح');
+  const d = (await deletionDoc(uid).get()).data();
+  if (!d || d.status !== 'pending') throw new HttpsError('failed-precondition', 'مفيش طلب حذف قائم على الحساب');
+  const same = d.cancelTokenHash && crypto.timingSafeEqual(Buffer.from(String(d.cancelTokenHash)), Buffer.from(sha(`cancel:${uid}:${raw}`)));
+  if (!same) throw new HttpsError('permission-denied', 'الرابط غير صحيح');
+  return cancelDeletionFor(uid, 'email_link');
+});
+
+// ===== ب-٧: الوظيفة اللي بتنفذ الحذف بعد المهلة =====
+async function purgeScheduledDeletions() {
+  const now = Date.now();
+
+  // 1) تذكير قبل الحذف بـ ٢٤ ساعة (قرار معتمد)
+  const soon = await db.collection('deletionRequests')
+    .where('status', '==', 'pending')
+    .where('scheduledForMs', '<=', now + REMINDER_BEFORE_MS)
+    .where('scheduledForMs', '>', now).limit(50).get();
+  let reminded = 0;
+  for (const doc of soon.docs) {
+    if (doc.data().reminderSentAtMs) continue;
+    const me = (await db.collection('users').doc(doc.id).get()).data() || {};
+    await sendDeletionEmail({ uid: doc.id, me, scheduledForMs: doc.data().scheduledForMs, kind: 'reminder' });
+    await doc.ref.set({ reminderSentAtMs: Date.now() }, { merge: true });
+    reminded++;
+  }
+
+  // 2) الحذف النهائي بعد انتهاء المهلة
+  const snap = await db.collection('deletionRequests')
+    .where('status', '==', 'pending').where('scheduledForMs', '<=', now).limit(50).get();
+  let purged = 0; let failed = 0;
+  for (const doc of snap.docs) {
+    try {
+      await eraseUser(doc.id, 'scheduled');
+      await doc.ref.set({ status: 'done', doneAtMs: Date.now() }, { merge: true });
+      purged++;
+    } catch (e) {
+      failed++;
+      await doc.ref.set({ lastError: String(e?.message || e).slice(0, 200), lastAttemptAtMs: Date.now() }, { merge: true });
+      await db.collection('adminLogs').add({ action: 'account_deletion_failed', targetUserId: doc.id, error: String(e?.message || e).slice(0, 200), timestamp: FV.serverTimestamp() }).catch(() => {});
+    }
+  }
+  return { ok: true, purged, failed, reminded };
+}
+module.exports._purgeScheduledDeletions = purgeScheduledDeletions;

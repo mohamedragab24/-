@@ -256,3 +256,9 @@ exports.switchAccountMode = onCall(async (request) => {
   await ref.set({ role, mode: role === 'mufhem' ? 'mofahhem' : 'mostafhem', accountType: role === 'mufhem' ? 'mofahhem' : 'mostafhem', updatedAt: FV.serverTimestamp() }, { merge: true });
   return { ok: true, role };
 });
+
+// ===== ب-١: تصدير داخلي (مش onCall، فمش هتظهر في /api/fn) =====
+module.exports._sendViaInfobip = sendViaInfobip;
+module.exports._sha = sha;
+module.exports._maskEmail = maskEmail;
+module.exports._maskPhone = maskPhone;
