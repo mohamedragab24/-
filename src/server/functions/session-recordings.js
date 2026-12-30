@@ -297,3 +297,131 @@ async function archiveGroupSession({ groupId, sessionId, title, room, record, en
   return { endedAtMs, complaintWindowEndsAt: endedAtMs + windowHours * HOUR };
 }
 exports._archiveGroupSession = archiveGroupSession;
+
+// ------------------------------------------------------------------ تسجيل سطح المكتب
+/**
+ * تسجيل الجلسة من تطبيق سطح المكتب (شاشة + صوت النظام + المايك → mp4) ورفعه إلى R2.
+ * نفس قيود SHR-03 وSHR-02 وSHR-31:
+ *  - الملف بمفتاح عشوائي 32-hex، ومفيش قراءة عامة (الـWorker بيرفض sessions/ وmeetings/ وgroups/).
+ *  - الرابط الموقّع للمشاهدة 15 دقيقة للأدمن فقط وبسبب مكتوب.
+ *  - الاحتفاظ 35 يومًا من ended_at لتسجيلات الاستفهام، وتسجيلات المجموعات بلا حذف بمدة.
+ *  - الحذف بيكتب recordingDeletionLogs (في cleanupExpiredRecordings).
+ */
+const DESKTOP_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2GB
+const DESKTOP_PUT_HOURS = 6;
+const DESKTOP_ALLOWED_TYPES = ['video/mp4', 'audio/mp4'];
+const MIN_READY_BYTES = 30 * 1024;
+
+/** يحدد الجلسة ويتحقق أن المستدعي من أطرافها. */
+async function resolveDesktopTarget(uid, data) {
+  const requestId = String(data?.requestId || '').trim();
+  const groupId = String(data?.groupId || '').trim();
+  const sessionId = String(data?.sessionId || '').trim();
+  if (requestId) {
+    const ref = db.collection('istifhams').doc(requestId);
+    const r = (await ref.get()).data();
+    if (!r) throw new HttpsError('not-found', 'المحاضرة غير موجودة');
+    const adm = await isAdminUid(uid);
+    if (uid !== r.mustafhemId && uid !== r.mufhemId && !adm) throw new HttpsError('permission-denied', 'لست من أطراف هذه المحاضرة');
+    return { kind: 'istifham', requestId, ref, r };
+  }
+  if (groupId && sessionId) {
+    const gRef = db.collection('groups').doc(groupId);
+    const g = (await gRef.get()).data();
+    if (!g) throw new HttpsError('not-found', 'المجموعة غير موجودة');
+    let allowed = g.ownerUid === uid;
+    if (!allowed) {
+      const m = (await gRef.collection('members').doc(uid).get()).data();
+      allowed = !!(m && m.role === 'editor' && m.permissions && m.permissions.manageSessions === true);
+    }
+    if (!allowed && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'غير مسموح برفع تسجيل هذه الجلسة');
+    return { kind: 'group', groupId, sessionId, ref: gRef, g };
+  }
+  throw new HttpsError('invalid-argument', 'الجلسة غير محددة (requestId أو groupId+sessionId)');
+}
+
+/** 1) رابط رفع موقّع بمفتاح عشوائي. */
+exports.createDesktopRecordingUpload = onCall(async (request) => {
+  const uid = reqUid(request);
+  const t = await resolveDesktopTarget(uid, request.data);
+  const size = Math.max(0, Math.floor(Number(request.data?.size || 0)));
+  if (size > DESKTOP_MAX_BYTES) throw new HttpsError('invalid-argument', 'حجم التسجيل أكبر من الحد المسموح (2 جيجابايت)');
+  const contentType = String(request.data?.contentType || 'video/mp4').trim();
+  if (!DESKTOP_ALLOWED_TYPES.includes(contentType)) throw new HttpsError('invalid-argument', 'نوع الملف لازم يكون mp4');
+
+  const key = t.kind === 'istifham'
+    ? `sessions/${t.requestId}/${crypto.randomBytes(16).toString('hex')}.mp4`
+    : `groups/${t.groupId}/recordings/${crypto.randomBytes(16).toString('hex')}.mp4`;
+  const signed = presignedUrl({ method: 'PUT', key, expiresSeconds: DESKTOP_PUT_HOURS * 3600, contentType });
+  const now = Date.now();
+
+  if (t.kind === 'istifham') {
+    const out = db.collection('sessionRecordings').doc(t.requestId);
+    const cur = (await out.get()).data() || {};
+    if (cur.status !== 'ready') {
+      await out.set({
+        requestId: t.requestId, sessionId: t.requestId, mustafhemId: t.r.mustafhemId || '', mufhemId: t.r.mufhemId || '',
+        participants: [t.r.mustafhemId, t.r.mufhemId].filter(Boolean), title: String(t.r.title || ''),
+        r2Key: key, status: 'uploading', source: 'desktop', error: '',
+        desktopUpload: { uid, r2Key: key, size, contentType, atMs: now },
+        createdAt: cur.createdAt || FV.serverTimestamp(),
+      }, { merge: true });
+    }
+  } else {
+    const rRef = t.ref.collection('recordings').doc(t.sessionId);
+    const cur = (await rRef.get()).data() || {};
+    if (cur.status !== 'ready') {
+      await rRef.set({ sessionId: t.sessionId, title: cur.title || `جلسة ${t.sessionId}`, r2Key: key, status: 'uploading', source: 'desktop', error: '', desktopUpload: { uid, r2Key: key, size, contentType, atMs: now }, ...(cur.exists ? {} : { size: 0, createdAt: FV.serverTimestamp(), order: now }) }, { merge: true });
+      await db.collection('lectureRecordings').doc(t.sessionId).set({ kind: 'group', groupId: t.groupId, groupName: t.g.name || '', ownerUid: t.g.ownerUid || '', ownerName: t.g.ownerName || '', sessionId: t.sessionId, title: cur.title || `جلسة ${t.sessionId}`, r2Key: key, status: 'uploading', source: 'desktop', error: '', ...(cur.exists ? {} : { size: 0, durationSec: 0, createdAt: FV.serverTimestamp(), order: now }) }, { merge: true });
+    }
+  }
+  return { uploadUrl: signed.url, r2Key: key, expiresAtMs: now + DESKTOP_PUT_HOURS * 3600 * 1000, maxBytes: DESKTOP_MAX_BYTES };
+});
+
+/** 2) تأكيد الرفع: تحقق HEAD من الحجم الفعلي، ثم ready أو needsReview، مع ended_at ونافذة الشكوى. */
+exports.confirmDesktopRecording = onCall(async (request) => {
+  const uid = reqUid(request);
+  const t = await resolveDesktopTarget(uid, request.data);
+  const r2Key = String(request.data?.r2Key || '').trim();
+  if (!r2Key || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
+  const expectedPrefix = t.kind === 'istifham' ? `sessions/${t.requestId}/` : `groups/${t.groupId}/recordings/`;
+  if (!r2Key.startsWith(expectedPrefix)) throw new HttpsError('permission-denied', 'الملف مش تابع لهذه الجلسة');
+
+  const declared = Math.max(0, Math.floor(Number(request.data?.sizeBytes || 0)));
+  const durationMs = Math.max(0, Math.floor(Number(request.data?.durationMs || 0)));
+  const head = await r2Head(r2Key);
+  const sizeOk = head.ok && head.size >= MIN_READY_BYTES;
+  const tooBig = head.size > DESKTOP_MAX_BYTES || (declared > 0 && declared > DESKTOP_MAX_BYTES);
+  const now = Date.now();
+  const status = sizeOk && !tooBig ? 'ready' : 'needsReview';
+  const error = sizeOk ? (tooBig ? 'حجم الملف أكبر من الحد المسموح' : '') : 'الملف لم يصل إلى التخزين أو حجمه صغير جدًا';
+
+  if (t.kind === 'istifham') {
+    // ended_at + نافذة الشكوى لو لسه مش متسجلين (SHR-04)
+    const { windowHours } = await closeIstifhamSession(t.ref, t.r, t.requestId, now);
+    const out = db.collection('sessionRecordings').doc(t.requestId);
+    const cur = (await out.get()).data() || {};
+    const retentionDays = Number((await legal()).sessionRecordingRetentionDays || 35) || 35;
+    const endedAtMs = toMs((await t.ref.get()).data()?.ended_at) || now;
+    const finalStatus = cur.status === 'ready' ? 'ready' : status;
+    await out.set({
+      requestId: t.requestId, sessionId: t.requestId, mustafhemId: t.r.mustafhemId || '', mufhemId: t.r.mufhemId || '',
+      participants: [t.r.mustafhemId, t.r.mufhemId].filter(Boolean), title: String(t.r.title || ''),
+      r2Key, status: finalStatus, source: 'desktop', size: head.size || declared, durationSec: Math.round(durationMs / 1000),
+      endedAtMs, ended_at: require('firebase-admin').firestore.Timestamp.fromMillis(endedAtMs),
+      retentionDays, expiresAt: endedAtMs + retentionDays * DAY, adminExpiresAt: endedAtMs + retentionDays * DAY,
+      complaintWindowEndsAt: endedAtMs + windowHours * HOUR,
+      error: finalStatus === 'ready' ? '' : error,
+      savedAtMs: now, createdAt: cur.createdAt || FV.serverTimestamp(),
+    }, { merge: true });
+    return { ok: finalStatus === 'ready', recordingId: t.requestId, status: finalStatus, size: head.size || 0 };
+  }
+
+  const rRef = t.ref.collection('recordings').doc(t.sessionId);
+  const prev = (await rRef.get()).data() || {};
+  const archived = await archiveGroupSession({ groupId: t.groupId, sessionId: t.sessionId, title: String(prev.title || request.data?.title || ''), endedAtMs: now });
+  const finalStatus = prev.status === 'ready' ? 'ready' : status;
+  await rRef.set({ r2Key, status: finalStatus, source: 'desktop', size: head.size || declared, durationSec: Math.round(durationMs / 1000), error: finalStatus === 'ready' ? '' : error, savedAtMs: now }, { merge: true });
+  await db.collection('lectureRecordings').doc(t.sessionId).set({ r2Key, status: finalStatus, source: 'desktop', size: head.size || declared, durationSec: Math.round(durationMs / 1000), error: finalStatus === 'ready' ? '' : error, endedAtMs: archived.endedAtMs, readyAt: FV.serverTimestamp() }, { merge: true });
+  return { ok: finalStatus === 'ready', recordingId: t.sessionId, status: finalStatus, size: head.size || 0 };
+});
