@@ -160,6 +160,12 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
             />
           )}
           <ActionButton
+            label="ادفع من الرصيد"
+            detail={chosen ? `${chosen.students} طالب و${chosen.gb} جيجا — ${egp(after(chosen.price, pct))} من محفظتك` : "من رصيد محفظتك"}
+            disabled={busy !== null || !plan}
+            onClick={() => run("wal", "payFromWallet", paid && chosen && cur && chosen.price > cur.price ? { service: "group_tier", refId: groupId, meta: { planId: plan } } : { service: "group_plan", refId: groupId, meta: { planId: plan, months: 1 } }, "تم الدفع من رصيدك")}
+          />
+          <ActionButton
             label="حذف وإنهاء المجموعة"
             detail="سيتم حذف المجموعة وكل محتواها وطلابها وتسجيلاتها نهائيًا"
             disabled={busy !== null}
