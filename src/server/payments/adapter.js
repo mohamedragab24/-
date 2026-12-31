@@ -16,7 +16,7 @@
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
-const { loadPaymentSettings, paymobReadiness, isForbiddenMethod, FORBIDDEN_METHODS } = require('./settings');
+const { loadPaymentSettings, paymobReadiness, isForbiddenMethod, FORBIDDEN_METHODS, PAYMENT_UNAVAILABLE_MESSAGE } = require('./settings');
 const { resolveCharge, AmountError } = require('./amounts');
 const paymob = require('./paymob');
 const ledger = require('./ledger');
@@ -52,7 +52,11 @@ async function createIntent({ uid, service, refId, meta = {}, customer = {}, met
   const cfg = await loadPaymentSettings();
   const ready = paymobReadiness(cfg);
   if (!cfg.paymob.enabled || !ready.ready) {
-    throw new PaymentError('config/provider-not-ready', 'بوابة الدفع غير مفعّلة أو ناقصة إعدادات', { missing: ready.missing });
+    throw new PaymentError('config/provider-not-ready', PAYMENT_UNAVAILABLE_MESSAGE, {
+      missing: ready.missing,
+      cause: 'بوابة الدفع (Paymob) مش مضبوطة على السيرفر: مفاتيح أو Integration ID ناقصة.',
+      fix: 'ضبط مفاتيح Paymob و Integration ID من لوحة التحكم ← إعدادات الدفع.',
+    });
   }
   const charge = await resolveCharge({ service, refId, uid: userId, meta, currency: cfg.currency });
 

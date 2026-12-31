@@ -381,7 +381,17 @@ service cloud.firestore {
           d.get('instructorId', ''), d.get('ownerUid', ''), d.get('instructorUid', ''), d.get('createdBy', '')
         ];
       }
-      allow read: if coursePublished(resource.data) || isAdmin() || staffCol('courses') || courseOwner(resource.data);
+      allow get: if coursePublished(resource.data) || isAdmin() || staffCol('courses') || courseOwner(resource.data);
+      // القوائم: لازم الشرط يتحقق من الـquery نفسه. مسار «كورساتي» بمساواة مباشرة على الحقول الأربعة
+      // (كانت القائمة كلها بترجع 403 لصاحب الكورس لأن courseOwner بتستخدم in).
+      // القوائم: كل شرط لازم يكون قابل للإثبات من الـquery نفسه.
+      // ممنوع أي شرط فيه get() (زي staffCol) أو دالة بتقرا حقول اختيارية — ده بيديني 403 للقائمة كلها.
+      allow list: if resource.data.isPublished == true;
+      allow list: if resource.data.status == 'published';
+      allow list: if resource.data.status == 'approved';
+      allow list: if isAdmin();
+      allow list: if resource.data.instructorId == request.auth.uid;
+      allow list: if resource.data.ownerUid == request.auth.uid;
 
       // إنشاء الكورس مسموح للمفهم المسجل فقط (أو للمسؤول).
       // نقبل role=mufhem أو mode=mofahhem لأن المنصة القديمة والجديدة

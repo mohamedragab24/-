@@ -67,7 +67,7 @@ exports.createPaymentIntent = onCall(async (request) => {
   } catch (e) {
     if (e && e.code === 'config/provider-not-ready') {
       // مش استثناء: العميل لازم يعرض «الدفع غير متاح حاليًا» بدل ما التطبيق يقع.
-      return { ok: false, code: 'provider-unavailable', message: 'بوابة الدفع غير مفعّلة حاليًا', missing: e.detail?.missing || [] };
+      return { ok: false, code: 'provider-unavailable', message: require('../payments/settings').PAYMENT_UNAVAILABLE_MESSAGE, missing: e.detail?.missing || [] };
     }
     const code = String(e?.code || 'internal');
     if (code === 'unauthenticated') throw new HttpsError('unauthenticated', e.message);

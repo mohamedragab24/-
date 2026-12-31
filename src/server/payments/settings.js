@@ -21,6 +21,9 @@ const ENV = process.env;
 /** طرق الدفع الممنوعة نهائيًا (قرار محمد: المحفظة تتشال حتى كوسيلة دفع). */
 const FORBIDDEN_METHODS = ['wallet', 'balance', 'wallet_topup', 'topup', 'credit', 'رصيد', 'محفظة'];
 
+/** الرسالة الموحّدة للمستخدم لما الدفع الأونلاين مش متاح (قرار محمد ٣١ ديسمبر ٢٠٢٦). */
+const PAYMENT_UNAVAILABLE_MESSAGE = 'الدفع الأونلاين غير متاح حاليًا — تواصل مع الدعم';
+
 const DEFAULT_METHODS = [
   { key: 'card', label: 'بطاقة بنكية (فيزا / ماستركارد)', provider: 'paymob', active: true },
 ];
@@ -179,6 +182,7 @@ module.exports = {
   DEFAULTS,
   FORBIDDEN_METHODS,
   isForbiddenMethod,
+  PAYMENT_UNAVAILABLE_MESSAGE,
   loadPaymentSettings,
   resetPaymentSettingsCache,
   publicPaymentConfig,
