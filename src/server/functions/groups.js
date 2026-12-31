@@ -759,8 +759,12 @@ exports.respondJoinRequest = onCall(async (request) => {
 
 /** تشغيل دالة مجدولة من الـ cron. billing وfreeze (فيهم خصم فلوس/تجميد/حذف) متوقفين إلا لو GROUP_BILLING_ENABLED=1، والتشغيل التجريبي dry دايمًا مسموح. */
 exports._runGroupJob = async (job, opts = {}) => {
-  // الفوترة الأسبوعية القديمة (billing/warnings) اتبدلت بنظام الاشتراك الشهري ولا تُشغَّل
-  if (job === 'billing' || job === 'warnings') return { ok: true, job, skipped: 'replaced by monthly subscription model' };
+  // الفوترة الأسبوعية القديمة (billing/warnings/freeze) اتبدلت بنظام الاشتراك الشهري ولا تُشغَّل.
+  // FIX: 'freeze' كان بيرجع 500 (unknown job) لأن مفيش jobs.freeze بعد إزالة الرسوم الأسبوعية،
+  // وده كان بيفشّل workflow groups-cron كل ساعة.
+  if (job === 'billing' || job === 'warnings' || job === 'freeze') {
+    return { ok: true, job, skipped: 'replaced by monthly subscription model' };
+  }
   if (job === 'subscriptions') {
     if (!opts.dry && process.env.GROUP_BILLING_ENABLED !== '1') return { ok: false, disabled: true, job, note: 'subscriptions sweep disabled until approved (GROUP_BILLING_ENABLED)' };
     return { ok: true, job, result: await plans.sweep({ dry: !!opts.dry, notify, purgeGroup }) };
