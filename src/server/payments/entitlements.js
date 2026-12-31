@@ -51,6 +51,25 @@ async function courseFallback({ payment }) {
   return { ok: true };
 }
 
+/** W-14: تفعيل عرض الصحاب — الكورس بيتفعّل للمشتري وكل الأعضاء بعد تأكيد الدفع. */
+async function groupCourseFallback({ payment }) {
+  try {
+    // eslint-disable-next-line global-require
+    const mod = require('../functions/course-groups');
+    if (mod && typeof mod.activateCourseGroupPurchase === 'function') {
+      return await mod.activateCourseGroupPurchase({
+        paymentId: payment.id, buyerUid: payment.uid, courseId: payment.refId || payment.courseId,
+        groupCode: payment.meta?.groupCode || '', memberPublicIds: payment.meta?.memberPublicIds || [],
+        memberCount: Number(payment.meta?.memberCount || 1), amount: payment.amount,
+        orderNumber: payment.orderNumber, paymentMethod: payment.methodLabel || payment.method || '',
+      });
+    }
+  } catch (e) {
+    return { ok: false, details: String(e?.message || e) };
+  }
+  return { ok: false, details: 'تفعيل عرض الصحاب غير متاح' };
+}
+
 async function istifhamFallback({ payment }) {
   const requestId = String(payment.refId || '');
   const offerId = String(payment.meta?.offerId || '');
@@ -163,6 +182,17 @@ const REGISTRY = {
       amount: p.amount, paymentMethod: p.methodLabel || p.method || '', orderNumber: p.orderNumber,
     }),
     fallback: courseFallback,
+  },
+  group_course: {
+    modulePath: '../functions/course-groups',
+    fnName: 'activateCourseGroupPurchase',
+    build: (p) => ({
+      paymentId: p.id, buyerUid: p.uid, courseId: p.refId || p.courseId,
+      groupCode: p.meta?.groupCode || '', memberPublicIds: p.meta?.memberPublicIds || [],
+      memberCount: Number(p.meta?.memberCount || 1), amount: p.amount,
+      orderNumber: p.orderNumber, paymentMethod: p.methodLabel || p.method || '',
+    }),
+    fallback: groupCourseFallback,
   },
   istifham: {
     modulePath: '../functions/payments-activation',

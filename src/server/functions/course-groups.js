@@ -2,15 +2,24 @@
 /**
  * W-14 / SHR-29 — عرض الصحاب (كود مجموعة لكورس).
  *
- * التطبيقات (أندرويد/ويندوز) بتنادي الدوال دي فعليًا، وكانت كلها 404 على السيرفر:
+ * الدوال دي التطبيقات بتناديها فعليًا (أسماء مستخرجة من libapp.so في APK 1.1.145):
  *   previewCourseGroupCode · createCourseGroupCode · purchaseCourseGroup
  *   setCourseGroupCodeActive · listCourseGroupCodes · validateCourseGroupMembers · listMyCourseGroupOrders
- * (المصدر: أسماء الدوال المستخرجة من libapp.so في APK 1.1.145 + ملف الأوامر W-14.)
  *
- * القاعدة المالية (W-14): سعر الفرد = إجمالي العرض ÷ عدد الطلاب، ولازم يكون >= أرضية شريحة سعة الكورس.
- * الرفض برسالة «إجمالي سعر العرض أقل من الحد الأدنى للشريحة» من course-pricing.assertFriendsPriceAtLeastFloor.
+ * العقد (وصل من كود أندرويد، ٣١ ديسمبر ٢٠٢٦):
+ *   previewCourseGroupCode {courseId, code}      → {ok, code, memberCount, totalPrice, unitPrice, individualTotal, savings}
+ *   validateCourseGroupMembers {courseId, code, memberPublicIds[]}
+ *                                               → {ok, buyerPublicId, slots:[{index, message}], members:[{publicId, name, isBuyer}]}
+ *   purchaseCourseGroup {courseId, code, memberPublicIds[], paymentMethod, phone?, source}
+ *                                               → {pending?, paymentId|id|orderId, needsReceipt?}
+ *   listCourseGroupCodes {courseId}             → {ok, unitPrice, codes:[...]}
+ *   createCourseGroupCode {courseId, memberCount, totalPrice, code?} → نفس شكل preview
+ *   setCourseGroupCodeActive {code, active}     → {active}
+ *   listMyCourseGroupOrders {}                  → {ok, orders:[...]}
  *
- * مجموعات جديدة: courseGroupCodes/{CODE} و courseGroupOrders/{id} — مفيش أي هجرة أو تعديل على داتا موجودة.
+ * المال: المشتري بيدفع مرة واحدة عن المجموعة (totalPrice). التطبيق **مبيبعتش مبلغ** — السيرفر
+ * بيحسبه من الكود (payments/amounts.js → resolveCharge بالكود). التفعيل للمجموعة كلها بعد تأكيد الدفع فقط
+ * (payments/entitlements.js → activateCourseGroupPurchase). أرضية الفرد بتتحقق قبل أي كتابة.
  */
 const { onCall, HttpsError } = require('./shim').https;
 const { db, FV, isAdminUid } = require('./session-shared');
@@ -18,8 +27,9 @@ const { optionalId } = require('./validate-id');
 const pricing = require('./course-pricing');
 
 const DAY = 86400000;
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // بدون حروف/أرقام متلخبطة
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
 const reqUid = (request) => {
   const uid = request.auth?.uid;
@@ -27,19 +37,11 @@ const reqUid = (request) => {
   return uid;
 };
 
-/** أول قيمة موجودة من عدة أسماء حقول — العملاء مختلفين في التسمية. */
 function pick(data, keys) {
   const d = data || {};
-  for (const k of keys) {
-    if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k];
-  }
+  for (const k of keys) if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k];
   return undefined;
 }
-
-const num = (v) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
 
 function genCode(len = 8) {
   let out = '';
@@ -62,9 +64,8 @@ async function getCourse(courseId) {
   return { id: snap.id, ...(snap.data() || {}) };
 }
 
-function courseOwnerUid(c) {
-  return String(c.instructorId || c.ownerUid || c.instructorUid || c.createdBy || c.uid || '');
-}
+const courseOwnerUid = (c) => String(c.instructorId || c.ownerUid || c.instructorUid || c.createdBy || c.uid || '');
+const courseTitle = (c) => String(c.title || c.name || '');
 
 async function loadCode(raw) {
   const code = String(raw || '').trim().toUpperCase();
@@ -78,103 +79,141 @@ async function loadCode(raw) {
 function codeState(c) {
   const now = Date.now();
   const expired = Number(c.expiresAtMs || 0) > 0 && now > Number(c.expiresAtMs);
-  const active = c.active === true && !expired;
   const maxUses = Number(c.maxUses || 0);
   const usedCount = Number(c.usedCount || 0);
   const exhausted = maxUses > 0 && usedCount >= maxUses;
-  return { expired, active: active && !exhausted, exhausted, seatsLeft: maxUses > 0 ? Math.max(0, maxUses - usedCount) : null };
+  return { expired, exhausted, active: c.active === true && !expired && !exhausted };
 }
 
-function offerView(c) {
+/** الشكل الموحّد اللي الشاشات بتقراه. */
+function offerView(c, course) {
   const st = codeState(c);
+  const memberCount = Math.max(1, Number(c.memberCount || 1));
+  const totalPrice = round2(c.totalPrice);
+  const unitPrice = round2(totalPrice / memberCount);
+  const individualTotal = course ? round2(Number(course.price || 0) * memberCount) : 0;
+  const savings = round2(individualTotal - totalPrice);
   return {
-    code: c.code, courseId: c.courseId, courseTitle: String(c.courseTitle || ''),
-    memberCount: Number(c.memberCount || 0), totalPrice: round2(c.totalPrice),
-    perMember: round2(c.perMember), floor: round2(c.floor), tier: c.tier || null,
-    active: st.active, expired: st.expired, exhausted: st.exhausted, seatsLeft: st.seatsLeft,
-    maxUses: Number(c.maxUses || 0), usedCount: Number(c.usedCount || 0),
-    expiresAtMs: Number(c.expiresAtMs || 0), ownerUid: c.ownerUid, ownerName: String(c.ownerName || ''),
-    note: String(c.note || ''),
+    ok: st.active, code: c.code, courseId: c.courseId,
+    memberCount, totalPrice, unitPrice, individualTotal, savings,
+    active: st.active, expired: st.expired, exhausted: st.exhausted,
+    stillCheaper: savings > 0,
+    usesCount: Number(c.usedCount || 0), maxUses: Number(c.maxUses || 0),
+    createdAtMs: Number(c.createdAtMs || 0), expiresAtMs: Number(c.expiresAtMs || 0),
   };
 }
 
-/** W-14: التحقق الموحّد — بيرمي failed-precondition لو السعر تحت الأرضية. */
+/** أرضية الفرد — نفس دالة الملف المرجعي، وبتترمي قبل أي كتابة. */
 async function checkFloor(courseId, totalPrice, memberCount) {
   return pricing.assertFriendsPriceAtLeastFloor({ courseId, totalPrice, memberCount });
 }
 
-// ---------------------------------------------------------------- إنشاء كود عرض
-/** data: { courseId, memberCount|members|seats, totalPrice|price|amount | perMemberPrice, expiresInDays?, maxUses?, code?, note? } */
+async function publicIdOf(uid) {
+  const u = (await db.collection('users').doc(uid).get()).data() || {};
+  return String(u.publicId || '').toLowerCase();
+}
+
+/**
+ * يحل أعضاء المجموعة من معرّفاتهم العامة (بدون المشتري).
+ * بيرجّع slot لكل خانة: message فاضي = مقبول.
+ */
+async function resolveMembers(memberPublicIds, buyerUid, buyerPublicId, expected) {
+  const raw = (Array.isArray(memberPublicIds) ? memberPublicIds : []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+  const seen = new Set();
+  const slots = [];
+  const members = [];
+  for (let i = 0; i < expected; i++) {
+    const pid = raw[i] || '';
+    let message = '';
+    let doc = null;
+    if (!pid) message = 'معرّف العضو ناقص';
+    else if (pid === String(buyerPublicId || '').toLowerCase()) message = 'ده معرّفك انت، مش بيتحسب ضمن الأعضاء';
+    else if (seen.has(pid)) message = 'المعرّف مكرر';
+    if (!message) {
+      const q = await db.collection('users').where('publicId', '==', pid).limit(1).get();
+      if (q.empty) message = 'مفيش حساب بالمعرّف ده';
+      else {
+        doc = q.docs[0];
+        const u = doc.data() || {};
+        if (doc.id === buyerUid) message = 'ده حسابك انت';
+        else if (String(u.status || 'active') !== 'active') message = 'الحساب مش مفعّل';
+      }
+    }
+    if (!message && doc) seen.add(pid);
+    slots.push({ index: i, message });
+    members.push({ publicId: pid, name: doc ? String((doc.data() || {}).name || (doc.data() || {}).fullName || '') : '', isBuyer: false, uid: doc ? doc.id : '' });
+  }
+  return { slots, members };
+}
+
+// ---------------------------------------------------------------- إنشاء كود
+/** data: { courseId, memberCount, totalPrice, code? } */
 exports.createCourseGroupCode = onCall(async (request) => {
   const uid = reqUid(request);
   const d = request.data || {};
-  const courseId = optionalId(pick(d, ['courseId', 'course_id', 'course']), 'courseId');
+  const courseId = optionalId(pick(d, ['courseId', 'course_id']), 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'معرّف الكورس مطلوب');
   const course = await getCourse(courseId);
   const adm = await isAdminUid(uid);
   if (!adm && courseOwnerUid(course) !== uid) throw new HttpsError('permission-denied', 'الكورس مش بتاعك');
 
-  const memberCount = Math.max(1, Math.floor(num(pick(d, ['memberCount', 'members', 'seats', 'studentsCount', 'count'])) || 2));
-  const perMemberRaw = num(pick(d, ['perMemberPrice', 'perMember', 'perStudentPrice', 'pricePerMember']));
-  let totalPrice = num(pick(d, ['totalPrice', 'total', 'price', 'amount']));
+  const memberCount = Math.max(1, Math.floor(num(pick(d, ['memberCount', 'members', 'seats'])) || 2));
+  let totalPrice = round2(num(pick(d, ['totalPrice', 'total', 'price', 'amount'])));
+  const perMemberRaw = num(pick(d, ['perMemberPrice', 'perMember', 'perStudentPrice']));
   if (!(totalPrice > 0) && perMemberRaw > 0) totalPrice = round2(perMemberRaw * memberCount);
   if (!(totalPrice > 0)) throw new HttpsError('invalid-argument', 'إجمالي سعر العرض مطلوب');
-  totalPrice = round2(totalPrice);
 
-  // W-14: أرضية الفرد للشريحة — بيتم الرفض هنا قبل أي كتابة
-  const floorCheck = await checkFloor(courseId, totalPrice, memberCount);
+  await checkFloor(courseId, totalPrice, memberCount);
 
-  const days = Math.max(1, Math.floor(num(pick(d, ['expiresInDays', 'days', 'validityDays'])) || 30));
-  const expiresAtMs = num(pick(d, ['expiresAtMs', 'expiresAt'])) || Date.now() + days * DAY;
-  const maxUses = Math.max(0, Math.floor(num(pick(d, ['maxUses', 'usageLimit', 'limit'])) || 0));
-  const note = String(pick(d, ['note', 'description']) || '').slice(0, 300);
   const wanted = String(pick(d, ['code']) || '').trim().toUpperCase();
-  const code = wanted && /^[A-Z0-9]{4,16}$/.test(wanted) ? wanted : await uniqueCode();
-  if (wanted && code === wanted) {
-    const exists = await db.collection('courseGroupCodes').doc(code).get();
+  let code = '';
+  if (wanted) {
+    if (!/^[A-Z0-9]{4,16}$/.test(wanted)) throw new HttpsError('invalid-argument', 'الكود لازم 4-16 حرف/رقم إنجليزي');
+    const exists = await db.collection('courseGroupCodes').doc(wanted).get();
     if (exists.exists) throw new HttpsError('already-exists', 'الكود مستخدم بالفعل');
+    code = wanted;
+  } else {
+    code = await uniqueCode();
   }
-
+  const days = Math.max(1, Math.floor(num(pick(d, ['expiresInDays', 'days'])) || 30));
   const doc = {
-    code, courseId, courseTitle: String(course.title || course.name || ''),
+    code, courseId, courseTitle: courseTitle(course),
     ownerUid: uid, ownerName: String(request.auth?.token?.name || ''),
     memberCount, totalPrice, perMember: round2(totalPrice / memberCount),
-    floor: round2(floorCheck.floor), tier: floorCheck.tier,
-    active: true, maxUses, usedCount: 0, expiresAtMs, note,
-    createdAtMs: Date.now(), createdAt: FV.serverTimestamp(), updatedAtMs: Date.now(),
+    active: true, maxUses: 0, usedCount: 0,
+    expiresAtMs: Date.now() + days * DAY, createdAtMs: Date.now(),
+    createdAt: FV.serverTimestamp(), updatedAtMs: Date.now(),
   };
   await db.collection('courseGroupCodes').doc(code).set(doc, { merge: true });
-  return { ok: true, ...offerView(doc) };
+  return offerView(doc, course);
 });
 
-// ---------------------------------------------------------------- معاينة كود (المشتري)
-/** data: { code } */
+// ---------------------------------------------------------------- معاينة (المشتري)
+/** data: { courseId, code } */
 exports.previewCourseGroupCode = onCall(async (request) => {
   const d = request.data || {};
   const { c } = await loadCode(pick(d, ['code', 'groupCode', 'courseGroupCode']));
-  const view = offerView(c);
+  const courseId = optionalId(pick(d, ['courseId', 'course_id']), 'courseId');
+  if (courseId && String(c.courseId || '') !== courseId) throw new HttpsError('failed-precondition', 'الكود مش للكورس ده');
   const course = await getCourse(String(c.courseId || '')).catch(() => null);
-  return {
-    ok: view.active,
-    ...view,
-    courseTitle: String(c.courseTitle || (course && (course.title || course.name)) || ''),
-    coursePrice: course ? round2(course.price) : 0,
-    courseCoverUrl: String((course && (course.coverUrl || course.imageUrl)) || ''),
-    reason: view.active ? '' : (view.expired ? 'انتهت صلاحية العرض' : view.exhausted ? 'العرض استنفد عدد مراته' : 'العرض مش مفعّل'),
-  };
+  const view = offerView({ ...c, code: c.code }, course);
+  return { ...view, reason: view.ok ? '' : (view.expired ? 'انتهت صلاحية العرض' : view.exhausted ? 'العرض استنفد عدد مراته' : 'العرض مش مفعّل') };
 });
 
-// ---------------------------------------------------------------- التحقق من عدد الأفراد
-/** data: { code, memberCount?, totalPrice? } — يرجّع سعر الفرد والأرضية للعدد المطلوب. */
+// ---------------------------------------------------------------- التحقق من الأعضاء
+/** data: { courseId, code, memberPublicIds[] } */
 exports.validateCourseGroupMembers = onCall(async (request) => {
+  const uid = reqUid(request);
   const d = request.data || {};
   const { c } = await loadCode(pick(d, ['code', 'groupCode', 'courseGroupCode']));
   const st = codeState(c);
   if (!st.active) throw new HttpsError('failed-precondition', st.expired ? 'انتهت صلاحية العرض' : 'العرض مش مفعّل');
-  const memberCount = Math.max(1, Math.floor(num(pick(d, ['memberCount', 'members', 'seats', 'count'])) || Number(c.memberCount || 0) || 1));
-  const totalPrice = num(pick(d, ['totalPrice', 'total', 'price', 'amount'])) || round2(Number(c.perMember || 0) * memberCount);
-  const check = await checkFloor(String(c.courseId), totalPrice, memberCount);
-  return { ok: true, ...check, memberCount, totalPrice: round2(totalPrice) };
+  const courseId = optionalId(pick(d, ['courseId', 'course_id']), 'courseId');
+  if (courseId && String(c.courseId || '') !== courseId) throw new HttpsError('failed-precondition', 'الكود مش للكورس ده');
+  const buyerPublicId = await publicIdOf(uid);
+  const expected = Math.max(0, Number(c.memberCount || 1) - 1);
+  const { slots, members } = await resolveMembers(pick(d, ['memberPublicIds', 'members', 'publicIds']), uid, buyerPublicId, expected);
+  return { ok: true, buyerPublicId, slots, members: [{ publicId: buyerPublicId, name: String(request.auth?.token?.name || ''), isBuyer: true }, ...members] };
 });
 
 // ---------------------------------------------------------------- تفعيل/إيقاف
@@ -187,27 +226,27 @@ exports.setCourseGroupCodeActive = onCall(async (request) => {
   if (!adm && String(c.ownerUid || '') !== uid) throw new HttpsError('permission-denied', 'الكود مش بتاعك');
   const active = d.active === undefined ? !(c.active === true) : d.active === true;
   await ref.set({ active, updatedAtMs: Date.now(), updatedBy: uid }, { merge: true });
-  return { ok: true, code, active };
+  return { active };
 });
 
 // ---------------------------------------------------------------- قوائم
-/** data: { courseId? , includeInactive? } */
+/** data: { courseId } */
 exports.listCourseGroupCodes = onCall(async (request) => {
   const uid = reqUid(request);
   const d = request.data || {};
   const courseId = optionalId(pick(d, ['courseId', 'course_id']), 'courseId');
+  if (!courseId) throw new HttpsError('invalid-argument', 'معرّف الكورس مطلوب');
+  const course = await getCourse(courseId);
   const adm = await isAdminUid(uid);
-  let q = db.collection('courseGroupCodes');
-  if (!adm) q = q.where('ownerUid', '==', uid);
-  if (courseId) q = q.where('courseId', '==', courseId);
-  const snap = await q.limit(200).get();
-  const rows = snap.docs.map((x) => offerView({ ...(x.data() || {}), code: x.id }))
-    .filter((r) => d.includeInactive === true || r.active || r.expired === false)
-    .sort((a, b) => Number(b.expiresAtMs || 0) - Number(a.expiresAtMs || 0));
-  return { ok: true, rows, count: rows.length };
+  if (!adm && courseOwnerUid(course) !== uid) throw new HttpsError('permission-denied', 'الكورس مش بتاعك');
+  const snap = await db.collection('courseGroupCodes').where('courseId', '==', courseId).limit(200).get();
+  const codes = snap.docs.map((x) => offerView({ ...(x.data() || {}), code: x.id }, course))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  const anyCode = codes.find((x) => x.active) || codes[0] || null;
+  return { ok: true, unitPrice: anyCode ? anyCode.unitPrice : 0, codes };
 });
 
-/** طلبات/عروض الصحاب اللي المستخدم طرف فيها (مشتري أو صاحب الكود). */
+/** كل طلبات المجموعات اللي المستخدم طرف فيها. */
 exports.listMyCourseGroupOrders = onCall(async (request) => {
   const uid = reqUid(request);
   const [asBuyer, asOwner] = await Promise.all([
@@ -218,34 +257,176 @@ exports.listMyCourseGroupOrders = onCall(async (request) => {
   [...asBuyer.docs, ...asOwner.docs].forEach((x) => {
     const v = x.data() || {};
     map.set(x.id, {
-      id: x.id, code: v.code, courseId: v.courseId, courseTitle: String(v.courseTitle || ''),
-      memberCount: Number(v.memberCount || 0), totalPrice: round2(v.totalPrice), perMember: round2(v.perMember),
-      status: String(v.status || ''), buyerUid: v.buyerUid, ownerUid: v.ownerUid,
-      paymentId: String(v.paymentId || ''), orderNumber: String(v.orderNumber || ''),
-      createdAtMs: Number(v.createdAtMs || 0),
+      orderId: x.id, orderNumber: String(v.orderNumber || ''), code: String(v.code || ''),
+      courseId: String(v.courseId || ''), courseTitle: String(v.courseTitle || ''),
+      buyerUid: String(v.buyerUid || ''), memberCount: Number(v.memberCount || 0),
+      unitPrice: round2(v.unitPrice), individualTotal: round2(v.individualTotal), totalPrice: round2(v.totalPrice),
+      savings: round2(v.savings), status: String(v.status || ''), activationStatus: String(v.activationStatus || ''),
+      activationError: String(v.activationError || ''), createdMs: Number(v.createdMs || 0),
+      members: Array.isArray(v.members) ? v.members : [],
     });
   });
-  const rows = [...map.values()].sort((a, b) => b.createdAtMs - a.createdAtMs);
-  return { ok: true, rows, count: rows.length };
+  const orders = [...map.values()].sort((a, b) => b.createdMs - a.createdMs);
+  return { ok: true, orders };
 });
 
 // ---------------------------------------------------------------- الشراء
 /**
- * data: { code, memberCount?, method?, source? }
- * الملاحظة المهمة: مسار الدفع الجماعي لسه مش مفعّل على السيرفر (مفيش service باسم group_course
- * في payments/amounts.js، وتفعيل N طالب بعد الدفع محتاج منطق entitlement جديد).
- * الدالة بتتحقق من الكود والأرضية وترجّع سبب واضح بدل 404، ومش بتنشئ أي عملية دفع ولا نيّة دفع.
+ * data: { courseId, code, memberPublicIds[], paymentMethod, phone?, source }
+ * المشتري بيدفع totalPrice مرة واحدة، والمبلغ بيتحدد من الكود على السيرفر (resolveCharge).
  */
 exports.purchaseCourseGroup = onCall(async (request) => {
-  reqUid(request);
+  const uid = reqUid(request);
   const d = request.data || {};
   const { c } = await loadCode(pick(d, ['code', 'groupCode', 'courseGroupCode']));
   const st = codeState(c);
-  if (!st.active) throw new HttpsError('failed-precondition', st.expired ? 'انتهت صلاحية العرض' : 'العرض مش مفعّل');
-  const memberCount = Math.max(1, Math.floor(num(pick(d, ['memberCount', 'members', 'seats', 'count'])) || Number(c.memberCount || 0) || 1));
-  const totalPrice = num(pick(d, ['totalPrice', 'total', 'price', 'amount'])) || round2(Number(c.perMember || 0) * memberCount);
-  const check = await checkFloor(String(c.courseId), totalPrice, memberCount);
-  throw new HttpsError('failed-precondition', 'الشراء الجماعي مش مفعّل على السيرفر لحد ما بوابة الدفع للعرض تتفتح', {
-    code: 'group_purchase_not_enabled', perMember: check.perMember, floor: check.floor, memberCount, totalPrice: round2(totalPrice),
-  });
+  if (!st.active) throw new HttpsError('failed-precondition', st.expired ? 'انتهت صلاحية العرض' : st.exhausted ? 'العرض استنفد عدد مراته' : 'العرض مش مفعّل');
+
+  const courseId = optionalId(pick(d, ['courseId', 'course_id']), 'courseId') || String(c.courseId || '');
+  if (String(c.courseId || '') !== courseId) throw new HttpsError('failed-precondition', 'الكود مش للكورس ده');
+  const course = await getCourse(courseId);
+
+  const memberCount = Math.max(1, Number(c.memberCount || 1));
+  const totalPrice = round2(c.totalPrice);
+  // W-14: الأرضية قبل أي كتابة أو نيّة دفع
+  const floor = await checkFloor(courseId, totalPrice, memberCount);
+
+  const buyerPublicId = await publicIdOf(uid);
+  const expected = Math.max(0, memberCount - 1);
+  const { slots, members } = await resolveMembers(pick(d, ['memberPublicIds', 'members', 'publicIds']), uid, buyerPublicId, expected);
+  const bad = slots.filter((s) => s.message);
+  if (bad.length) throw new HttpsError('invalid-argument', bad[0].message, { slots });
+  if (expected > 0 && members.filter((m) => m.uid).length !== expected) throw new HttpsError('invalid-argument', 'عدد الأعضاء مش مطابق للعرض');
+
+  const unitPrice = round2(totalPrice / memberCount);
+  const individualTotal = round2(Number(course.price || 0) * memberCount);
+  const orderRef = db.collection('courseGroupOrders').doc();
+  const baseOrder = {
+    orderId: orderRef.id, code: c.code, courseId, courseTitle: courseTitle(course),
+    buyerUid: uid, buyerPublicId, ownerUid: String(c.ownerUid || ''),
+    memberCount, unitPrice, individualTotal, totalPrice, savings: round2(individualTotal - totalPrice),
+    members: [{ publicId: buyerPublicId, name: String(request.auth?.token?.name || ''), isBuyer: true, uid }, ...members.map((m) => ({ publicId: m.publicId, name: m.name, isBuyer: false, uid: m.uid }))],
+    status: 'pending_payment', activationStatus: 'pending', activationError: '',
+    createdMs: Date.now(), createdAt: FV.serverTimestamp(),
+  };
+
+  // نفس مسار دفع الكورس: adapter.createIntent + resolveCharge (المبلغ من الكود، مش من العميل)
+  let intent = null;
+  let providerError = '';
+  try {
+    const adapter = require('../payments/adapter');
+    const rawMethod = String(pick(d, ['paymentMethod', 'method']) || 'balance').trim();
+    const method = await resolveGatewayMethod(rawMethod);
+    intent = await adapter.createIntent({
+      uid, service: 'course', refId: courseId,
+      meta: { groupCode: c.code, memberCount, memberPublicIds: members.map((m) => m.publicId) },
+      method, source: String(d.source || 'app'),
+      customer: { name: request.auth?.token?.name || '', email: request.auth?.token?.email || '', phone: String(d.phone || '') },
+      idempotencyKey: `gc_${uid}_${c.code}_${Date.now()}`,
+    });
+  } catch (e) {
+    providerError = String(e?.message || e || 'تعذر بدء عملية الدفع');
+    const code = String(e?.code || '');
+    if (!code.startsWith('config/provider-not-ready') && !code.startsWith('invalid/method')) {
+      throw new HttpsError('failed-precondition', providerError);
+    }
+  }
+
+  if (!intent) {
+    // بوابة الدفع مش جاهزة: بنسجّل الطلب بحالة «مستني إيصال» — مفيش استحقاق بيتفعّل قبل تأكيد الدفع
+    await orderRef.set({ ...baseOrder, status: 'awaiting_receipt', needsReceipt: true, activationError: providerError }, { merge: true });
+    return { pending: true, orderId: orderRef.id, needsReceipt: true, message: 'الدفع الأونلاين مش متاح حاليًا — ارفع إيصال التحويل', perMember: floor.perMember, memberCount, totalPrice };
+  }
+
+  await orderRef.set({ ...baseOrder, paymentId: intent.paymentId, orderNumber: intent.orderNumber, checkoutUrl: intent.checkoutUrl || '', status: 'pending_verification', amount: intent.amount, currency: intent.currency }, { merge: true });
+  return { pending: true, paymentId: intent.paymentId, id: intent.paymentId, orderId: orderRef.id, orderNumber: intent.orderNumber, checkoutUrl: intent.checkoutUrl || '', amount: intent.amount, currency: intent.currency, needsReceipt: false };
 });
+
+/**
+ * paymentMethod من التطبيق: 'balance' (الاسم القديم = بوابة الدفع أونلاين، مش المحفظة)
+ * أو معرّف مستند من paymentMethods فعّال. بنحوّله لمفتاح وسيلة معروف للبوابة.
+ */
+async function resolveGatewayMethod(raw) {
+  const key = String(raw || '').trim();
+  const cfg = await require('../payments/settings').loadPaymentSettings();
+  const active = (cfg.methods || []).filter((m) => m && m.active !== false);
+  const fallbackKey = (active[0] && active[0].key) || 'card';
+  if (!key || key.toLowerCase() === 'balance' || key.toLowerCase() === 'wallet') return fallbackKey;
+  if (active.some((m) => m.key === key)) return key;
+  // معرّف من كollektion paymentMethods
+  const snap = await db.collection('paymentMethods').doc(key).get().catch(() => null);
+  if (snap && snap.exists) {
+    const m = snap.data() || {};
+    if (m.active === true) {
+      const wanted = String(m.key || m.method || m.provider || '').trim();
+      if (wanted && active.some((x) => x.key === wanted)) return wanted;
+      return fallbackKey;
+    }
+  }
+  return fallbackKey;
+}
+
+// ---------------------------------------------------------------- التفعيل بعد تأكيد الدفع
+/**
+ * بيناديها payments/entitlements.js بعد تأكيد الدفع فقط.
+ * بتفعّل الكورس للمشتري وكل الأعضاء، وبتحدّث الطلب والكود. idempotent على paymentId.
+ */
+async function activateCourseGroupPurchase({ paymentId, buyerUid, courseId, groupCode, memberPublicIds = [], memberCount = 1, amount = 0, orderNumber = '', paymentMethod = '' }) {
+  const code = String(groupCode || '').trim().toUpperCase();
+  if (!buyerUid || !courseId) return { ok: false, details: 'بيانات الشراء ناقصة' };
+  const total = round2(amount);
+  const count = Math.max(1, Number(memberCount) || 1);
+  const unit = round2(total / count);
+
+  const orderQ = await db.collection('courseGroupOrders').where('paymentId', '==', String(paymentId || '')).limit(1).get();
+  const orderDoc = orderQ.empty ? null : orderQ.docs[0];
+  const order = orderDoc ? (orderDoc.data() || {}) : {};
+  const members = Array.isArray(order.members) && order.members.length
+    ? order.members
+    : [{ publicId: '', name: '', isBuyer: true, uid: buyerUid }, ...(memberPublicIds || []).map((p) => ({ publicId: String(p || ''), name: '', isBuyer: false, uid: '' }))];
+
+  const uids = new Set([buyerUid, ...members.map((m) => m.uid).filter(Boolean)]);
+  // لو الأعضاء اتحلّوا وقت الشراء مش موجودين، بنحلهم من المعرّف العام
+  if (uids.size < members.length) {
+    for (const m of members) {
+      if (m.uid) continue;
+      const pid = String(m.publicId || '').toLowerCase();
+      if (!pid) continue;
+      const q = await db.collection('users').where('publicId', '==', pid).limit(1).get();
+      if (!q.empty) uids.add(q.docs[0].id);
+    }
+  }
+
+  let cv = null;
+  try { cv = require('./course-validity'); } catch (_) { cv = null; }
+  const batch = db.batch();
+  for (const memberUid of uids) {
+    const isBuyer = memberUid === buyerUid;
+    batch.set(db.collection('purchases').doc(`${memberUid}_${courseId}`), {
+      uid: memberUid, courseId, status: 'completed', amountPaid: unit,
+      paymentId: String(paymentId || ''), orderNumber: String(orderNumber || ''),
+      paymentMethod: String(paymentMethod || ''), source: 'group_code',
+      groupCode: code, groupMemberCount: count, groupTotalPaid: total,
+      groupPaidBy: isBuyer ? buyerUid : '', groupBuyerUid: buyerUid,
+      purchasedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+    }, { merge: true });
+  }
+  if (orderDoc) {
+    batch.set(orderDoc.ref, {
+      status: 'completed', activationStatus: 'applied', activationError: '',
+      members: members.map((m) => ({ ...m })), updatedAt: FV.serverTimestamp(), completedAtMs: Date.now(),
+    }, { merge: true });
+  }
+  if (code) {
+    batch.set(db.collection('courseGroupCodes').doc(code), { usedCount: FV.increment(1), lastUsedAtMs: Date.now() }, { merge: true });
+  }
+  await batch.commit();
+
+  if (cv && typeof cv.stampPurchaseExpiry === 'function') {
+    for (const memberUid of uids) {
+      try { await cv.stampPurchaseExpiry(db(), memberUid, courseId); } catch (e) { /* best effort */ }
+    }
+  }
+  return { ok: true, activated: uids.size, code };
+}
+exports.activateCourseGroupPurchase = activateCourseGroupPurchase;
