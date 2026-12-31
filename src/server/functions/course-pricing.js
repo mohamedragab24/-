@@ -107,6 +107,22 @@ async function getFriendsFloor() {
 exports.getCoursePricing = onCall(async (request) => {
   const uid = reqUid(request);
   const courseId = optionalId(request.data?.courseId, 'courseId');
+  // FIX: شاشة «إضافة كورس» في التطبيقات بتطلب الشرائح قبل إنشاء الكورس (مفيش courseId)،
+  // وكان بيرجع 400 invalid-argument فتظهر «لا يمكن تحميل الشرائح». بنرجّع الشرائح الافتراضية
+  // من نفس إعدادات التسعير، بدون أي قراءة أو كتابة على مستند كورس، وبدون تغيير منطق التسعير.
+  if (!courseId) {
+    const settings = await getSettings();
+    const tier = capacityTier(0, settings);
+    return {
+      ok: true, courseId: null, draft: true, title: '',
+      videoCount: 0, fileCount: 0, quizCount: 0, lessonCount: 0, lessonsWithoutDuration: 0,
+      bytes: 0, minutes: 0, price: 0, currency: 'EGP',
+      capacityTier: { id: tier.id, gb: tier.gb, price: tier.price },
+      maxBytes: Number(settings.maxGb) * GB, overCapacity: false,
+      minPrice: Number(tier.price), priceOk: true,
+      tiers: settings.tiers, friendsFloor: Number(tier.friendsFloor || 0),
+    };
+  }
   const content = await computeCourseContent(courseId);
   const settings = await getSettings();
   const tier = capacityTier(content.bytes, settings);
