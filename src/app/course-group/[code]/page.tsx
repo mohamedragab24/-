@@ -108,7 +108,7 @@ export default function CourseGroupOfferPage() {
               <div className="rounded-2xl bg-zinc-50 border-2 p-4">
                 <p className="text-xs font-black text-zinc-500">سعر الفرد في العرض</p>
                 <p className="text-2xl font-black text-primary">{egp(perMember)}</p>
-                {saving > 0 && <p className="text-xs font-bold text-emerald-700">توفير {egp(saving)} عن سعر الكورس</p>}
+                {saving > 0 && <p className="text-xs font-bold text-emerald-700">توفير {egp(saving)} مقابل إن كل طالب يشتري لوحده</p>}
               </div>
               <div className="rounded-2xl bg-zinc-50 border-2 p-4">
                 <p className="text-xs font-black text-zinc-500">إجمالي العرض</p>
