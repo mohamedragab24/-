@@ -11,6 +11,8 @@ const { db, toMs } = require('./session-shared');
 
 const PUBLIC_FIELDS = [
   'title', 'description', 'category', 'subCategory', 'optionCategory', 'duration', 'type', 'meetingTime',
+  // التصنيف الموحّد — العملاء بيفلتروا بالمعرّفات
+  'categoryGroupId', 'categoryOptionId', 'categoryPath', 'categoryOtherText',
 ];
 
 /** كاش قصير (60 ثانية، 50 مدخل) — الدالة مفتوحة للزوار فمينفعش كل نداء يعمل قراءة كاملة. */
