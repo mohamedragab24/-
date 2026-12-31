@@ -10,6 +10,7 @@
  */
 const { onCall, HttpsError } = require('./shim').https;
 const { optionalId } = require('./validate-id');
+const categories = require('./categories');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -55,6 +56,9 @@ async function loadOwnIstifham(uid, requestId) {
 exports.saveIstifhamDraft = onCall(async (request) => {
   const uid = reqUid(request);
   const fields = cleanFields(request.data?.fields ?? request.data);
+  // التصنيف الموحّد: بنتحقق منه قبل أي كتابة (قيمة مش من الجدول ⇒ invalid-argument)
+  const cat = categories.categoryFields({ ...(request.data || {}), ...(fields || {}) }, { label: 'تصنيف الاستفهام' });
+  if (cat) Object.assign(fields, cat);
   const price = Number(fields.amount);
   if (!Number.isFinite(price) || price < MIN_PRICE) throw new HttpsError('invalid-argument', `السعر لا يقل عن ${MIN_PRICE} جنيه`);
   if (!String(fields.title || '').trim()) throw new HttpsError('invalid-argument', 'اكتب عنوان الاستفهام');
@@ -120,6 +124,8 @@ exports.saveCourseDraft = onCall(async (request) => {
   const me = await meOf(uid);
   if (!(me.role === 'mufhem' || me.mode === 'mofahhem' || me.isAdmin === true || me.role === 'admin')) throw new HttpsError('permission-denied', 'إنشاء الكورسات للمُفهمين فقط');
   const fields = cleanFields(request.data?.fields ?? request.data);
+  const catCourse = categories.categoryFields({ ...(request.data || {}), ...(fields || {}) }, { label: 'تصنيف الكورس' });
+  if (catCourse) Object.assign(fields, catCourse);
   const courseId = optionalId(request.data?.courseId, 'courseId');
   const now = Date.now();
   if (!courseId) {

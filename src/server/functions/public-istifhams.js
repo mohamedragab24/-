@@ -50,14 +50,19 @@ exports.listPublicIstifhams = onCall(async (request) => {
   const rawLimit = Number(request.data?.limit || 60);
   const max = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 60, 1), 100);
   const category = String(request.data?.category || '').trim();
+  const categoryGroupId = String(request.data?.categoryGroupId || '').trim();
+  const categoryOptionId = String(request.data?.categoryOptionId || '').trim();
   const search = String(request.data?.search || '').trim().toLowerCase().slice(0, 60);
 
-  const cacheKey = `${max}|${category}|${search}`;
+  const cacheKey = `${max}|${category}|${categoryGroupId}|${categoryOptionId}|${search}`;
   const cached = cacheGet(cacheKey);
   if (cached) return { ok: true, rows: cached, cached: true };
 
   let q = db.collection('istifhams').where('status', '==', 'active');
   if (category) q = q.where('category', '==', category);
+  // الفلترة بالتصنيف الموحّد بالمعرّفات (مش بالنص) — مواصفة ٣١ ديسمبر
+  if (categoryGroupId) q = q.where('categoryGroupId', '==', categoryGroupId);
+  if (categoryOptionId) q = q.where('categoryOptionId', '==', categoryOptionId);
   const snap = await q.limit(Math.min(max * 2, 200)).get();
 
   const rows = [];

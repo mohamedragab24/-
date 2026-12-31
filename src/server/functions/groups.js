@@ -196,14 +196,17 @@ exports.createGroup = onCall(async (request) => {
   const name = String(request.data?.name || '').trim();
   const description = String(request.data?.description || '').trim().slice(0, 500);
   if (name.length < 3 || name.length > 80) throw new HttpsError('invalid-argument', 'اسم المجموعة من 3 إلى 80 حرفًا');
+  // التصنيف الموحّد (مواصفة ٣١ ديسمبر): تحقق قبل أي كتابة
+  const catFields = require('./categories').categoryFields(request.data || {}, { label: 'تصنيف المجموعة' }) || {};
   const ref = db.collection('groups').doc();
   const res = await plans.createGroupWithSubscription(uid, ref, {
     name, description, ownerUid: uid, ownerName: String(me.name || me.fullName || ''),
     status: 'active', memberCount: 0, storageBytes: 0, contentCount: 0,
     // SHR-27/WEB-04: مفتاح تشغيل الفيديو (بيتفحص على السيرفر عند إصدار رابط المشاهدة)
     playback_policy: ['mobile_tablet', 'mobile_tablet_desktop', 'desktop'].includes(String(request.data?.playback_policy || '')) ? String(request.data.playback_policy) : 'mobile_tablet',
-    category: String(request.data?.category || '').slice(0, 80), categorySub: String(request.data?.categorySub || '').slice(0, 80),
+    category: String(catFields.category || request.data?.category || '').slice(0, 120), categorySub: String(request.data?.categorySub || '').slice(0, 80),
     categoryOpt: String(request.data?.categoryOpt || '').slice(0, 80), categoryCustom: String(request.data?.categoryCustom || '').slice(0, 80),
+    ...catFields,
     createdAt: FV.serverTimestamp(),
   }, String(request.data?.planId || ''));
   // SHR-42: مفيش تجديد تلقائي — الاشتراك المدفوع بيرجّع رابط دفع بدل الخصم الفوري

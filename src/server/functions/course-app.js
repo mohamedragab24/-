@@ -295,6 +295,7 @@ exports.createCourse = onCall(async (request) => {
   const capacityTier = String(d.capacityTier || '').slice(0, 20);
   const coverKey = String(d.coverKey || '').slice(0, 400);
   const lessons = Array.isArray(d.lessons) ? d.lessons.slice(0, 300) : [];
+  const catFields = require('./categories').categoryFields(d, { label: 'تصنيف الكورس' }) || {};
   const courseRef = db.collection('courses').doc();
   const nowMs = Date.now();
   await courseRef.set({
@@ -302,6 +303,7 @@ exports.createCourse = onCall(async (request) => {
     instructorId: uid, instructorName: String(me.name || me.fullName || ''),
     ...(capacityTier ? { capacityTier } : {}),
     ...(coverKey ? { coverKey, coverUrl: `r2cover:${courseRef.id}:${coverKey}` } : {}),
+    ...catFields,
     status: 'pending', isPublished: false, purchaseEnabled: true,
     lessonCount: lessons.length, totalEnrollments: 0, rating: 0, ratingCount: 0,
     createdAtMs: nowMs, createdAt: FV.serverTimestamp(), updatedAtMs: nowMs, updatedAt: FV.serverTimestamp(),

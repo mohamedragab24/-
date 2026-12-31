@@ -89,12 +89,21 @@ exports.desktopFeed = onCall(async (request) => {
   const section = String(request.data?.section || 'all');
   const category = String(request.data?.category || '');
   const categorySub = String(request.data?.categorySub || '');
+  const categoryGroupId = String(request.data?.categoryGroupId || '').trim();
+  const categoryOptionId = String(request.data?.categoryOptionId || '').trim();
+  const byCategory = (rows, get) => {
+    let out = rows;
+    if (categoryGroupId) out = out.filter((r) => String((get(r) || {}).categoryGroupId || '') === categoryGroupId);
+    if (categoryOptionId) out = out.filter((r) => String((get(r) || {}).categoryOptionId || '') === categoryOptionId);
+    return out;
+  };
 
   const coursesList = async () => {
     const snap = await db.collection('courses').limit(300).get();
     let rows = snap.docs.map(courseItem).filter((c) => c.isPublished);
     if (category) rows = rows.filter((c) => c.category === category);
     if (categorySub) rows = rows.filter((c) => c.categorySub === categorySub);
+    rows = byCategory(rows, (c) => c);
     return rows;
   };
   const groupsList = () => safe(async () => {

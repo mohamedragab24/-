@@ -1112,6 +1112,8 @@ Object.assign(exports, require('./desktop-feed'));
 Object.assign(exports, require('./course-groups'));
 // عقود دوال الكورسات في التطبيقات (تشغيل/اختبارات/تعليقات/نبضة/رفع/إنشاء) — ٣١ ديسمبر
 Object.assign(exports, require('./course-app'));
+// التصنيفات الموحّدة (المصدر الوحيد للحقيقة) — ٣١ ديسمبر
+Object.assign(exports, require('./categories'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
