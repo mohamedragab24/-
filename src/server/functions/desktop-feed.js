@@ -132,8 +132,10 @@ exports.desktopFeed = onCall(async (request) => {
     return { ok: true, section, istifhams: rows, myRequests: rows, items: rows, count: rows.length };
   }
   if (section === 'openRequests') {
+    // نفس منطق الويب في /browse (listPublicIstifhams): الطلبات القابلة لتقديم عروض = status 'active'.
+    // 'open' حالة مش موجودة في النظام خالص، فالقسم كان فاضي لكل المستخدمين.
     const rows = byCategory(await safe(async () => {
-      const snap = await db.collection('istifhams').where('status', '==', 'open').limit(100).get();
+      const snap = await db.collection('istifhams').where('status', '==', 'active').limit(100).get();
       return snap.docs.map(istifhamItem);
     }, []), (r) => r);
     return { ok: true, section, openRequests: rows, items: rows, count: rows.length };
