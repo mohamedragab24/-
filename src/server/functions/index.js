@@ -732,8 +732,15 @@ exports.onIstifhamScheduled = onDocumentUpdated('istifhams/{requestId}', async (
 
 /** Runs every minute and delivers due scheduled notifications. */
 async function runDispatchScheduledNotifications() {
-  const now = admin.firestore.Timestamp.now();
-  const snap = await db.collection('scheduledNotifications').where('status', '==', 'pending').where('sendAt', '<=', now).limit(20).get();
+  // ملاحظة: مفيش فهرس مركب (status,sendAt) على المشروع، فبنفلتر sendAt في الكود
+  const nowMs = Date.now();
+  const pend = await db.collection('scheduledNotifications').where('status', '==', 'pending').limit(200).get();
+  const dueDocs = pend.docs.filter((d) => {
+    const v = d.data() || {};
+    const at = v.sendAt && typeof v.sendAt.toMillis === 'function' ? v.sendAt.toMillis() : Number(v.sendAtMs || 0);
+    return at && at <= nowMs;
+  }).slice(0, 20);
+  const snap = { docs: dueDocs, size: dueDocs.length };
   for (const doc of snap.docs) {
     const n = doc.data();
     await doc.ref.update({ status: 'processing', processingAt: admin.firestore.FieldValue.serverTimestamp() });
@@ -783,8 +790,15 @@ async function runDispatchScheduledNotifications() {
 
 /** Automatically restore users whose temporary ban has expired. */
 async function runExpireUserBans() {
-  const now = admin.firestore.Timestamp.now();
-  const snap = await db.collection('users').where('status', '==', 'blocked').where('bannedUntil', '<=', now).limit(100).get();
+  // نفس السبب: فلترة bannedUntil في الكود بدل فهرس مركب
+  const nowMs = Date.now();
+  const blocked = await db.collection('users').where('status', '==', 'blocked').limit(500).get();
+  const expiredDocs = blocked.docs.filter((d) => {
+    const v = d.data() || {};
+    const at = v.bannedUntil && typeof v.bannedUntil.toMillis === 'function' ? v.bannedUntil.toMillis() : Number(v.bannedUntilMs || 0);
+    return at && at <= nowMs;
+  }).slice(0, 100);
+  const snap = { docs: expiredDocs, size: expiredDocs.length };
   for (const d of snap.docs) {
     try {
       await admin.auth().updateUser(d.id, { disabled: false });
