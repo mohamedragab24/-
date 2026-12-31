@@ -53,6 +53,21 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "//": "scheduledNotifications: كرون الإشعارات المجدولة (app/api/cron/maintenance?job=notifications) بيسأل status + sendAt — من غيره بيرجع 500 FAILED_PRECONDITION",
+      "collectionGroup": "scheduledNotifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "sendAt",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [
