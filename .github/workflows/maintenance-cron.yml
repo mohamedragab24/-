@@ -1,0 +1,74 @@
+name: Maintenance cron
+
+# بديل Cloud Functions schedules اللي عمرها ما اتنشرت (الـworkflow بتاعها اتعطّل ٣١ ديسمبر).
+# كل مهمة idempotent وبتشتغل من /api/cron/maintenance المحمي بـCRON_SECRET.
+# الوقت UTC. ملاحظة: GitHub Actions أقل تكرار ٥ دقايق، فالإشعارات المجدولة بتتأخر لحد ٥ دقايق.
+on:
+  schedule:
+    - cron: "*/5 * * * *"    # الإشعارات المجدولة (الأصل: كل دقيقة)
+    - cron: "*/15 * * * *"   # انتهاء الحظر (الأصل: كل ١٥ دقيقة)
+    - cron: "*/30 * * * *"   # رفع المجموعات المعلّق (الأصل: كل ٣٠ دقيقة)
+    - cron: "0 */6 * * *"    # انتهاء استحقاق المشاهدة (الأصل: كل ٦ ساعات)
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: تأكد إن CRON_SECRET موجود
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET مش مضبوط في أسرار الريبو"
+            exit 1
+          fi
+
+      - name: الإشعارات المجدولة
+        if: github.event.schedule == '*/5 * * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/j.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/maintenance?job=notifications")
+          echo "notifications -> HTTP $code"; head -c 500 /tmp/j.json; echo
+          [ "$code" = "200" ] || exit 1
+
+      - name: انتهاء الحظر
+        if: github.event.schedule == '*/15 * * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/j.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/maintenance?job=bans")
+          echo "bans -> HTTP $code"; head -c 500 /tmp/j.json; echo
+          [ "$code" = "200" ] || exit 1
+
+      - name: رفع المجموعات المعلّق
+        if: github.event.schedule == '*/30 * * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/j.json -w '%{http_code}' --max-time 120 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/maintenance?job=uploads")
+          echo "uploads -> HTTP $code"; head -c 500 /tmp/j.json; echo
+          [ "$code" = "200" ] || exit 1
+
+      - name: انتهاء استحقاق المشاهدة
+        if: github.event.schedule == '0 */6 * * *' || github.event_name == 'workflow_dispatch'
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/j.json -w '%{http_code}' --max-time 120 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://www.fahemt.online/api/cron/maintenance?job=entitlements")
+          echo "entitlements -> HTTP $code"; head -c 500 /tmp/j.json; echo
+          [ "$code" = "200" ] || exit 1

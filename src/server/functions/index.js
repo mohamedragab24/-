@@ -729,7 +729,7 @@ exports.onIstifhamScheduled = onDocumentUpdated('istifhams/{requestId}', async (
 });
 
 /** Runs every minute and delivers due scheduled notifications. */
-exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule('every 1 minutes', async () => {
+async function runDispatchScheduledNotifications() {
   const now = admin.firestore.Timestamp.now();
   const snap = await db.collection('scheduledNotifications').where('status', '==', 'pending').where('sendAt', '<=', now).limit(20).get();
   for (const doc of snap.docs) {
@@ -776,10 +776,11 @@ exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule(
     const finalStatus = failed > 0 && inAppCount === 0 && sent === 0 ? 'failed' : failed > 0 ? 'partial' : 'sent';
     await doc.ref.update({ status: finalStatus, sentCount: sent, inAppCount, failedCount: failed, lastError: lastError || '', attemptedAt: admin.firestore.FieldValue.serverTimestamp(), sentAt: admin.firestore.FieldValue.serverTimestamp() });
   }
-});
+  return { processed: snap.size };
+}
 
 /** Automatically restore users whose temporary ban has expired. */
-exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minutes', async () => {
+async function runExpireUserBans() {
   const now = admin.firestore.Timestamp.now();
   const snap = await db.collection('users').where('status', '==', 'blocked').where('bannedUntil', '<=', now).limit(100).get();
   for (const d of snap.docs) {
@@ -788,7 +789,20 @@ exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minute
       await d.ref.set({ status: 'active', banReason: admin.firestore.FieldValue.delete(), banDays: admin.firestore.FieldValue.delete(), bannedAt: admin.firestore.FieldValue.delete(), bannedUntil: admin.firestore.FieldValue.delete() }, { merge: true });
     } catch (e) { console.error('expire ban', d.id, e); }
   }
-});
+  return { restored: snap.size };
+}
+
+// الـschedules دي بتتسجل لـCloud Functions (لو اتنشرت)، وبتتنفذ فعليًا عن طريق
+// /api/cron/maintenance (GitHub Actions) لأن Vercel مش بينفذ الـschedules.
+exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule('every 1 minutes', runDispatchScheduledNotifications);
+exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minutes', runExpireUserBans);
+
+/** بوابة تشغيل مهام الصيانة من الـcron: notifications | bans */
+exports._runMaintenanceJob = async (name) => {
+  if (name === 'notifications') return { ok: true, job: name, ...(await runDispatchScheduledNotifications()) };
+  if (name === 'bans') return { ok: true, job: name, ...(await runExpireUserBans()) };
+  throw new Error(`مهمة صيانة غير معروفة: ${name}`);
+};
 
 /** إصدار Agora RTC Token قصير الصلاحية. App Certificate يبقى على السيرفر فقط. */
 exports.getAgoraMeetingToken = onCall(async (request) => {
