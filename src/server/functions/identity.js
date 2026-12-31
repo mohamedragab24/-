@@ -115,9 +115,23 @@ exports.adminDecideIdentity = onCall(async (request) => {
   if (!target) throw new HttpsError('invalid-argument', 'uid مطلوب');
   if (!approve && !reason) throw new HttpsError('invalid-argument', 'اكتب سبب الرفض');
   const at = new Date().toISOString();
+  // قرار محمد ٣١ ديسمبر ٢٠٢٦: التحقق هو الاعتماد — اعتماد الهوية بيخلي isProfileApproved = true
+  // تلقائيًا (مفيش خطوة اعتماد يدوية منفصلة). بنسجّل مين/إمتى/إزاي.
+  const before = (await db.collection('users').doc(target).get()).data() || {};
   await db.collection('users').doc(target).set(approve
-    ? { isVerified: true, verificationStatus: 'verified', verifiedAt: at, verificationRejectReason: FV.delete() }
-    : { isVerified: false, verificationStatus: 'rejected', verificationRejectReason: reason }, { merge: true });
+    ? {
+      isVerified: true, verificationStatus: 'verified', verifiedAt: at, verificationRejectReason: FV.delete(),
+      isProfileApproved: true, profileApprovedAt: at, profileApprovedAtMs: Date.now(),
+      profileApprovedBy: uid, profileApprovalSource: 'identity_verification',
+      profilePicturePending: before.pendingProfilePictureUrl ? true : before.profilePicturePending === true,
+    }
+    : { isVerified: false, verificationStatus: 'rejected', verificationRejectReason: reason, isProfileApproved: false }, { merge: true });
+  await db.collection('adminLogs').add({
+    action: approve ? 'approve_identity_and_profile' : 'reject_identity',
+    targetUserId: target, adminId: uid, reason,
+    profileApprovedAutomatically: approve === true,
+    timestamp: FV.serverTimestamp(),
+  }).catch(() => {});
   const notificationRef = db.collection('users').doc(target).collection('notifications').doc();
   const body = approve ? 'تقدر دلوقتي تنشئ مجموعات وتقدم عروض وترفع كورسات وتسحب أرباحك.' : `السبب: ${reason}. ارفع الوثائق من جديد.`;
   const notification = {

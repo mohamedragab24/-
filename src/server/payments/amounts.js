@@ -111,6 +111,34 @@ async function resolveCharge({ service, refId, uid, meta = {}, currency = 'EGP' 
     const listPrice = round2(c.price);
     if (!(listPrice > 0)) throw new AmountError('failed-precondition', 'سعر الكورس غير محدد');
 
+    // W-14 / عرض الصحاب: المبلغ بيحدده كود العرض على السيرفر — التطبيق مش بيبعت أي مبلغ.
+    const groupCode = String(meta?.groupCode || '').trim().toUpperCase();
+    if (groupCode) {
+      const gs = await db.collection('courseGroupCodes').doc(groupCode).get();
+      if (!gs.exists) throw new AmountError('not-found', 'كود العرض غير موجود');
+      const g = gs.data() || {};
+      if (String(g.courseId || '') !== id) throw new AmountError('failed-precondition', 'الكود مش للكورس ده');
+      const expired = Number(g.expiresAtMs || 0) > 0 && Date.now() > Number(g.expiresAtMs);
+      const maxUses = Number(g.maxUses || 0);
+      const usedCount = Number(g.usedCount || 0);
+      if (g.active !== true || expired) throw new AmountError('failed-precondition', 'العرض مش مفعّل');
+      if (maxUses > 0 && usedCount >= maxUses) throw new AmountError('failed-precondition', 'العرض استنفد عدد مراته');
+      const memberCount = Math.max(1, Number(meta?.memberCount || g.memberCount || 1));
+      const amount = round2(g.totalPrice);
+      if (!(amount > 0)) throw new AmountError('failed-precondition', 'سعر العرض غير محدد');
+      try {
+        // eslint-disable-next-line global-require
+        await require('../functions/course-pricing').assertFriendsPriceAtLeastFloor({ courseId: id, totalPrice: amount, memberCount });
+      } catch (e) {
+        throw new AmountError('failed-precondition', e?.message || 'إجمالي سعر العرض أقل من الحد الأدنى للشريحة');
+      }
+      return {
+        service: key, kind: 'group_course', refId: id, amount, currency,
+        title: `عرض صحاب — ${String(c.title || c.name || 'كورس')}`, description: '',
+        meta: { ...meta, groupCode, memberCount, unitPrice: round2(amount / memberCount), listPrice },
+      };
+    }
+
     // ===== #٤٤: كوبون بمبلغ ثابت على الكورسات — التحقق كله على السيرفر =====
     let amount = listPrice;
     let discountAmount = 0;

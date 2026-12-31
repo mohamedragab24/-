@@ -162,6 +162,31 @@ async function assertFriendsFloor(courseId, perStudentPrice, seats = 1) {
   return { ok: true, floor, perStudent: round2(price), seats: n, total, tier: { id: tier.id, gb: tier.gb, price: tier.price } };
 }
 
+/**
+ * W-14 / SHR-29: أرضية الفرد لعرض الصحاب حسب شريحة سعة الكورس.
+ * الاسم ده هو اللي ملف الأوامر بينص عليه، وassertFriendsFloor القديم بقى غلاف حواليه.
+ */
+async function friendsFloorForCourse(courseId) {
+  const content = await computeCourseContent(courseId);
+  const settings = await getSettings();
+  const tier = capacityTier(content.bytes, settings);
+  return { floor: Number(tier.friendsFloor || 0), tier, content };
+}
+
+/**
+ * W-14 / SHR-29: سعر الفرد = إجمالي سعر العرض ÷ عدد الطلاب، ولازم يكون >= أرضية الشريحة.
+ * الرسالة بالحرف كما في الملف: «إجمالي سعر العرض أقل من الحد الأدنى للشريحة».
+ */
+async function assertFriendsPriceAtLeastFloor({ courseId, totalPrice, memberCount } = {}) {
+  const { floor, tier } = await friendsFloorForCourse(courseId);
+  const n = Math.max(1, Number(memberCount) || 1);
+  const perMember = round2((Number(totalPrice) || 0) / n);
+  if (floor > 0 && perMember < floor) {
+    throw new HttpsError('failed-precondition', 'إجمالي سعر العرض أقل من الحد الأدنى للشريحة', { perMember, floor, tier: tier.id, gb: tier.gb });
+  }
+  return { ok: true, perMember, floor, tier: { id: tier.id, gb: tier.gb } };
+}
+
 /** يزامن عدّادات الكورس على المستند (كاش للواجهة) — يتنادى عند المراجعة/النشر. */
 async function syncCourseContentStats(courseId) {
   const content = await computeCourseContent(courseId);
@@ -180,7 +205,7 @@ exports.adminSetCoursePricing = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
   const d = request.data || {};
-  const tiers = (Array.isArray(d.tiers) ? d.tiers : []).map((t) => ({ id: String(t.id || `c${t.gb}`).slice(0, 20), gb: Number(t.gb), price: Number(t.price) })).filter((t) => t.gb > 0 && t.price > 0);
+  const tiers = (Array.isArray(d.tiers) ? d.tiers : []).map((t) => ({ id: String(t.id || `c${t.gb}`).slice(0, 20), gb: Number(t.gb), price: Number(t.price), friendsFloor: Number(t.friendsFloor || 0) })).filter((t) => t.gb > 0 && t.price > 0);
   if (!tiers.length) throw new HttpsError('invalid-argument', 'شرائح السعة غير صحيحة');
   const maxGb = Number(d.maxGb || Math.max(...tiers.map((t) => t.gb)));
   await db.collection('settings').doc('coursePricing').set({ tiers, maxGb, updatedAtMs: Date.now(), updatedBy: uid }, { merge: true });
@@ -189,7 +214,9 @@ exports.adminSetCoursePricing = onCall(async (request) => {
 });
 
 module.exports = Object.assign(exports, {
-  _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, assertFriendsFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
+  _coursePricing: { computeCourseContent, capacityTier, getSettings, assertCoursePriceAtLeastFloor, assertFriendsFloor, friendsFloorForCourse, assertFriendsPriceAtLeastFloor, syncCourseContentStats, DEFAULT_COURSE_PRICING },
+  friendsFloorForCourse,
+  assertFriendsPriceAtLeastFloor,
 });
 
 /**

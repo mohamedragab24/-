@@ -243,6 +243,20 @@ async function sendPurchaseNotification(uid, courseId, course) {
   }
 }
 
+/**
+ * W-14 / SHR-29: فحص أرضية عرض الصحاب من الواجهة — نفس الرسالة اللي السيرفر بيرفض بيها.
+ * data: { courseId, totalPrice, memberCount }
+ */
+exports.assertCourseGroupPrice = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
+  const courseId = optionalId(request.data?.courseId, 'courseId');
+  const totalPrice = Number(request.data?.totalPrice || 0);
+  const memberCount = Number(request.data?.memberCount || 0);
+  if (!courseId || !(memberCount > 0)) throw new HttpsError('invalid-argument', 'بيانات العرض ناقصة');
+  return require('./course-pricing').assertFriendsPriceAtLeastFloor({ courseId, totalPrice, memberCount });
+});
+
 /** Securely create a pending payment request for the current user. The actual purchase is completed only by the payment webhook. */
 /**
  * شراء كورس جاهز عبر باي موب (الوسيلة الوحيدة) — أو الدفع من رصيد المحفظة عبر payFromWallet.
@@ -1094,6 +1108,8 @@ Object.assign(exports, require('./direct-chat'));
 Object.assign(exports, require('./wallet-admin'));
 Object.assign(exports, require('./portfolio'));
 Object.assign(exports, require('./desktop-feed'));
+// W-14: عرض الصحاب (كود مجموعة) — دوال التطبيقات اللي كانت 404
+Object.assign(exports, require('./course-groups'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
