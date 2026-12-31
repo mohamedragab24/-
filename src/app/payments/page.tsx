@@ -28,6 +28,32 @@ const EARNING_STATE: Record<string, { label: string; cls: string }> = {
   claim: { label: "مطالبة", cls: "bg-red-100 text-red-700" },
 };
 
+/** SHR-43 — تقسيم «مستحقاتي»: محجوزة / متاحة / مصروفة / مطالبة (سالبة لو خصم). */
+const EARNING_GROUPS: { key: "held" | "available" | "paid_out" | "claim"; title: string }[] = [
+  { key: "held", title: "محجوزة" },
+  { key: "available", title: "متاحة" },
+  { key: "paid_out", title: "مصروفة" },
+  { key: "claim", title: "مطالبة" },
+];
+
+/**
+ * بيرجّع المجموعات الأربعة. لو السيرفر بعت إجماليات لكل حالة (byState) بنستخدمها زي ما هي،
+ * وإلا بنفلتر سطور getMyLedgers بالحالة — السطور نفسها جاية من السيرفر، مفيش أي رقم مخزّن.
+ */
+function buildEarningGroups(earnings: any) {
+  const flat: any[] = earnings?.items || [...(earnings?.settled?.items || []), ...(earnings?.pending?.items || [])];
+  return EARNING_GROUPS.map((g) => {
+    const bucket = earnings?.byState?.[g.key];
+    if (bucket) return { ...g, total: Number(bucket.total || 0), items: bucket.items || [] };
+    const items = flat.filter((e: any) => {
+      const st = String(e.state || "").toLowerCase();
+      if (g.key === "claim") return st === "claim" || String(e.kind || "") === "claim";
+      return st === g.key;
+    });
+    return { ...g, total: items.reduce((a: number, e: any) => a + Number(e.amount || 0), 0), items };
+  });
+}
+
 function Empty({ text }: { text: string }) {
   return <p className="py-10 text-center font-black text-zinc-400">{text}</p>;
 }
@@ -131,7 +157,7 @@ function PaymentsContent() {
   if (err) return <div className="p-16 text-center font-black text-red-600">{err}</div>;
 
   const payments = data?.payments || { settled: { items: [], total: 0 }, pending: { items: [], total: 0 }, refunded: { items: [], total: 0 } };
-  const earnings = data?.earnings || { settled: { items: [], total: 0 }, pending: { items: [], total: 0 } };
+  const earnings = data?.earnings || { settled: { items: [], total: 0 }, pending: { items: [], total: 0 }, items: [] };
 
   return (
     <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8 mb-20" dir="rtl">
@@ -148,15 +174,18 @@ function PaymentsContent() {
         <div className="space-y-6">
           <Section title="خالصة" total={payments.settled?.total || 0}><PaymentsTable items={payments.settled?.items || []} /></Section>
           <Section title="معلقة" total={payments.pending?.total || 0}><PaymentsTable items={payments.pending?.items || []} /></Section>
-          {(payments.refunded?.items || []).length > 0 && (
-            <Section title="مستردة" total={payments.refunded?.total || 0}><PaymentsTable items={payments.refunded?.items || []} /></Section>
-          )}
+          <Section title="مستردة" total={payments.refunded?.total || 0}><PaymentsTable items={payments.refunded?.items || []} /></Section>
           <Button asChild variant="outline" className="rounded-2xl font-black text-lg px-8"><Link href="/account/payments">عمليات الدفع الخاصة بي</Link></Button>
         </div>
       ) : (
         <div className="space-y-6">
-          <Section title="خالصة" total={earnings.settled?.total || 0}><EarningsTable items={earnings.settled?.items || []} /></Section>
-          <Section title="معلقة" total={earnings.pending?.total || 0}><EarningsTable items={earnings.pending?.items || []} /></Section>
+          {buildEarningGroups(earnings).map((g) =>
+            g.key === "claim" && !g.items.length && !g.total ? null : (
+              <Section key={g.key} title={g.title} total={g.total}>
+                <EarningsTable items={g.items} />
+              </Section>
+            )
+          )}
           <Button asChild variant="outline" className="rounded-2xl font-black text-lg px-8"><Link href="/account/withdrawals">عمليات السحب الخاصة بي</Link></Button>
         </div>
       )}
