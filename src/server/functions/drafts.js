@@ -189,3 +189,29 @@ exports.withdrawOffer = onCall(async (request) => {
 });
 
 module.exports = Object.assign(exports, { _drafts: { MIN_PRICE } });
+
+/**
+ * إنشاء استفهام في خطوة واحدة (التطبيقات بتنادي الاسم ده — كان 404).
+ * data: { ...حقول الاستفهام، categoryGroupId?, categoryOptionId?, categoryOtherText?, draft? }
+ * التصنيف بيتحقق منه قبل أي كتابة. draft=true ⇒ مسودة، وإلا ⇒ pending_approval للمراجعة.
+ */
+exports.createIstifhamRequest = onCall(async (request) => {
+  const uid = reqUid(request);
+  const fields = cleanFields(request.data?.fields ?? request.data);
+  const cat = categories.categoryFields({ ...(request.data || {}), ...(fields || {}) }, { label: 'تصنيف الاستفهام' });
+  if (cat) Object.assign(fields, cat);
+  const price = Number(fields.amount);
+  if (!Number.isFinite(price) || price < MIN_PRICE) throw new HttpsError('invalid-argument', `السعر لا يقل عن ${MIN_PRICE} جنيه`);
+  const title = String(fields.title || '').trim();
+  if (title.length < 3) throw new HttpsError('invalid-argument', 'اكتب عنوان الاستفهام');
+  const me = await meOf(uid);
+  const status = request.data?.draft === true ? 'draft' : 'pending_approval';
+  const now = Date.now();
+  const ref = db.collection('istifhams').doc();
+  await ref.set({
+    ...fields, title, amount: price, originalAmount: price, status,
+    mustafhemId: uid, mustafhemName: String(me.name || me.fullName || 'مستخدم'),
+    createdAt: FV.serverTimestamp(), createdAtMs: now, updatedAtMs: now, updatedAt: FV.serverTimestamp(),
+  });
+  return { ok: true, requestId: ref.id, id: ref.id, status };
+});

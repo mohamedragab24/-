@@ -124,18 +124,18 @@ exports.desktopFeed = onCall(async (request) => {
     return { ok: true, section, courses: rows, items: rows, count: rows.length };
   }
   if (section === 'groups') {
-    const rows = await groupsList();
+    const rows = byCategory(await groupsList(), (g) => g);
     return { ok: true, section, groups: rows, items: rows, count: rows.length };
   }
   if (section === 'istifhams' || section === 'myRequests') {
-    const rows = await istifhamsList('mustafhemId');
+    const rows = byCategory(await istifhamsList('mustafhemId'), (r) => r);
     return { ok: true, section, istifhams: rows, myRequests: rows, items: rows, count: rows.length };
   }
   if (section === 'openRequests') {
-    const rows = await safe(async () => {
+    const rows = byCategory(await safe(async () => {
       const snap = await db.collection('istifhams').where('status', '==', 'open').limit(100).get();
       return snap.docs.map(istifhamItem);
-    }, []);
+    }, []), (r) => r);
     return { ok: true, section, openRequests: rows, items: rows, count: rows.length };
   }
   if (section === 'myOffers') {

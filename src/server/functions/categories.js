@@ -90,7 +90,7 @@ function normalizeCategoryInput(data) {
   const d = data || {};
   let groupId = String(d.categoryGroupId || '').trim();
   let optionId = String(d.categoryOptionId || '').trim();
-  const otherText = String(d.categoryOtherText || d.categoryCustom || '').trim().slice(0, 120);
+  const otherText = String(d.categoryOtherText || d.categoryOther || d.categoryCustom || '').trim().slice(0, 120);
   // دعم الأسماء القديمة اللي كانت مستخدمة في الاستفهامات والكورسات
   if (!groupId && !optionId) {
     const legacy = String(d.categoryOpt || d.category || '').trim();
