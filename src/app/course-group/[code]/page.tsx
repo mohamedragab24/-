@@ -22,15 +22,13 @@ type Preview = {
   ok: boolean;
   code: string;
   courseId: string;
-  courseTitle: string;
-  coursePrice: number;
-  courseCoverUrl: string;
   memberCount: number;
   totalPrice: number;
-  perMember: number;
-  floor: number;
-  seatsLeft: number | null;
-  usedCount: number;
+  unitPrice: number;
+  individualTotal: number;
+  savings: number;
+  stillCheaper: boolean;
+  usesCount: number;
   maxUses: number;
   expiresAtMs: number;
   note: string;
@@ -64,9 +62,10 @@ export default function CourseGroupOfferPage() {
     if (initial) void check(initial);
   }, [initial, check]);
 
-  // بعض الأكواد القديمة اتكتبت من غير perMember — بنحسبه من الإجمالي ÷ العدد (نفس معادلة السيرفر)
-  const perMember = data ? (Number(data.perMember) > 0 ? Number(data.perMember) : (Number(data.memberCount) > 0 ? Math.round((Number(data.totalPrice) / Number(data.memberCount)) * 100) / 100 : 0)) : 0;
-  const saving = data && data.coursePrice > 0 && perMember > 0 ? Math.round((data.coursePrice - perMember) * 100) / 100 : 0;
+  // سعر الفرد من السيرفر (unitPrice)، ولو ناقص بنحسبه من الإجمالي ÷ العدد (نفس معادلة السيرفر)
+  const perMember = data ? (Number(data.unitPrice) > 0 ? Number(data.unitPrice) : (Number(data.memberCount) > 0 ? Math.round((Number(data.totalPrice) / Number(data.memberCount)) * 100) / 100 : 0)) : 0;
+  const saving = Number(data?.savings || 0);
+  const individualTotal = Number(data?.individualTotal || 0);
 
   return (
     <div className="p-6 md:p-10 max-w-3xl mx-auto space-y-6 mb-20" dir="rtl">
@@ -99,13 +98,9 @@ export default function CourseGroupOfferPage() {
 
       {data && data.ok && (
         <Card className="rounded-3xl border-2 overflow-hidden">
-          {data.courseCoverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={data.courseCoverUrl} alt={data.courseTitle} className="w-full h-48 object-cover" />
-          ) : null}
           <CardContent className="p-5 space-y-4">
             <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h2 className="text-2xl font-black">{data.courseTitle || "كورس"}</h2>
+              <h2 className="text-2xl font-black">كورس</h2>
               <Badge className="bg-emerald-100 text-emerald-700 font-black flex items-center gap-1"><CheckCircle2 size={14} /> عرض شغال</Badge>
             </div>
 
@@ -123,12 +118,17 @@ export default function CourseGroupOfferPage() {
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2 text-sm font-bold text-zinc-700">
-              {data.coursePrice > 0 && <p>سعر الكورس الأصلي: {egp(data.coursePrice)}</p>}
-              {Number(data.maxUses) > 0 && data.seatsLeft !== null && <p>الأماكن المتبقية: {data.seatsLeft}</p>}
+              {individualTotal > 0 && <p>لو كل واحد اشترى لوحده: {egp(individualTotal)}</p>}
+              <p>الاستخدامات: {Number(data.usesCount || 0)}{Number(data.maxUses) > 0 ? ` من ${data.maxUses}` : " (بدون حد)"}</p>
               <p className="flex items-center gap-1"><Clock size={14} /> ينتهي: {dateAr(data.expiresAtMs)}</p>
               {data.note && <p className="sm:col-span-2">ملاحظة المفهم: {data.note}</p>}
             </div>
 
+            {!data.stillCheaper && (
+              <p className="rounded-2xl bg-orange-50 border-2 border-orange-200 p-4 text-sm font-black text-orange-800">
+                العرض ده مش أوفر من إن كل طالب يشتري الكورس لوحده — راجع السعر قبل ما تعتمد عليه.
+              </p>
+            )}
             <p className="rounded-2xl bg-amber-50 border-2 border-amber-200 p-4 text-sm font-black text-amber-800">
               الشراء الجماعي على الويب لسه مش متفعّل. العرض ده معاينة للسعر والشروط، والدفع هيتفتح لما بوابة الدفع الخاصة بالعرض تتحدد.
             </p>
@@ -143,7 +143,7 @@ export default function CourseGroupOfferPage() {
           <CardContent className="p-5 space-y-2">
             <p className="font-black text-lg">العرض مش متاح</p>
             <p className="font-bold text-zinc-600">{data.reason || "الكود مش مفعّل حاليًا"}</p>
-            {data.courseTitle && <p className="text-sm font-bold text-zinc-500">الكورس: {data.courseTitle}</p>}
+
           </CardContent>
         </Card>
       )}

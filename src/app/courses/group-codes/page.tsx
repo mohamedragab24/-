@@ -2,8 +2,11 @@
 
 /**
  * عرض الصحاب — أكواد المفهم لكورساته.
- * الدوال: createCourseGroupCode · listCourseGroupCodes · setCourseGroupCodeActive
- * القاعدة: سعر الفرد = إجمالي العرض ÷ عدد الطلاب، ولازم يكون >= أرضية شريحة سعة الكورس (السيرفر بيرفض غير كده).
+ * الدوال (العقد الحالي على السيرفر):
+ *   createCourseGroupCode({ courseId, memberCount, totalPrice, code?, expiresInDays?, maxUses?, note? })
+ *   listCourseGroupCodes({ courseId })  ← الكورس إلزامي، بترجّع { ok, unitPrice, codes[] }
+ *   setCourseGroupCodeActive({ code, active }) → { active }
+ * كل سطر كود فيه: unitPrice (سعر الفرد) · totalPrice · savings · usesCount/maxUses · active/expired/exhausted.
  * مفيش أي جزء دفع هنا — الشراء الجماعي بيتفتح لما بوابة الدفع تتحدد.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -24,17 +27,18 @@ const dateAr = (ms: number) => (ms ? new Date(ms).toLocaleDateString("ar-EG", { 
 type CodeRow = {
   code: string;
   courseId: string;
-  courseTitle: string;
   memberCount: number;
   totalPrice: number;
-  perMember: number;
-  floor: number;
+  unitPrice: number;
+  individualTotal: number;
+  savings: number;
   active: boolean;
   expired: boolean;
   exhausted: boolean;
-  seatsLeft: number | null;
+  stillCheaper: boolean;
+  usesCount: number;
   maxUses: number;
-  usedCount: number;
+  createdAtMs: number;
   expiresAtMs: number;
   note: string;
 };
@@ -49,14 +53,16 @@ function stateOf(r: CodeRow) {
 export default function CourseGroupCodesPage() {
   const { user, isUserLoading } = useUser();
   const [courses, setCourses] = useState<any[]>([]);
+  const [courseId, setCourseId] = useState("");
   const [rows, setRows] = useState<CodeRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [unitPrice, setUnitPrice] = useState(0);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [loadingCodes, setLoadingCodes] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState("");
 
-  const [courseId, setCourseId] = useState("");
   const [memberCount, setMemberCount] = useState(2);
   const [totalPrice, setTotalPrice] = useState(0);
   const [expiresInDays, setExpiresInDays] = useState(30);
@@ -65,28 +71,33 @@ export default function CourseGroupCodesPage() {
 
   const perMember = useMemo(() => (memberCount > 0 ? Math.round((totalPrice / memberCount) * 100) / 100 : 0), [totalPrice, memberCount]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    if (isUserLoading) return;
+    if (!user) { setLoadingCourses(false); return; }
+    let alive = true;
+    listInstructorCourses()
+      .then((mine) => { if (!alive) return; setCourses(Array.isArray(mine) ? mine : []); })
+      .catch((e: any) => { if (alive) setErr(fnErrorMessage(e)); })
+      .finally(() => { if (alive) setLoadingCourses(false); });
+    return () => { alive = false; };
+  }, [isUserLoading, user]);
+
+  const loadCodes = useCallback(async (id: string) => {
+    if (!id) { setRows([]); setUnitPrice(0); return; }
+    setLoadingCodes(true); setErr("");
     try {
-      const [mine, list] = await Promise.all([
-        listInstructorCourses().catch(() => []),
-        callGroupFn<{ rows: CodeRow[] }>("listCourseGroupCodes", { includeInactive: true }),
-      ]);
-      setCourses(Array.isArray(mine) ? mine : []);
-      setRows(Array.isArray(list?.rows) ? list.rows : []);
-      setErr("");
+      const r = await callGroupFn<{ codes: CodeRow[]; unitPrice: number }>("listCourseGroupCodes", { courseId: id });
+      setRows(Array.isArray(r?.codes) ? r.codes : []);
+      setUnitPrice(Number(r?.unitPrice || 0));
     } catch (e: any) {
       setErr(fnErrorMessage(e));
+      setRows([]);
     } finally {
-      setLoading(false);
+      setLoadingCodes(false);
     }
   }, []);
 
-  useEffect(() => {
-    if (isUserLoading) return;
-    if (!user) { setLoading(false); return; }
-    void load();
-  }, [isUserLoading, user, load]);
+  useEffect(() => { void loadCodes(courseId); }, [courseId, loadCodes]);
 
   const create = async () => {
     if (!courseId) { setErr("اختار الكورس الأول"); return; }
@@ -99,7 +110,7 @@ export default function CourseGroupCodesPage() {
       });
       setNotice(`تم إنشاء الكود ${r?.code || ""} — سعر الفرد ${egp(perMember)}.`);
       setNote("");
-      await load();
+      await loadCodes(courseId);
     } catch (e: any) {
       setErr(fnErrorMessage(e));
     } finally {
@@ -111,7 +122,7 @@ export default function CourseGroupCodesPage() {
     setBusy(r.code); setErr(""); setNotice("");
     try {
       await callGroupFn("setCourseGroupCodeActive", { code: r.code, active: !r.active });
-      await load();
+      await loadCodes(courseId);
     } catch (e: any) {
       setErr(fnErrorMessage(e));
     } finally {
@@ -154,22 +165,25 @@ export default function CourseGroupCodesPage() {
 
       <Card className="rounded-3xl border-2">
         <CardContent className="p-5 space-y-4">
+          <div className="space-y-2">
+            <Label className="font-black">الكورس</Label>
+            <select
+              value={courseId}
+              onChange={(e) => setCourseId(e.target.value)}
+              className="h-12 w-full rounded-xl border-2 px-3 font-bold bg-white"
+            >
+              <option value="">{loadingCourses ? "جاري تحميل كورساتك..." : "اختار كورس من كورساتك"}</option>
+              {courses.map((c: any) => (
+                <option key={c.id} value={c.id}>{c.title || c.name || c.id}</option>
+              ))}
+            </select>
+            {!loadingCourses && !courses.length && (
+              <p className="text-xs font-bold text-zinc-500">مفيش كورسات ليك لسه — أنشئ كورس الأول من <Link href="/courses" className="text-primary underline">صفحة الكورسات</Link>.</p>
+            )}
+          </div>
+
           <h2 className="text-xl font-black">إنشاء كود جديد</h2>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label className="font-black">الكورس</Label>
-              <select
-                value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
-                className="h-12 w-full rounded-xl border-2 px-3 font-bold bg-white"
-              >
-                <option value="">اختار كورس من كورساتك</option>
-                {courses.map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.title || c.name || c.id}</option>
-                ))}
-              </select>
-              {!courses.length && <p className="text-xs font-bold text-zinc-500">مفيش كورسات ليك لسه — أنشئ كورس الأول من صفحة الكورسات.</p>}
-            </div>
             <div className="space-y-2">
               <Label className="font-black">عدد الطلاب في العرض</Label>
               <Input type="number" min={1} value={memberCount} onChange={(e) => setMemberCount(Math.max(1, Number(e.target.value) || 1))} className="h-12 rounded-xl font-bold font-mono" />
@@ -187,23 +201,28 @@ export default function CourseGroupCodesPage() {
               <Label className="font-black">أقصى عدد مرات استخدام (٠ = بدون حد)</Label>
               <Input type="number" min={0} value={maxUses} onChange={(e) => setMaxUses(Math.max(0, Number(e.target.value) || 0))} className="h-12 rounded-xl font-bold font-mono" />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 md:col-span-2">
               <Label className="font-black">ملاحظة للطلاب (اختياري)</Label>
               <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="مثال: عرض لطلاب الدفعة الأولى" className="h-12 rounded-xl font-bold" />
             </div>
           </div>
-          <Button onClick={() => void create()} disabled={busy === "create"} className="rounded-2xl font-black px-8">
+          <Button onClick={() => void create()} disabled={busy === "create" || !courseId} className="rounded-2xl font-black px-8">
             {busy === "create" ? <Loader2 className="animate-spin" size={18} /> : "إنشاء الكود"}
           </Button>
         </CardContent>
       </Card>
 
       <div className="space-y-4">
-        <h2 className="text-xl font-black">أكوادي ({rows.length})</h2>
-        {loading ? (
+        <h2 className="text-xl font-black">
+          أكواد الكورس ({rows.length})
+          {unitPrice > 0 && <span className="text-sm font-bold text-zinc-500"> · سعر الفرد المعتمد: {egp(unitPrice)}</span>}
+        </h2>
+        {!courseId ? (
+          <p className="p-10 text-center font-black text-zinc-400">اختار كورس من فوق عشان تشوف أكواده.</p>
+        ) : loadingCodes ? (
           <p className="p-10 text-center font-black flex items-center justify-center gap-2"><Loader2 className="animate-spin" /> جاري التحميل...</p>
         ) : !rows.length ? (
-          <p className="p-10 text-center font-black text-zinc-400">مفيش أكواد لسه — أنشئ أول كود من فوق.</p>
+          <p className="p-10 text-center font-black text-zinc-400">مفيش أكواد للكورس ده لسه.</p>
         ) : (
           <div className="space-y-3">
             {rows.map((r) => {
@@ -217,8 +236,9 @@ export default function CourseGroupCodesPage() {
                         <p className="font-black text-lg flex items-center gap-2">
                           <span className="font-mono tracking-widest">{r.code}</span>
                           <Badge className={`${st.cls} font-black`}>{st.label}</Badge>
+                          {!r.stillCheaper && !r.expired && <Badge className="bg-orange-100 text-orange-800 font-black">مش أوفر من الفردي</Badge>}
                         </p>
-                        <p className="text-sm font-bold text-zinc-600">{r.courseTitle || r.courseId}</p>
+                        <p className="text-sm font-bold text-zinc-600">{r.memberCount} طالب · {egp(r.totalPrice)} إجمالي · {egp(r.unitPrice)} للفرد</p>
                       </div>
                       <div className="flex gap-2 flex-wrap">
                         <Button variant="outline" className="rounded-xl font-black" onClick={() => void copy(r.code, r.code)}>
@@ -237,14 +257,14 @@ export default function CourseGroupCodesPage() {
                         </Button>
                       </div>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm font-bold text-zinc-700">
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-sm font-bold text-zinc-700">
                       <p className="flex items-center gap-1"><Users size={15} /> الطلاب: {r.memberCount}</p>
                       <p>الإجمالي: {egp(r.totalPrice)}</p>
-                      <p>سعر الفرد: {egp(Number(r.perMember) > 0 ? r.perMember : (Number(r.memberCount) > 0 ? Number(r.totalPrice) / Number(r.memberCount) : 0))}</p>
-                      <p>أرضية الشريحة: {egp(r.floor)}</p>
+                      <p>سعر الفرد: {egp(r.unitPrice)}</p>
+                      <p>الفردي لو كل واحد اشترى لوحده: {egp(r.individualTotal)}</p>
+                      <p>التوفير: {egp(r.savings)}</p>
                       <p>ينتهي: {dateAr(r.expiresAtMs)}</p>
-                      <p>الاستخدام: {r.usedCount}{r.maxUses ? ` من ${r.maxUses}` : " (بدون حد)"}</p>
-                      {Number(r.maxUses) > 0 && r.seatsLeft !== null && <p>المتبقي: {r.seatsLeft}</p>}
+                      <p>الاستخدام: {r.usesCount}{r.maxUses ? ` من ${r.maxUses}` : " (بدون حد)"}</p>
                       {r.note && <p className="sm:col-span-2">ملاحظة: {r.note}</p>}
                     </div>
                   </CardContent>
