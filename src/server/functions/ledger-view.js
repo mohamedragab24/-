@@ -269,7 +269,35 @@ async function buildWithdrawals(uid) {
 exports.getMyLedgers = onCall(async (request) => {
   const uid = requireUid(request);
   const [payments, earnings, withdrawals, balance] = await Promise.all([buildPayments(uid), buildEarnings(uid), buildWithdrawals(uid), walletBalance(uid)]);
-  return { ok: true, currency: 'EGP', wallet: { balance, currency: 'EGP' }, payments, earnings, withdrawals };
+  // إجماليات لكل حالة — الواجهة مش بتجمع في المتصفح
+  const bucket = (items) => ({ items, total: round2(items.reduce((a, r) => a + Number(r.amount || 0), 0)) });
+  const earnItems = [...earnings.settled.items, ...earnings.pending.items];
+  const g = { held: [], available: [], paid_out: [], claim: [] };
+  for (const it of earnItems) {
+    const st = String(it.state || '');
+    if (st === 'claim') g.claim.push(it);
+    else if (st === 'paid_out') g.paid_out.push(it);
+    else if (st === 'available' || st === 'settled') g.available.push(it);
+    else g.held.push(it);
+  }
+  const payItems = [...payments.settled.items, ...payments.pending.items, ...payments.refunded.items];
+  return {
+    ok: true, currency: 'EGP', wallet: { balance, currency: 'EGP' },
+    payments: {
+      ...payments,
+      byState: {
+        pending: bucket(payments.pending.items),
+        settled: bucket(payments.settled.items),
+        refunded: bucket(payments.refunded.items),
+        rejected: bucket(payItems.filter((i) => String(i.state || i.status || '') === 'rejected')),
+      },
+    },
+    earnings: {
+      ...earnings,
+      byState: { held: bucket(g.held), available: bucket(g.available), paid_out: bucket(g.paid_out), claim: bucket(g.claim) },
+    },
+    withdrawals,
+  };
 });
 
 /** العقد القديم: قوايم مسطّحة {payments, earnings, withdrawals} — نفس البيانات بنفس الحساب. */

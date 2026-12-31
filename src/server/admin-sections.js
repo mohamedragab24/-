@@ -32,7 +32,7 @@ const SECTIONS = {
   finance: {
     label: 'المالية والمستحقات والكوبونات',
     functions: [
-      'adminAdjustWallet', 'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
+      'adminCheckTransactionStatus', 'adminCompletePayout', 'adminCompleteRefund',
       'adminDecideRefund', 'adminDeleteGateway', 'adminListPendingPayments', 'adminRejectPayout',
       'adminReviewPayment', 'adminSaveGateway',
       'adminGetGroupPricing', 'adminSetGroupPricing',
@@ -93,6 +93,7 @@ const NAV = [
   ] },
   { id: 'orders', title: SECTIONS.orders.label, items: [
     { label: 'كافة الاستفهامات', href: '/admin/all-requests', section: 'orders' },
+    { label: 'الطلبات المكتملة', href: '/admin/completed-orders', section: 'orders' },
     { label: 'الاستفهامات المعلقة', href: '/admin/pending-requests', section: 'orders' },
     { label: 'المجموعات والفواتير', href: '/admin/groups', section: 'orders' },
     { label: 'المحادثات المباشرة', href: '/admin/direct-chats', section: 'orders' },

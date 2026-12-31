@@ -158,4 +158,27 @@ exports.withdrawCourseForReview = onCall(async (request) => {
   return { ok: true, courseId: id, status: 'draft', isPublished: false };
 });
 
+/** SHR-38 (W-15): سحب العرض بعد الإرسال وقبل القبول — من السيرفر. */
+exports.withdrawOffer = onCall(async (request) => {
+  const uid = reqUid(request);
+  const requestId = String(request.data?.requestId || '').trim();
+  const offerId = String(request.data?.offerId || '').trim();
+  if (!requestId || !offerId) throw new HttpsError('invalid-argument', 'الاستفهام والعرض مطلوبين');
+  const iRef = db.collection('istifhams').doc(requestId);
+  const oRef = iRef.collection('offers').doc(offerId);
+  const oSnap = await oRef.get();
+  if (!oSnap.exists) throw new HttpsError('not-found', 'العرض غير موجود');
+  const o = oSnap.data() || {};
+  if (String(o.mufhemId || '') !== uid) throw new HttpsError('permission-denied', 'العرض مش بتاعك');
+  const st = String(o.status || 'pending');
+  if (['accepted', 'paid', 'completed'].includes(st)) throw new HttpsError('failed-precondition', 'مينفعش تسحب عرض مقبول أو مدفوع');
+  const now = Date.now();
+  await oRef.update({ status: 'withdrawn', withdrawnAtMs: now, withdrawnAt: FV.serverTimestamp() });
+  const i = (await iRef.get()).data() || {};
+  if (String(i.acceptedOfferId || '') === offerId) {
+    await iRef.set({ acceptedOfferId: FV.delete(), acceptedAt: FV.delete(), acceptedAtMs: FV.delete() }, { merge: true });
+  }
+  return { ok: true, offerId, status: 'withdrawn' };
+});
+
 module.exports = Object.assign(exports, { _drafts: { MIN_PRICE } });

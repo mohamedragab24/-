@@ -38,12 +38,17 @@ import { useToast } from "@/hooks/use-toast";
 import { syncPublicProfile } from "@/lib/public-profile";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { updateDocumentNonBlocking, addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
+import { updateDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 export default function AdminApprovals() {
   const { user } = useUser();
   const firestore = useFirestore();
   const { toast } = useToast();
+  // N8: إشعار المستخدم بيتكتب من دالة السيرفر notifyUser (قاعدة notifications بتمنع الإنشاء من المتصفح)
+  const notify = (uid: string, title: string, body: string, type: string) => {
+    if (!uid) return;
+    httpsCallable(getFunctions(), "notifyUser")({ uid, title, body, type }).catch(() => {});
+  };
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedIstifham, setSelectedIstifham] = useState<any>(null);
 
@@ -90,14 +95,7 @@ export default function AdminApprovals() {
       profilePictureUrl: u.pendingProfilePictureUrl,
     });
 
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: u.id,
-      title: "تم اعتماد صورتك الشخصية!",
-      message: "تهانينا، تم مراجعة صورتك الشخصية واعتمادها بنجاح في فهمت.",
-      type: "approval",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
+    notify(u.id, "تم اعتماد صورتك الشخصية", "صورتك الشخصية اتعتمدت وظهرت في حسابك.", "approval");
 
     toast({ title: "تم الاعتماد", description: "تم تفعيل الصورة الشخصية بنجاح." });
     setSelectedUser(null);
@@ -120,14 +118,7 @@ export default function AdminApprovals() {
       profilePictureRejectReason: reason
     });
 
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: u.id,
-      title: "تم رفض الصورة الشخصية",
-      message: `تم رفض صورتك الشخصية. السبب: ${reason}. ستبقى الصورة الافتراضية حتى ترفع صورة مطابقة للشروط.`,
-      type: "rejection",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
+    notify(u.id, "تم رفض الصورة الشخصية", `السبب: ${reason}. ارفع صورة مطابقة للشروط.`, "rejection");
 
     toast({ variant: "destructive", title: "تم الرفض", description: "تم رفض الصورة وإبلاغ المستخدم." });
     setSelectedUser(null);
@@ -141,14 +132,7 @@ export default function AdminApprovals() {
       approvedAt: new Date().toISOString()
     });
 
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: ist.mustafhemId,
-      title: "تم نشر استفهامك!",
-      message: `تمت الموافقة على استفهامك: "${ist.title}" وهو متاح الآن للمفهمين.`,
-      type: "approval",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
+    notify(ist.mustafhemId, "تم نشر استفهامك", `استفهامك "${ist.title}" متاح دلوقتي للمفهمين.`, "approval");
 
     toast({ title: "تم النشر", description: "الاستفهام متاح الآن للجميع." });
     setSelectedIstifham(null);
@@ -159,14 +143,7 @@ export default function AdminApprovals() {
     const istRef = doc(firestore, "istifhams", ist.id);
     updateDocumentNonBlocking(istRef, { status: "canceled" });
 
-    addDocumentNonBlocking(collection(firestore, "notifications"), {
-      userId: ist.mustafhemId,
-      title: "تم رفض الاستفهام",
-      message: "عذراً، لم تتم الموافقة على نشر طلبك لمخالفته شروط المحتوى في فهمت.",
-      type: "rejection",
-      read: false,
-      createdAt: new Date().toISOString()
-    });
+    notify(ist.mustafhemId, "تم رفض الاستفهام", "الطلب مش مطابق لشروط المحتوى في فهمت.", "rejection");
 
     toast({ variant: "destructive", title: "تم الرفض", description: "تم إلغاء طلب الاستفهام." });
     setSelectedIstifham(null);

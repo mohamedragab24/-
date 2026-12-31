@@ -1,7 +1,8 @@
 "use client";
 
-import { Firestore, addDoc, collection, doc } from "firebase/firestore";
+import { Firestore, doc } from "firebase/firestore";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
+import { getFunctions, httpsCallable } from "@/lib/fn-client";
 
 /** هوية المسؤول الحالي لاستخدامها عند تسجيل الإجراءات الإدارية. */
 export function useAdminActor(): { uid: string | null; fullName: string | null; email: string | null } {
@@ -37,17 +38,17 @@ export async function logAdminActivity(
     amount?: number;
   }
 ) {
+  // N6: adminLogs create ممنوع من المتصفح — السجل بيتكتب من دالة adminLogAction
   if (!firestore) return;
+  const details = [entry.details, entry.targetUserName ? `الحساب: ${entry.targetUserName}` : "",
+    entry.amount != null ? `المبلغ: ${entry.amount}` : "", actor?.email ? `المنفّذ: ${actor.email}` : ""]
+    .filter(Boolean).join(" · ");
   try {
-    await addDoc(collection(firestore, "adminLogs"), {
+    await httpsCallable(getFunctions(), "adminLogAction")({
       action: entry.action,
-      targetUserId: entry.targetUserId || null,
-      targetUserName: entry.targetUserName || null,
-      details: entry.details || null,
-      amount: entry.amount ?? null,
-      adminId: actor?.uid || null,
-      adminName: actor?.fullName || actor?.email || "مسؤول",
-      timestamp: new Date().toISOString(),
+      targetType: entry.targetUserId ? "user" : "ui",
+      targetId: entry.targetUserId || null,
+      details,
     });
   } catch (e) {
     // التسجيل لا يوقف العملية الأساسية

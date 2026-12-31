@@ -14,8 +14,9 @@ const { onCall, HttpsError } = require('./shim').https;
 const { db, FV, DAY, HOUR, round2, toMs, isAdminUid, notifyUser, legal, sessionEndedAtMs } = require('./session-shared');
 
 const TYPES = ['quality', 'absence', 'technical'];
-const WINDOW_HOURS = { quality: 24, absence: 24 };
-const WINDOW_DAYS = { technical: 30 };
+// SHR-10: الغياب نافذته 30 يوم زي technical، والجودة 24 ساعة
+const WINDOW_HOURS = { quality: 24 };
+const WINDOW_DAYS = { technical: 30, absence: 30 };
 
 const reqUid = (request) => {
   const uid = request.auth?.uid;
@@ -28,6 +29,7 @@ const refNumber = () => `SC-${Date.now().toString(36).toUpperCase()}-${Math.rand
 async function windowFor(type) {
   const cfg = await legal();
   if (type === 'technical') return (WINDOW_DAYS.technical) * DAY;
+  if (type === 'absence') return (WINDOW_DAYS.absence || 30) * DAY;
   return (Number(cfg.sessionComplaintWindowHours || 24) || WINDOW_HOURS[type] || 24) * HOUR;
 }
 

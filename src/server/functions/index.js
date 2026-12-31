@@ -1,6 +1,8 @@
 const { onCall, HttpsError } = require('./shim').https;
 const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('./shim').firestore;
 const admin = require("firebase-admin");
+// P0: السطر ده اتشال بالغلط في دمج 47f0231 — كل دوال index.js كانت بترمي "db is not defined"
+const db = admin.firestore();
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { presignedUrl, putObject } = require('./r2');
@@ -249,6 +251,7 @@ async function sendPurchaseNotification(uid, courseId, course) {
 exports.purchaseCourse = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
+  await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
   const courseId = String(request.data?.courseId || '').trim();
   if (!courseId) throw new HttpsError('invalid-argument', 'معرف الكورس غير صحيح');
 
@@ -728,7 +731,7 @@ exports.onIstifhamScheduled = onDocumentUpdated('istifhams/{requestId}', async (
 });
 
 /** Runs every minute and delivers due scheduled notifications. */
-exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule('every 1 minutes', async () => {
+async function runDispatchScheduledNotifications() {
   const now = admin.firestore.Timestamp.now();
   const snap = await db.collection('scheduledNotifications').where('status', '==', 'pending').where('sendAt', '<=', now).limit(20).get();
   for (const doc of snap.docs) {
@@ -775,10 +778,11 @@ exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule(
     const finalStatus = failed > 0 && inAppCount === 0 && sent === 0 ? 'failed' : failed > 0 ? 'partial' : 'sent';
     await doc.ref.update({ status: finalStatus, sentCount: sent, inAppCount, failedCount: failed, lastError: lastError || '', attemptedAt: admin.firestore.FieldValue.serverTimestamp(), sentAt: admin.firestore.FieldValue.serverTimestamp() });
   }
-});
+  return { processed: snap.size };
+}
 
 /** Automatically restore users whose temporary ban has expired. */
-exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minutes', async () => {
+async function runExpireUserBans() {
   const now = admin.firestore.Timestamp.now();
   const snap = await db.collection('users').where('status', '==', 'blocked').where('bannedUntil', '<=', now).limit(100).get();
   for (const d of snap.docs) {
@@ -787,7 +791,20 @@ exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minute
       await d.ref.set({ status: 'active', banReason: admin.firestore.FieldValue.delete(), banDays: admin.firestore.FieldValue.delete(), bannedAt: admin.firestore.FieldValue.delete(), bannedUntil: admin.firestore.FieldValue.delete() }, { merge: true });
     } catch (e) { console.error('expire ban', d.id, e); }
   }
-});
+  return { restored: snap.size };
+}
+
+// الـschedules دي بتتسجل لـCloud Functions (لو اتنشرت)، وبتتنفذ فعليًا عن طريق
+// /api/cron/maintenance (GitHub Actions) لأن Vercel مش بينفذ الـschedules.
+exports.dispatchScheduledNotifications = require('./shim').scheduler.onSchedule('every 1 minutes', runDispatchScheduledNotifications);
+exports.expireUserBans = require('./shim').scheduler.onSchedule('every 15 minutes', runExpireUserBans);
+
+/** بوابة تشغيل مهام الصيانة من الـcron: notifications | bans */
+exports._runMaintenanceJob = async (name) => {
+  if (name === 'notifications') return { ok: true, job: name, ...(await runDispatchScheduledNotifications()) };
+  if (name === 'bans') return { ok: true, job: name, ...(await runExpireUserBans()) };
+  throw new Error(`مهمة صيانة غير معروفة: ${name}`);
+};
 
 /** إصدار Agora RTC Token قصير الصلاحية. App Certificate يبقى على السيرفر فقط. */
 exports.getAgoraMeetingToken = onCall(async (request) => {
@@ -1060,3 +1077,12 @@ Object.assign(exports, require('./finance-overview'));
 Object.assign(exports, require('./course-lessons'));
 Object.assign(exports, require('./direct-chat'));
 Object.assign(exports, require('./wallet-admin'));
+Object.assign(exports, require('./portfolio'));
+Object.assign(exports, require('./desktop-feed'));
+
+// W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
+exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
+
+// notifyUser موجود كمساعد داخلي في session-shared (دالة عادية مش callable)، وObject.assign
+// بيحطها فوق نسخة admin-ops. بنعيد تصدير النسخة القابلة للنداء بعد كل الـObject.assign.
+exports.notifyUser = require('./admin-ops').notifyUser;

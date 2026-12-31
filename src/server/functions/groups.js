@@ -188,6 +188,7 @@ exports._purgeGroup = purgeGroup;   // SHR-44: استرداد اشتراك ال�
 // ---------------------------------------------------------------- المجموعات
 exports.createGroup = onCall(async (request) => {
   const uid = reqUid(request);
+  await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
   const me = (await db.collection('users').doc(uid).get()).data() || {};
   await require('./identity')._requireVerifiedIdentity(uid, 'create_group', me);
   if (!(me.role === 'mufhem' || me.mode === 'mofahhem' || me.isAdmin === true || me.role === 'admin')) throw new HttpsError('permission-denied', 'إنشاء المجموعات للمُفهمين فقط');

@@ -33,6 +33,21 @@ const currentTermsVersion = async () => {
 };
 exports.currentTermsVersion = currentTermsVersion;
 
+/**
+ * SHR-13: بوابة قبول الشروط — بترفض العملية لو المستخدم مش قابل النسخة السارية.
+ * تتنادى في أول سطر من كل عملية جديدة.
+ */
+async function assertTermsAccepted(uid) {
+  const cur = await currentTermsVersion();
+  const snap = await db.collection('acceptance_log').where('uid', '==', String(uid)).get();
+  const ok = snap.docs.some((d) => String((d.data() || {}).version || '') === String(cur.version));
+  if (!ok) {
+    throw new HttpsError('failed-precondition', 'الزم توافق على النسخة الحالية من شروط الاستخدام أولاً', { code: 'terms_required', version: cur.version });
+  }
+  return cur;
+}
+exports.assertTermsAccepted = assertTermsAccepted;
+
 const sha256 = (text) => crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
 
 /** رقم نسخة سابق للحساب (عشان شاشة الإدارة تعرف النسخة اللي كان عليها) */

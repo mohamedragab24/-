@@ -239,6 +239,7 @@ async function availableEarningRows(uid, tx) {
  */
 exports.requestPayout = onCall(async (request) => {
   const uid = reqUid(request);
+  await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
   const amount = round2(request.data?.amount);
   const bankName = String(request.data?.bankName || '').trim().slice(0, 80);
   const accountNumber = String(request.data?.accountNumber || request.data?.iban || '').trim().slice(0, 60);
