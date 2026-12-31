@@ -29,7 +29,7 @@ const earningId = (paymentId) => `${KIND}_${String(paymentId || '').trim()}`;
  * يحجز حصة المفهم بعد تأكيد دفع الكورس. idempotent على paymentId.
  * مدة الحجز من settings/legal (earningsHoldDays — نفس مدة الجلسات).
  */
-async function holdCourseShare({ paymentId, courseId, instructorUid, buyerUid, amount, title } = {}) {
+async function holdCourseShare({ paymentId, courseId, instructorUid, buyerUid, amount, title, baseMs } = {}) {
   const pid = String(paymentId || '').trim();
   const cid = String(courseId || '').trim();
   const owner = String(instructorUid || '').trim();
@@ -46,7 +46,9 @@ async function holdCourseShare({ paymentId, courseId, instructorUid, buyerUid, a
   const legal = await getLegal(db()).catch(() => ({}));
   const holdDays = Number(legal.earningsHoldDays || 14) || 14;
   const nowMs = Date.now();
-  const releaseAtMs = nowMs + holdDays * DAY;
+  // baseMs = لحظة استحقاق الحصة. الافتراضي دلوقتي، والترحيل بيبعت تاريخ الشراء الحقيقي.
+  const base = Number(baseMs) > 0 && Number(baseMs) <= nowMs ? Number(baseMs) : nowMs;
+  const releaseAtMs = base + holdDays * DAY;
   await ref.set({
     kind: KIND,
     source: 'course',
@@ -59,7 +61,7 @@ async function holdCourseShare({ paymentId, courseId, instructorUid, buyerUid, a
     paymentId: pid,
     buyerUid: String(buyerUid || ''),
     holdDays,
-    heldAtMs: nowMs,
+    heldAtMs: base,
     releaseAtMs,
     note: `حصة كورس محجوزة ${holdDays} يومًا`,
     atMs: nowMs,
