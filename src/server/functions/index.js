@@ -1110,6 +1110,8 @@ Object.assign(exports, require('./portfolio'));
 Object.assign(exports, require('./desktop-feed'));
 // W-14: عرض الصحاب (كود مجموعة) — دوال التطبيقات اللي كانت 404
 Object.assign(exports, require('./course-groups'));
+// عقود دوال الكورسات في التطبيقات (تشغيل/اختبارات/تعليقات/نبضة/رفع/إنشاء) — ٣١ ديسمبر
+Object.assign(exports, require('./course-app'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
