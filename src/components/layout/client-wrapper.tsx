@@ -70,6 +70,7 @@ export function ClientWrapper({ children }: ClientWrapperProps) {
         <SidebarProvider defaultOpen={false}>
           <div className="flex min-h-svh w-full bg-background flex-col relative overflow-x-hidden" dir={currentDir}>
             <Header />
+            {mounted && <PWAInstallBanner />}
             <div className="flex flex-1 w-full">
               {/* القائمة الجانبية تم استرجاعها هنا */}
               <AppSidebar />
@@ -80,7 +81,6 @@ export function ClientWrapper({ children }: ClientWrapperProps) {
                 <Footer />
               </main>
             </div>
-            {mounted && <PWAInstallBanner />}
             <FloatingChat />
             <Toaster />
             <ErrorCenter />

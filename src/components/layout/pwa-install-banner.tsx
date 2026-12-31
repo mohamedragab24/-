@@ -9,13 +9,17 @@ import { doc } from "firebase/firestore";
 import { usePathname } from "next/navigation";
 
 /**
- * بانر تثبيت التطبيق الذكي - يظهر عند الدخول من المتصفح ولا يختفي إلا بقرار المستخدم (تثبيت أو ليس الآن).
+ * بانر تثبيت التطبيق — شريط في تدفق الصفحة تحت الهيدر (مش عائم).
+ * كان عائم (fixed) وبيغطي العناوين والأزرار في كل الصفحات، فبقى جزء من التخطيط:
+ * المحتوى بينزل تحته ومش بيحصل أي تغطية. و«ليس الآن» بتتفتكر ٧ أيام.
  */
 export function PWAInstallBanner() {
   const pathname = usePathname();
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showBanner, setShowBanner] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
+  const DISMISS_KEY = "pwa_install_dismissed_at";
+  const DISMISS_DAYS = 7;
   const firestore = useFirestore();
 
   const settingsRef = useMemoFirebase(() => {
@@ -35,9 +39,16 @@ export function PWAInstallBanner() {
 
     if (isStandalone) return;
 
-    // إظهار البانر بعد ثانيتين من التحميل
+    // لو المستخدم قال «ليس الآن» نسيبه في حاله ٧ أيام
+    let dismissedRecently = false;
+    try {
+      const at = Number(localStorage.getItem(DISMISS_KEY) || 0);
+      dismissedRecently = at > 0 && Date.now() - at < DISMISS_DAYS * 86400000;
+    } catch (_) {}
+
+    // إظهار الشريط بعد ثانيتين من التحميل
     const showTimer = setTimeout(() => {
-      if (!isExcludedPath) {
+      if (!isExcludedPath && !dismissedRecently) {
         setShowBanner(true);
       }
     }, 2000);
@@ -55,27 +66,33 @@ export function PWAInstallBanner() {
     };
   }, [isExcludedPath]);
 
+  const dismiss = () => {
+    try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (_) {}
+    setShowBanner(false);
+  };
+
   const handleInstallClick = async () => {
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === "accepted") {
+        try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch (_) {}
         setShowBanner(false);
         setDeferredPrompt(null);
       }
     } else {
       alert("يرجى الضغط على زر الخيارات في متصفحك واختيار 'إضافة إلى الشاشة الرئيسية' أو 'تثبيت التطبيق'.");
-      setShowBanner(false);
+      dismiss();
     }
   };
 
   if (!isMounted || !showBanner || isExcludedPath) return null;
 
   return (
-    <div className="fixed top-4 left-4 right-4 z-[300] animate-in slide-in-from-top-full duration-700" dir="rtl">
-      <div className="max-w-lg mx-auto bg-white/95 backdrop-blur-xl border-2 border-primary/20 shadow-2xl rounded-[2.5rem] p-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4 flex-1 min-w-0">
-          <div className="w-14 h-14 flex items-center justify-center shrink-0 overflow-hidden bg-transparent">
+    <div className="w-full px-3 pt-3" dir="rtl">
+      <div className="max-w-[1200px] mx-auto bg-white border-2 border-primary/20 shadow-sm rounded-2xl px-3 py-2 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className="w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden bg-transparent">
             {settings?.miniIconUrl || settings?.logoUrl ? (
               <img src={settings.miniIconUrl || settings.logoUrl} className="w-full h-full object-contain" alt="Logo" />
             ) : (
@@ -83,8 +100,8 @@ export function PWAInstallBanner() {
             )}
           </div>
           <div className="text-right truncate">
-            <h4 className="font-black text-zinc-900 text-md leading-tight truncate">تثبيت تطبيق {String(settings?.siteTitle || "فهمت").replace("فهمني", "فهمت")}</h4>
-            <div className="flex items-center gap-1.5 mt-1">
+            <h4 className="font-black text-zinc-900 text-sm leading-tight truncate">تثبيت تطبيق {String(settings?.siteTitle || "فهمت").replace("فهمني", "فهمت")}</h4>
+            <div className="flex items-center gap-1.5 mt-0.5">
               <div className="flex">
                 {[1,2,3,4,5].map(s => <Star key={s} size={10} className="fill-yellow-400 text-yellow-400" />)}
               </div>
@@ -93,17 +110,17 @@ export function PWAInstallBanner() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button 
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
             onClick={handleInstallClick}
-            className="h-12 px-6 rounded-2xl font-black text-sm bg-primary hover:bg-primary/90 text-white shadow-lg"
+            className="h-10 px-5 rounded-xl font-black text-sm bg-primary hover:bg-primary/90 text-white"
           >
-            <Download size={18} className="ml-2" /> تثبيت
+            <Download size={16} className="ml-1.5" /> تثبيت
           </Button>
-          <Button 
-            variant="ghost" 
-            onClick={() => setShowBanner(false)}
-            className="h-12 px-4 rounded-2xl font-black text-sm text-zinc-400 hover:text-zinc-600 hover:bg-zinc-50 transition-colors"
+          <Button
+            variant="ghost"
+            onClick={dismiss}
+            className="h-10 px-3 rounded-xl font-black text-sm text-zinc-500 hover:text-zinc-700"
           >
             ليس الآن
           </Button>
