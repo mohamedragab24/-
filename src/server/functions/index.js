@@ -1,6 +1,8 @@
 const { onCall, HttpsError } = require('./shim').https;
 const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('./shim').firestore;
 const admin = require("firebase-admin");
+// P0: السطر ده اتشال بالغلط في دمج 47f0231 — كل دوال index.js كانت بترمي "db is not defined"
+const db = admin.firestore();
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { presignedUrl, putObject } = require('./r2');
