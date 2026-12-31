@@ -224,6 +224,7 @@ function LandingPage({ router, settings }: any) {
               src={landingBg} 
               className="w-full h-full object-cover object-top brightness-100" 
               alt="Landing Background"
+              onError={(e) => { const el = e.currentTarget as HTMLImageElement; if (!el.dataset.fb) { el.dataset.fb = "1"; el.src = "/images/landing-bg.jpg"; } }}
             />
           </div>
 

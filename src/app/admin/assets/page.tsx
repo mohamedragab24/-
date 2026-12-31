@@ -91,7 +91,7 @@ export default function AdminAssets() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
         {assetItems.map((item) => {
-          const currentImage = settings?.[item.key] || "https://placehold.co/400x300?text=No+Image";
+          const currentImage = settings?.[item.key] || "/logo.png";
           return (
             <Card key={item.key} className="shadow-xl rounded-[2.5rem] border-2 border-primary/5 overflow-hidden bg-white hover:border-primary/20 transition-all group">
               <CardContent className="p-8 space-y-6">

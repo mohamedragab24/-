@@ -21,28 +21,11 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   images: {
+    // الصور كلها من الدومين أو من تخزين المنصة (R2) — مفيش مضيفين خارجيين (i.ibb.co وغيرها اتشالت).
     remotePatterns: [
       {
         protocol: 'https',
-        hostname: 'placehold.co',
-        port: '',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'images.unsplash.com',
-        port: '',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'picsum.photos',
-        port: '',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'i.ibb.co',
+        hostname: 'fahmny-r2.mohamedragabewiess.workers.dev',
         port: '',
         pathname: '/**',
       },

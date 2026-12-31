@@ -86,6 +86,10 @@ export function PWAInstallBanner() {
     }
   };
 
+  // نفس مصدر لوجو الهيدر: اللوجو الصغير من إعدادات الموقع، وإلا /logo.png.
+  // مفيش روابط صور خارجية في الواجهة: لو الرابط المرفوع في الإعدادات مكسور، بنرجع للملف المحلي.
+  const bannerLogo = String(settings?.miniIconUrl || settings?.logoUrl || "").trim() || "/logo.png";
+
   if (!isMounted || !showBanner || isExcludedPath) return null;
 
   return (
@@ -93,11 +97,12 @@ export function PWAInstallBanner() {
       <div className="max-w-[1200px] mx-auto bg-white border-2 border-primary/20 shadow-sm rounded-2xl px-3 py-2 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-3 flex-1 min-w-0">
           <div className="w-10 h-10 flex items-center justify-center shrink-0 overflow-hidden bg-transparent">
-            {settings?.miniIconUrl || settings?.logoUrl ? (
-              <img src={settings.miniIconUrl || settings.logoUrl} className="w-full h-full object-contain" alt="Logo" />
-            ) : (
-              <span className="text-primary font-black text-2xl">ف</span>
-            )}
+            <img
+              src={bannerLogo}
+              className="w-full h-full object-contain"
+              alt="Logo"
+              onError={(e) => { const el = e.currentTarget as HTMLImageElement; if (!el.dataset.fb) { el.dataset.fb = "1"; el.src = "/logo.png"; } }}
+            />
           </div>
           <div className="text-right truncate">
             <h4 className="font-black text-zinc-900 text-sm leading-tight truncate">تثبيت تطبيق {String(settings?.siteTitle || "فهمت").replace("فهمني", "فهمت")}</h4>

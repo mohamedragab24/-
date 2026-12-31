@@ -31,9 +31,9 @@ export async function GET() {
     console.error("Error fetching dynamic manifest:", e);
   }
 
-  // استخدام أيقونات التطبيق المستقلة المرفوعة من الإدارة، أو اللوجو كبديل
-  const appIcon192 = settings.icon192 || settings.logoUrl || "https://placehold.co/192x192?text=F";
-  const appIcon512 = settings.icon512 || settings.logoUrl || "https://placehold.co/512x512?text=F";
+  // أيقونات التطبيق: من الإدارة، وإلا اللوجو، وإلا الأيقونات المحلية (مفيش صور من دومين خارجي).
+  const appIcon192 = settings.icon192 || settings.logoUrl || "/icon-192.png";
+  const appIcon512 = settings.icon512 || settings.logoUrl || "/icon-512.png";
 
   const manifest = {
     name: settings.siteTitle,
