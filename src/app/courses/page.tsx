@@ -46,6 +46,8 @@ import {
   syncPurchasedCourses
 } from "@/lib/courses-data";
 import { attachLessonCounts, listInstructorCourses, listPublishedCourses } from "@/lib/course-service";
+import { CategoryFilter, matchesCategoryFilter } from "@/components/categories/category-select";
+import { categoryLabelOf } from "@/lib/categories";
 import { CourseEditorDialog } from "@/components/courses/course-editor-dialog";
 import { R2MediaImage } from "@/components/r2-media-image";
 import { CourseSalesDialog } from "@/components/courses/course-sales-dialog";
@@ -53,15 +55,6 @@ import { CoursePurchaseDialog } from "@/components/courses/course-purchase-dialo
 import { useToast } from "@/hooks/use-toast";
 import { useFirebase, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { doc } from "firebase/firestore";
-
-const CATEGORIES = [
-  "الكل",
-  "البرمجة والتقنية",
-  "الرياضيات والعلوم",
-  "الذكاء الاصطناعي",
-  "اللغات والآداب",
-  "التصميم والمونتاج"
-];
 
 /** ملكية الكورس بالمعرّفات بس (زي listInstructorCourses على السيرفر) */
 function isCourseOwner(course: any, uid?: string | null): boolean {
@@ -91,7 +84,8 @@ export default function CoursesPage() {
     const q = new URLSearchParams(window.location.search).get("tab");
     if (q === "enrolled" || q === "instructor" || q === "all") setActiveTab(q);
   }, []);
-  const [selectedCategory, setSelectedCategory] = useState("الكل");
+  const [catGroupId, setCatGroupId] = useState("");
+  const [catOptionId, setCatOptionId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Dialog states
@@ -159,7 +153,7 @@ export default function CoursesPage() {
 
   // Filtered public courses (for student browsing)
   const publicCourses = courses.filter(c => {
-    const matchesCategory = selectedCategory === "الكل" || c.category === selectedCategory;
+    const matchesCategory = matchesCategoryFilter(c, catGroupId, catOptionId);
     const matchesSearch = c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           c.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           c.instructorName.toLowerCase().includes(searchQuery.toLowerCase());
@@ -282,21 +276,13 @@ export default function CoursesPage() {
 
           {/* تبويب: تصفح الكورسات للطلاب (مستفهم) */}
           <TabsContent value="all" className="space-y-8">
-            {/* تصنيفات سريعة للفلترة */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-              {CATEGORIES.map((cat) => (
-                <Button
-                  key={cat}
-                  variant={selectedCategory === cat ? "default" : "outline"}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-xl px-5 h-10 font-black text-xs shrink-0 cursor-pointer ${
-                    selectedCategory === cat ? "bg-zinc-900 text-white shadow-sm" : "bg-white text-zinc-700"
-                  }`}
-                >
-                  {cat}
-                </Button>
-              ))}
-            </div>
+            <CategoryFilter
+              groupId={catGroupId}
+              optionId={catOptionId}
+              onChange={(v) => { setCatGroupId(v.categoryGroupId); setCatOptionId(v.categoryOptionId); }}
+              label="فلترة بالتصنيف"
+              className="max-w-md"
+            />
 
             {publicCourses.length === 0 ? (
               <div className="py-20 text-center bg-white rounded-3xl border-2 border-dashed space-y-4">
@@ -335,7 +321,7 @@ export default function CoursesPage() {
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                           />
                           <Badge className="absolute top-4 right-4 bg-black/70 backdrop-blur-md text-white border-none font-bold text-xs">
-                            {course.category}
+                            {categoryLabelOf(course)}
                           </Badge>
                           <div className="absolute bottom-4 left-4 bg-primary text-white font-black px-3.5 py-1.5 rounded-xl shadow-lg font-mono text-sm">
                             {(course.price || 0) <= 0 ? "مجاني" : (course.promotionalPrice && course.promotionalPrice < course.price ? (
@@ -537,7 +523,7 @@ export default function CoursesPage() {
                       />
                       <div className="space-y-1.5 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline" className="font-bold text-xs">{course.category}</Badge>
+                          <Badge variant="outline" className="font-bold text-xs">{categoryLabelOf(course)}</Badge>
                           <Badge className={`border-none font-bold text-xs ${
                             course.isPublished ? "bg-emerald-100 text-emerald-700" : "bg-zinc-100 text-zinc-700"
                           }`}>

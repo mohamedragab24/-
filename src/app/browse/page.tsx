@@ -34,15 +34,16 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
+import { CategoryFilter, matchesCategoryFilter } from "@/components/categories/category-select";
+import { categoryLabelOf } from "@/lib/categories";
 
 export default function BrowseRequestsPage() {
   const firestore = useFirestore();
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
   
-  const [selectedMain, setSelectedMain] = useState("all");
-  const [selectedSub, setSelectedSub] = useState("all");
-  const [selectedOpt, setSelectedOpt] = useState("all");
+  const [catGroupId, setCatGroupId] = useState("");
+  const [catOptionId, setCatOptionId] = useState("");
 
   // ج-٧: بانر التقييد — مفهم متقيّد يشوف المدة، وزر التقديم مقفول في صفحة الطلب
   const { active: cancelRestricted, untilMs: restrictionUntilMs } = useIstifhamCancelRestriction();
@@ -74,18 +75,6 @@ export default function BrowseRequestsPage() {
   }, []);
   const { data: allUsers } = usePublicProfiles({ ids: (rawRequests || []).map((r: any) => r.mustafhemId) });
 
-  const mainCategories = useMemo(() => allCategories?.filter(c => c.type === 'main' || !c.type) || [], [allCategories]);
-  const subCategories = useMemo(() => {
-    if (selectedMain === "all") return [];
-    const parent = mainCategories.find(c => c.name === selectedMain);
-    return allCategories?.filter(c => c.type === 'sub' && c.parentId === parent?.id) || [];
-  }, [allCategories, selectedMain, mainCategories]);
-  const optCategories = useMemo(() => {
-    if (selectedSub === "all") return [];
-    const parent = subCategories.find(c => c.name === selectedSub);
-    return allCategories?.filter(c => c.type === 'option' && c.parentId === parent?.id) || [];
-  }, [allCategories, selectedSub, subCategories]);
-
   const filteredRequests = useMemo(() => {
     if (!rawRequests) return [];
     return rawRequests.filter(r => {
@@ -93,12 +82,9 @@ export default function BrowseRequestsPage() {
         r.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.mustafhemName?.toLowerCase().includes(searchTerm.toLowerCase())
       );
-      const matchesMain = selectedMain === "all" || r.category === selectedMain;
-      const matchesSub = selectedSub === "all" || r.categorySub === selectedSub;
-      const matchesOpt = selectedOpt === "all" || r.categoryOpt === selectedOpt;
-      return matchesSearch && matchesMain && matchesSub && matchesOpt;
+      return matchesSearch && matchesCategoryFilter(r, catGroupId, catOptionId);
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [rawRequests, searchTerm, selectedMain, selectedSub, selectedOpt]);
+  }, [rawRequests, searchTerm, catGroupId, catOptionId]);
 
   return (
     <div className="p-6 md:p-10 max-w-7xl mx-auto space-y-10" dir="rtl">
@@ -129,43 +115,13 @@ export default function BrowseRequestsPage() {
         </div>
       )}
 
-      <div className="space-y-6 bg-white p-8 rounded-[3rem] shadow-sm border-2 border-primary/5">
-        <div className="space-y-2">
-          <Label className="font-black text-[10px] text-zinc-400 uppercase tracking-widest px-2">الأقسام الرئيسية</Label>
-          <div className="flex flex-wrap gap-2">
-            <FilterPill label="الكل" active={selectedMain === "all"} onClick={() => { setSelectedMain("all"); setSelectedSub("all"); setSelectedOpt("all"); }} />
-            {mainCategories.map((cat) => (
-              <FilterPill key={cat.id} label={cat.name} active={selectedMain === cat.name} onClick={() => { setSelectedMain(cat.name); setSelectedSub("all"); setSelectedOpt("all"); }} />
-            ))}
-            <FilterPill label="أخرى" active={selectedMain === "أخرى"} onClick={() => { setSelectedMain("أخرى"); setSelectedSub("all"); setSelectedOpt("all"); }} />
-          </div>
-        </div>
-
-        {selectedMain !== "all" && (
-          <div className="space-y-2 pt-4 border-t border-dashed animate-in fade-in">
-            <Label className="font-black text-[10px] text-zinc-400 uppercase tracking-widest px-2">التخصصات</Label>
-            <div className="flex flex-wrap gap-2">
-              <FilterPill label="الكل" active={selectedSub === "all"} onClick={() => { setSelectedSub("all"); setSelectedOpt("all"); }} />
-              {subCategories.map((cat) => (
-                <FilterPill key={cat.id} label={cat.name} active={selectedSub === cat.name} onClick={() => { setSelectedSub(cat.name); setSelectedOpt("all"); }} />
-              ))}
-              <FilterPill label="أخرى" active={selectedSub === "أخرى"} onClick={() => { setSelectedSub("أخرى"); setSelectedOpt("all"); }} />
-            </div>
-          </div>
-        )}
-
-        {selectedSub !== "all" && (
-          <div className="space-y-2 pt-4 border-t border-dashed animate-in fade-in">
-            <Label className="font-black text-[10px] text-zinc-400 uppercase tracking-widest px-2">المهارات</Label>
-            <div className="flex flex-wrap gap-2">
-              <FilterPill label="الكل" active={selectedOpt === "all"} onClick={() => setSelectedOpt("all")} />
-              {optCategories.map((cat) => (
-                <FilterPill key={cat.id} label={cat.name} active={selectedOpt === cat.name} onClick={() => setSelectedOpt(cat.name)} />
-              ))}
-              <FilterPill label="أخرى" active={selectedOpt === "أخرى"} onClick={() => setSelectedOpt("أخرى")} />
-            </div>
-          </div>
-        )}
+      <div className="space-y-4 bg-white p-6 md:p-8 rounded-[3rem] shadow-sm border-2 border-primary/5">
+        <CategoryFilter
+          groupId={catGroupId}
+          optionId={catOptionId}
+          onChange={(v) => { setCatGroupId(v.categoryGroupId); setCatOptionId(v.categoryOptionId); }}
+          label="فلترة بالتصنيف"
+        />
       </div>
 
       <div className="grid gap-6">
@@ -223,7 +179,7 @@ function IstifhamCard({ req, allUsers, router }: any) {
         <div className="flex flex-wrap items-center gap-4 text-[11px] font-black text-zinc-400 border-b border-dashed pb-6">
           <span className="bg-green-100 text-green-600 px-4 py-1.5 rounded-xl flex items-center gap-1.5"><BadgeCent size={14} /> {req.amount} ج.م</span>
           <span className="bg-blue-50 text-blue-600 px-4 py-1.5 rounded-xl flex items-center gap-1.5"><Calendar size={14} /> {new Date(req.meetingTime).toLocaleString('ar-EG')}</span>
-          <span className="bg-zinc-100 text-zinc-600 px-4 py-1.5 rounded-xl flex items-center gap-1.5"><Layers size={14} /> {req.category}</span>
+          <span className="bg-zinc-100 text-zinc-600 px-4 py-1.5 rounded-xl flex items-center gap-1.5"><Layers size={14} /> {categoryLabelOf(req)}</span>
           <span className="bg-zinc-100 text-zinc-600 px-4 py-1.5 rounded-xl flex items-center gap-1.5"><ClipboardList size={14} /> {req.offersCount || 0} عرض</span>
           <span className="flex items-center gap-1.5"><Clock size={14} /> منذ {getTimeAgo(req.createdAt)}</span>
           <Badge className="mr-auto bg-primary/10 text-primary border-none px-4 py-1.5 rounded-lg font-black">{req.status === 'active' ? 'مفتوح' : req.status === 'completed' ? 'منتهي' : 'ملغي'}</Badge>

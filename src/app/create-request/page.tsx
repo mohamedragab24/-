@@ -15,6 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Layers, Filter, Activity, Target, Clock, BadgeCent, FileText, Sparkles, Loader2, ArrowRight, Ticket, Check, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAppGate } from "@/components/app-gate";
+import { CategorySelect } from "@/components/categories/category-select";
+import { EMPTY_CATEGORY, categoryFields, categoryIsComplete, useCategories, type CategoryValue } from "@/lib/categories";
 
 function CreateRequestContent() {
   const searchParams = useSearchParams();
@@ -24,14 +26,13 @@ function CreateRequestContent() {
   const { toast } = useToast();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [category, setCategory] = useState<CategoryValue>(EMPTY_CATEGORY);
+  const { groups: categoryGroups } = useCategories();
   const [formData, setFormData] = useState({ 
     title: "", 
     description: "", 
     goal: "",
     amount: "", 
-    category: "", 
-    categorySub: "", 
-    categoryOpt: "",
     meetingTime: "",
     playback_policy: "mobile_tablet" as string
   });
@@ -43,19 +44,10 @@ function CreateRequestContent() {
     }
   }, [searchParams]);
 
-  const categoriesQuery = useMemoFirebase(() => {
-    if (!firestore) return null;
-    return query(collection(firestore, "categories"), orderBy("name", "asc"));
-  }, [firestore]);
-  const { data: allCategories } = useCollection(categoriesQuery);
-
-  const mainCategories = allCategories?.filter(c => c.type === 'main' || !c.type) || [];
-  const subCategories = allCategories?.filter(c => c.type === 'sub' && c.parentId === allCategories?.find(m => m.name === formData.category)?.id) || [];
-  const optCategories = allCategories?.filter(c => c.type === 'option' && c.parentId === allCategories?.find(s => s.name === formData.categorySub)?.id) || [];
 
   const appGate = useAppGate();
   const handleCreate = async (skipGate?: unknown) => {
-    if (!formData.title || !formData.description || !formData.goal || !formData.category || !formData.meetingTime) {
+    if (!formData.title || !formData.description || !formData.goal || !categoryIsComplete(categoryGroups, category) || !formData.meetingTime) {
       toast({ variant: "destructive", title: "بيانات ناقصة", description: "يرجى تعبئة كافة الحقول المطلوبة." });
       return;
     }
@@ -79,6 +71,7 @@ function CreateRequestContent() {
     try {
       await addDoc(collection(firestore!, "istifhams"), {
         ...formData,
+        ...categoryFields(category),
         originalAmount: price,
         amount: price,
         couponApplied: null,
@@ -125,38 +118,13 @@ function CreateRequestContent() {
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="space-y-3">
-              <Label className="font-black flex items-center gap-2">القسم الرئيسي <Layers size={16}/></Label>
-              <Select value={formData.category} onValueChange={(v)=>setFormData({...formData, category: v, categorySub: "", categoryOpt: ""})}>
-                <SelectTrigger className="h-14 rounded-xl border-2 font-bold shadow-sm"><SelectValue placeholder="اختر القسم" /></SelectTrigger>
-                <SelectContent>
-                  {mainCategories.map(c => <SelectItem key={c.id} value={c.name} className="font-bold text-right">{c.name}</SelectItem>)}
-                  <SelectItem value="أخرى" className="font-bold text-primary italic text-right">أخرى</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-3">
-              <Label className="font-black flex items-center gap-2">التخصص <Filter size={16}/></Label>
-              <Select disabled={!formData.category} value={formData.categorySub} onValueChange={(v)=>setFormData({...formData, categorySub: v, categoryOpt: ""})}>
-                <SelectTrigger className="h-14 rounded-xl border-2 font-bold shadow-sm"><SelectValue placeholder="اختر التخصص" /></SelectTrigger>
-                <SelectContent>
-                  {subCategories.map(c => <SelectItem key={c.id} value={c.name} className="font-bold text-right">{c.name}</SelectItem>)}
-                  <SelectItem value="أخرى" className="font-bold text-primary italic text-right">أخرى</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-3">
-              <Label className="font-black flex items-center gap-2">المهارة/الخيار <Activity size={16}/></Label>
-              <Select disabled={!formData.categorySub} value={formData.categoryOpt} onValueChange={(v)=>setFormData({...formData, categoryOpt: v})}>
-                <SelectTrigger className="h-14 rounded-xl border-2 font-bold shadow-sm"><SelectValue placeholder="اختر المهارة" /></SelectTrigger>
-                <SelectContent>
-                  {optCategories.map(c => <SelectItem key={c.id} value={c.name} className="font-bold text-right">{c.name}</SelectItem>)}
-                  <SelectItem value="أخرى" className="font-bold text-primary italic text-right">أخرى</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          <CategorySelect
+            value={category}
+            onChange={setCategory}
+            label="تصنيف الاستفهام"
+            required
+            hint="اختار التصنيف من القائمة — القسم والتخصص في اختيار واحد."
+          />
 
           <div className="space-y-3">
             <Label className="font-black text-lg flex items-center gap-2">تفاصيل الاستفهام <FileText size={18} className="text-primary"/></Label>

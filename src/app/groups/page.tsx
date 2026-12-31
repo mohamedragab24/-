@@ -12,6 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CategorySelect, CategoryFilter, matchesCategoryFilter } from "@/components/categories/category-select";
+import { EMPTY_CATEGORY, categoryFields, categoryIsComplete, categoryLabelOf, useCategories, type CategoryValue } from "@/lib/categories";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAppGate } from "@/components/app-gate";
@@ -37,6 +39,7 @@ function GroupCard({ id, g, owner }: { id: string; g: any; owner: boolean }) {
             {frozen ? <Badge variant="destructive" className="gap-1"><Snowflake size={12} /> مجمّدة</Badge> : <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">نشطة</Badge>}
             <h3 className="text-xl font-black">{g?.name}</h3>
           </div>
+          {categoryLabelOf(g) && <p className="text-xs font-black text-primary">{categoryLabelOf(g)}</p>}
           {g?.description && <p className="text-sm text-zinc-500 font-bold line-clamp-2">{g.description}</p>}
           <div className="flex flex-wrap gap-2 justify-end text-xs font-black text-zinc-600">
             <span className="bg-zinc-100 rounded-full px-3 py-1">{g?.memberCount || 0}{g?.subscription?.students ? ` من ${g.subscription.students}` : ""} طالب</span>
@@ -67,6 +70,9 @@ export default function GroupsPage() {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [planId, setPlanId] = useState("");
+  const [category, setCategory] = useState<CategoryValue>(EMPTY_CATEGORY);
+  const [catFilter, setCatFilter] = useState({ categoryGroupId: "", categoryOptionId: "" });
+  const { groups: categoryGroups } = useCategories();
   // SHR-27/WEB-04: مفتاح تشغيل فيديو المجموعة
   const [playbackPolicy, setPlaybackPolicy] = useState<string>("mobile_tablet");
   const { data: pricingInfo } = usePricing(createOpen);
@@ -97,7 +103,13 @@ export default function GroupsPage() {
     if (skipGate !== true && !appGate.guard("group", () => create(true))) return;
     setBusy("create");
     try {
-      const r = await callGroupFn<{ groupId: string; kind?: string; checkoutUrl?: string }>("createGroup", { name, description: desc, planId: planId || undefined, playback_policy: playbackPolicy });
+      const catFields = categoryFields(category);
+      const r = await callGroupFn<{ groupId: string; kind?: string; checkoutUrl?: string }>("createGroup", {
+        name, description: desc, planId: planId || undefined, playback_policy: playbackPolicy,
+        // التصنيف الجديد بالمعرّفات + مزامنة الحقول القديمة اللي السيرفر بيقراها
+        ...catFields,
+        categorySub: "", categoryOpt: "", categoryCustom: catFields.categoryOtherText,
+      });
       setCreateOpen(false); setName(""); setDesc("");
       // SHR-19: المجموعة المدفوعة بتتعمل معلّقة لحد ما الدفع يتأكد — بنحوّل على صفحة الدفع
       if (r?.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
@@ -172,11 +184,19 @@ export default function GroupsPage() {
         </section>
       )}
 
+      <CategoryFilter
+        groupId={catFilter.categoryGroupId}
+        optionId={catFilter.categoryOptionId}
+        onChange={setCatFilter}
+        label="فلترة المجموعات بالتصنيف"
+        className="max-w-md"
+      />
+
       {/* مجموعات أنشأتها */}
       <section className="space-y-3">
         <h2 className="text-xl font-black flex items-center gap-2"><Users size={20} /> مجموعات أنشأتها</h2>
         {ownedLoading ? <Loader2 className="animate-spin" /> :
-          (owned?.length ? <div className="grid md:grid-cols-2 gap-4">{owned.map((g: any) => <GroupCard key={g.id} id={g.id} g={g} owner />)}</div>
+          (owned?.length ? <div className="grid md:grid-cols-2 gap-4">{owned.filter((g: any) => matchesCategoryFilter(g, catFilter.categoryGroupId, catFilter.categoryOptionId)).map((g: any) => <GroupCard key={g.id} id={g.id} g={g} owner />)}</div>
             : <p className="text-zinc-500 font-bold">لم تنشئ أي مجموعة بعد. اضغط «إنشاء مجموعة جديدة» للبدء.</p>)}
       </section>
 
@@ -193,6 +213,7 @@ export default function GroupsPage() {
           <div className="space-y-4">
             <div className="space-y-2"><Label className="font-black">اسم المجموعة</Label><Input value={name} onChange={(e) => setName(e.target.value)} className="h-12 rounded-xl border-2" maxLength={80} /></div>
             <div className="space-y-2"><Label className="font-black">وصف (اختياري)</Label><Textarea value={desc} onChange={(e) => setDesc(e.target.value)} className="rounded-xl border-2" maxLength={500} /></div>
+            <CategorySelect value={category} onChange={setCategory} label="تصنيف المجموعة" groups={categoryGroups} required hint="التصنيف من قائمة المنصة الموحدة." />
             {pricingInfo && (pricingInfo.trialUsed ? (
               <div className="space-y-2">
                 <Label className="font-black">اختر شريحة الاشتراك الشهري (تُدفع الآن من وسيلة الدفع)</Label>
@@ -206,7 +227,7 @@ export default function GroupsPage() {
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setCreateOpen(false)} className="rounded-xl font-black">إلغاء</Button>
-            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3 || (!!pricingInfo?.trialUsed && !planId)} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
+            <Button onClick={create} disabled={busy === "create" || name.trim().length < 3 || !categoryIsComplete(categoryGroups, category) || (!!pricingInfo?.trialUsed && !planId)} className="rounded-xl font-black">{busy === "create" ? <Loader2 className="animate-spin" /> : "إنشاء"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

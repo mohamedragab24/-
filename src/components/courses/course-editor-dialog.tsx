@@ -43,6 +43,8 @@ import {
 import { Course, CourseLesson } from "@/lib/types";
 import { upsertCourse } from "@/lib/courses-data";
 import { CourseCapacityPanel } from "@/components/courses/course-capacity-panel";
+import { CategorySelect } from "@/components/categories/category-select";
+import { CATEGORY_FALLBACK, buildCategoryValue, categoryFields, useCategories, type CategoryValue } from "@/lib/categories";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
 import { saveCourseWithLessons } from "@/lib/course-service";
 import { getApp } from "firebase/app";
@@ -96,7 +98,8 @@ export function CourseEditorDialog({
   const [isCoverDragging, setIsCoverDragging] = useState(false);
 
   const [price, setPrice] = useState<number>(courseToEdit?.price || 100);
-  const [category, setCategory] = useState(courseToEdit?.category || "البرمجة والتقنية");
+  const [category, setCategory] = useState<CategoryValue>(() => buildCategoryValue(CATEGORY_FALLBACK, courseToEdit?.categoryOptionId || ""));
+  const { groups: categoryGroups } = useCategories();
   const [isPublished, setIsPublished] = useState<boolean>(courseToEdit ? courseToEdit.isPublished : false);
   // SHR-37: الكورس المنشور مقفول نهائيًا — التعديل بيبقى بنسخة جديدة للمراجعة
   const editLocked = Boolean(courseToEdit?.isPublished);
@@ -140,7 +143,7 @@ export function CourseEditorDialog({
       }
       setCoverFileName("");
       setPrice(courseToEdit.price);
-      setCategory(courseToEdit.category || "البرمجة والتقنية");
+      setCategory(buildCategoryValue(CATEGORY_FALLBACK, courseToEdit.categoryOptionId || ""));
       setIsPublished(courseToEdit.isPublished);
       setPurchaseEnabled(courseToEdit.purchaseEnabled !== false);
       setLifetime(!(courseToEdit as any).validityValue || !!(courseToEdit as any).lifetime);
@@ -370,7 +373,7 @@ export function CourseEditorDialog({
         validityValue: lifetime ? 0 : Math.min(100, Math.max(1, Math.floor(Number(validityValue) || 1))),
         validityUnit: lifetime ? "" : validityUnit,
       } as any ),
-      category,
+      ...categoryFields(category),
       playback_policy: playbackPolicy,
       createdAt: courseToEdit?.createdAt || new Date().toISOString(),
       totalEnrollments: courseToEdit?.totalEnrollments || 0,
@@ -499,21 +502,14 @@ export function CourseEditorDialog({
             </div>
 
             {/* تصنيف الكورس */}
-            <div className="space-y-2 text-right">
-              <Label className="font-black text-zinc-700">تصنيف الكورس</Label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-12 px-3 rounded-xl border bg-white dark:bg-zinc-900 font-bold text-sm"
-              >
-                <option value="البرمجة والتقنية">البرمجة والتقنية</option>
-                <option value="الرياضيات والعلوم">الرياضيات والعلوم</option>
-                <option value="الذكاء الاصطناعي">الذكاء الاصطناعي</option>
-                <option value="اللغات والآداب">اللغات والآداب</option>
-                <option value="التصميم والمونتاج">التصميم والمونتاج</option>
-                <option value="إدارة الأعمال والتسويق">إدارة الأعمال والتسويق</option>
-              </select>
-            </div>
+            <CategorySelect
+              value={category}
+              onChange={setCategory}
+              label="تصنيف الكورس"
+              groups={categoryGroups}
+              required
+              hint="التصنيف من قائمة المنصة الموحدة — اختيار واحد."
+            />
 
             {/* قسم رفع صورة الغلاف من الجهاز (وليس لينك) */}
             <div className="space-y-3 text-right">
