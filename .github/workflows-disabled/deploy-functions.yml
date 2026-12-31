@@ -1,3 +1,14 @@
+# معطّل — legacy (قرار ٣١ ديسمبر ٢٠٢٦)
+# =====================================
+# الدوال بتشتغل على Vercel عن طريق /api/fn/<name> (src/app/api/fn/[name]/route.ts)،
+# وكل الدوال لايف ومختبرة على الإنتاج. الـworkflow ده كان بينشر Cloud Functions
+# على مشروع Firebase، و**عمره ما نجح** (٧ تشغيلات من ٣٠ سبتمبر ٢٠٢٦ كلها failure):
+# آخرها كان بيفشل على المصادقة، وبعد تجديد المفتاح بقى بيفشل لأن Cloud Build API
+# مش مفعّل على المشروع وحساب الخدمة مش مالك فمش يقدر يفعّله.
+# مفيش أي وظيفة إنتاجها بتعتمد عليه — الـtriggers/الـschedules المسجلة هنا
+# (onDocumentWritten/onSchedule) مش بتتنفذ أصلًا على Vercel ولا عمرها اتنفذت على Firebase.
+# للتفعيل تاني: انقله لـ.github/workflows/ بعد تفعيل Cloud Build من مالك المشروع.
+
 name: Deploy Firebase Functions
 
 # تشغيل يدوي: GitHub -> Actions -> "Deploy Firebase Functions" -> Run workflow
