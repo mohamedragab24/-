@@ -11,6 +11,7 @@
  * والملف المنتهي مش بيرجّع رابط أصلًا.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { onSchedule } = require('./shim').scheduler;
 const admin = require('firebase-admin');
 
@@ -89,7 +90,7 @@ function clampTtl(ttlMs, expiresAtMs) {
 exports.setPlaybackPolicy = onCall(async (request) => {
   const uid = reqUid(request);
   const scope = String(request.data?.scope || '').trim();
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const policy = String(request.data?.policy || '').trim();
   if (!['course', 'group', 'istifham'].includes(scope)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
   if (!id) throw new HttpsError('invalid-argument', 'معرّف المحتوى مطلوب');
@@ -118,7 +119,7 @@ exports.setPlaybackPolicy = onCall(async (request) => {
 exports.getPlaybackPolicy = onCall(async (request) => {
   reqUid(request);
   const scope = String(request.data?.scope || '').trim();
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const col = scope === 'course' ? 'courses' : scope === 'group' ? 'groups' : scope === 'istifham' ? 'istifhams' : '';
   if (!col || !id) throw new HttpsError('invalid-argument', 'بيانات المحتوى غير صحيحة');
   const d = (await db.collection(col).doc(id).get()).data() || {};

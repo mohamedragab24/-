@@ -6,6 +6,7 @@
  * لا يُعتبر المبلغ مستردًا بمجرد قبول الطلب؛ تُسجَّل نتيجة التنفيذ.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -41,7 +42,7 @@ const purchaseTimeMs = (p) => {
 /** المستفهم يطلب إلغاء الاشتراك واسترداد المبلغ. data: { courseId, reason? } */
 exports.requestCourseRefund = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'الكورس غير محدد');
   const pRef = db.collection('purchases').doc(`${uid}_${courseId}`);
   const rRef = db.collection('refundRequests').doc(`${uid}_${courseId}`); // معرّف ثابت = لا طلبات مكررة لنفس عملية الشراء
@@ -86,7 +87,7 @@ exports.requestCourseRefund = onCall(async (request) => {
  */
 exports.requestGroupRefund = onCall(async (request) => {
   const uid = reqUid(request);
-  const groupId = String(request.data?.groupId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
   if (!groupId) throw new HttpsError('invalid-argument', 'المجموعة غير محددة');
   const gRef = db.collection('groups').doc(groupId);
   const g = (await gRef.get()).data();
@@ -146,7 +147,7 @@ exports.requestGroupRefund = onCall(async (request) => {
 exports.adminDecideRefund = onCall(async (request) => {
   const adminUid = reqUid(request);
   if (!(await isAdminUid(adminUid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const approve = request.data?.approve === true;
   const reason = String(request.data?.reason || '').trim().slice(0, 300);
   const rRef = db.collection('refundRequests').doc(id);
@@ -208,7 +209,7 @@ async function reflectRefund(r, requestId) {
 exports.adminCompleteRefund = onCall(async (request) => {
   const adminUid = reqUid(request);
   if (!(await isAdminUid(adminUid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const success = request.data?.success !== false;
   const receiptUrl = String(request.data?.receiptUrl || '').trim();
   const note = String(request.data?.note || '').trim().slice(0, 300);

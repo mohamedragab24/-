@@ -9,6 +9,7 @@
  * الحجوزات المنتهية بتتمسح دوريًا (sweepGroupUploads) مع ملفاتها اليتيمة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { onSchedule } = require('./shim').scheduler;
 const admin = require('firebase-admin');
 const crypto = require('crypto');
@@ -165,7 +166,7 @@ async function registerContent(request) {
   if (!title) throw new HttpsError('invalid-argument', 'اكتب عنوانًا للمحتوى');
   const r2Key = String(request.data?.r2Key || '').trim();
   if (!r2Key.startsWith(`groups/${id}/`) || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
-  const reservationId = String(request.data?.reservationId || '').trim();
+  const reservationId = optionalId(request.data?.reservationId, 'reservationId');
   let reserved = null, resRef = null;
   if (reservationId) {
     resRef = ref.collection(RESERVATIONS).doc(reservationId);
@@ -198,7 +199,7 @@ async function registerContent(request) {
 async function cancelUpload(request) {
   const uid = reqUid(request);
   const { ref, id } = await loadManageable(uid, request.data?.groupId, 'uploadFiles', { requireActive: false }).catch(async () => loadManageable(uid, request.data?.groupId, 'uploadVideos', { requireActive: false }));
-  const rid = String(request.data?.reservationId || '').trim();
+  const rid = optionalId(request.data?.reservationId, 'reservationId');
   if (!rid) throw new HttpsError('invalid-argument', 'الحجز غير محدد');
   const resRef = ref.collection(RESERVATIONS).doc(rid);
   const rs = await resRef.get();

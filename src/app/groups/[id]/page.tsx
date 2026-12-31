@@ -21,6 +21,7 @@ import { Video, FileText, ClipboardList, Radio, Users, Loader2, Trash2, Upload, 
 import { SubscriptionPanel } from "@/components/groups/subscription";
 import { FreeSpacePanel } from "@/components/groups/free-space-panel";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee, uploadGroupFile, GROUP_MIN_PREPAID } from "@/lib/groups";
+import { isPlausibleId } from "@/lib/ids";
 
 const AppOnlyNotice = ({ what }: { what: string }) => (
   <div className="flex items-start gap-3 bg-sky-50 border border-sky-200 rounded-2xl p-4 text-right">
@@ -154,6 +155,7 @@ export default function GroupDetailPage() {
 
   const loadRecordingNotice = async () => {
     try {
+      if (!isPlausibleId(id)) return;
       const r: any = await callGroupFn("getRecordingNotice", { groupId: id });
       setGroupRecordingNotice(String(r?.noticeText || r?.data?.noticeText || ""));
     } catch (_) {}

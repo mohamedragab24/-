@@ -11,6 +11,7 @@
  *   التعاقد، وإلغاء الحجز، وإلغاء غياب المفهم. لو الجلسة بدأت: الإلغاء بيبقى من مسار الشكوى.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { db, FV, DAY, HOUR, round2, toMs, isAdminUid, notifyUser, addLedgerEntry, legal, sessionEndedAtMs, alertAdmins } = require('./session-shared');
 
 const reqUid = (request) => {
@@ -90,7 +91,7 @@ exports._voidEarning = voidEarning;
 /** SHR-07: الحصة بتتحول محجوزة بدل الصرف المباشر. */
 exports.completeIstifham = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const ref = db.collection('istifhams').doc(requestId);
   const r = (await ref.get()).data();
   if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
@@ -147,7 +148,7 @@ exports.getMyEarnings = onCall(async (request) => {
  */
 exports.cancelIstifham = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const ref = db.collection('istifhams').doc(requestId);
   const r = (await ref.get()).data();
   if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
@@ -206,7 +207,7 @@ exports.cancelIstifham = onCall(async (request) => {
 /** المستفهم يختار بين الرد الكامل والجلسة البديلة (SHR-09) — الاختيار يتسجل. */
 exports.chooseCancellationOption = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const choice = request.data?.choice === 'replacement' ? 'replacement' : 'refund';
   const ref = db.collection('istifhams').doc(requestId);
   const r = (await ref.get()).data();

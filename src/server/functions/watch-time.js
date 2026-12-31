@@ -10,6 +10,7 @@
  * المستند: lessonWatch/{uid}_{courseId} — الكتابة من السيرفر فقط.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -37,8 +38,8 @@ const docId = (uid, courseId) => `${uid}_${courseId}`;
 /** نبضة وقت مشاهدة. data: { courseId, lessonId, sessionId?, positionSeconds, playing?, playbackRate?, durationSeconds? } */
 exports.reportWatchTime = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
-  const lessonId = String(request.data?.lessonId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
+  const lessonId = optionalId(request.data?.lessonId, 'lessonId');
   if (!courseId || !lessonId) throw new HttpsError('invalid-argument', 'الكورس أو الدرس غير محدد');
   if (!(await hasAccess(uid, courseId))) throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');
   const ref = db.collection('lessonWatch').doc(docId(uid, courseId));
@@ -80,7 +81,7 @@ exports.reportWatchTime = onCall(async (request) => {
 /** نسبة المشاهدة للكورس كله (مجموع المشاهَد المقيّد بمدة كل درس ÷ مجموع المدد). data: { courseId } */
 exports.getWatchProgress = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'الكورس غير محدد');
   if (!(await hasAccess(uid, courseId))) throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');
   const snap = await db.collection('lessonWatch').doc(docId(uid, courseId)).get();

@@ -5,6 +5,7 @@
  *  - failClientRecording:      يسجّل سبب الفشل ليظهر في لوحة الإدارة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { presignedUrl } = require('./r2');
 
@@ -43,7 +44,7 @@ async function resolveTarget(uid, data) {
   const bot = uid === null;
   const kind = data?.kind === 'istifham' ? 'istifham' : 'group';
   if (kind === 'istifham') {
-    const requestId = String(data?.requestId || '').trim();
+    const requestId = optionalId(data?.requestId, 'requestId');
     if (!requestId) throw new HttpsError('invalid-argument', 'الجلسة غير محددة');
     const ref = db.collection('istifhams').doc(requestId);
     const r = (await ref.get()).data();
@@ -53,8 +54,8 @@ async function resolveTarget(uid, data) {
     return { kind, requestId, ref, r, key: await require('./session-recordings')._sessionRecordingKey(requestId) };
   }
   // مجموعة: من يملك صلاحية إدارة الجلسات
-  const gid = String(data?.groupId || '').trim();
-  const sid = String(data?.sessionId || '').trim();
+  const gid = optionalId(data?.groupId, 'groupId');
+  const sid = optionalId(data?.sessionId, 'sessionId');
   if (!gid || !sid) throw new HttpsError('invalid-argument', 'الجلسة غير محددة');
   const ref = db.collection('groups').doc(gid);
   const g = (await ref.get()).data();
@@ -222,7 +223,7 @@ async function refreshUploadingGroupRecordings(groupId) {
 module.exports.refreshUploadingGroupRecordings = refreshUploadingGroupRecordings;
 exports.refreshGroupRecordings = onCall(async (request) => {
   reqUid(request);
-  const groupId = String(request.data?.groupId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
   if (!groupId) throw new HttpsError('invalid-argument', 'المجموعة غير محددة');
   return { ok: true, updated: await refreshUploadingGroupRecordings(groupId) };
 });

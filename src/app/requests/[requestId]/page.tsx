@@ -33,6 +33,7 @@ import { PlaceHolderImages } from "@/lib/placeholder-images";
 import { ActionButton } from "@/components/ui/action-button";
 import { useIstifhamCancelRestriction, restrictionDaysLeft } from "@/lib/istifham-restriction";
 import { usePublicProfiles } from "@/lib/public-profiles";
+import { isPlausibleId } from "@/lib/ids";
 
 export default function RequestDetailsPage() {
   const params = useParams();
@@ -49,7 +50,7 @@ export default function RequestDetailsPage() {
   // SHR-11: إشعار التسجيل بنصه من الإعدادات القانونية — يظهر مرة واحدة لكل جلسة
   const [recordingNotice, setRecordingNotice] = useState<string>("");
   useEffect(() => {
-    if (!requestId || !currentUser) return;
+    if (!requestId || !currentUser || !isPlausibleId(requestId)) return;
     const call = (name: string, payload: any) => httpsCallable(getFunctions(initializeFirebase().firebaseApp, "us-central1"), name)(payload);
     call("getRecordingNotice", { requestId }).then((r: any) => setRecordingNotice(String(r.data?.noticeText || ""))).catch(() => {});
     call("getMyComplaints", {}).then((r: any) => {

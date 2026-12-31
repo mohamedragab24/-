@@ -6,6 +6,7 @@
  *  - المستفهم يدفع السعر + عمولته، والمفهم يستلم السعر - عمولته عند اكتمال الجلسة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { getLegal, resetLegalCache } = require('./legal-settings');
 
@@ -42,8 +43,8 @@ const isAdminUid = async (uid) => {
 exports.payIstifham = onCall(async (request) => {
   const uid = reqUid(request);
   await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
-  const requestId = String(request.data?.requestId || '').trim();
-  const offerId = String(request.data?.offerId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
+  const offerId = optionalId(request.data?.offerId, 'offerId');
   if (!requestId || !offerId) throw new HttpsError('invalid-argument', 'بيانات الدفع ناقصة');
   const reqRef = db.collection('istifhams').doc(requestId);
   const rs = await reqRef.get();

@@ -11,6 +11,7 @@
  *          القرار يتسجل في complaintDecisions (سجل غير قابل للتعديل) ويتنبه الطرفين بنص القرار.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { db, FV, DAY, HOUR, round2, toMs, isAdminUid, notifyUser, legal, sessionEndedAtMs } = require('./session-shared');
 
 const TYPES = ['quality', 'absence', 'technical'];
@@ -36,9 +37,9 @@ async function windowFor(type) {
 /** SHR-05 + SHR-10: تقديم شكوى. data: { requestId? | groupId+sessionId, type, text } */
 exports.fileSessionComplaint = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
-  const groupId = String(request.data?.groupId || '').trim();
-  const sessionId = String(request.data?.sessionId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
+  const groupId = optionalId(request.data?.groupId, 'groupId');
+  const sessionId = optionalId(request.data?.sessionId, 'sessionId');
   const type = String(request.data?.type || '').trim();
   const text = String(request.data?.text || '').trim().slice(0, 800);
   if (!TYPES.includes(type)) throw new HttpsError('invalid-argument', 'نوع الشكوى مطلوب: quality أو absence أو technical');
@@ -99,7 +100,7 @@ exports.fileSessionComplaint = onCall(async (request) => {
 exports.adminDecideComplaint = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const complaintId = String(request.data?.complaintId || '').trim();
+  const complaintId = optionalId(request.data?.complaintId, 'complaintId');
   const outcome = String(request.data?.outcome || '').trim();
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
   const evidenceRef = String(request.data?.evidenceRef || '').trim().slice(0, 300);

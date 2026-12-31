@@ -1,4 +1,5 @@
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('./shim').firestore;
 const admin = require("firebase-admin");
 // P0: السطر ده اتشال بالغلط في دمج 47f0231 — كل دوال index.js كانت بترمي "db is not defined"
@@ -252,7 +253,7 @@ exports.purchaseCourse = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   await require('./terms-acceptance').assertTermsAccepted(uid); // SHR-13
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'معرف الكورس غير صحيح');
 
   const courseSnap = await db.collection('courses').doc(courseId).get();
@@ -303,7 +304,7 @@ exports.purchaseCourse = onCall(async (request) => {
 exports.checkPaymentStatus = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
-  const paymentId = String(request.data?.paymentId || '').trim();
+  const paymentId = optionalId(request.data?.paymentId, 'paymentId');
   if (!paymentId) throw new HttpsError('invalid-argument', 'رقم الطلب مطلوب');
   const snap = await db.collection('payments').doc(paymentId).get();
   if (!snap.exists || snap.data()?.uid !== uid) throw new HttpsError('not-found', 'الطلب غير موجود');
@@ -314,7 +315,7 @@ exports.checkPaymentStatus = onCall(async (request) => {
 /** Firebase-first purchase check with R2 disaster-recovery fallback. */
 exports.checkCourseAccess = onCall({ secrets: R2_SECRETS }, async (request) => {
   const uid = request.auth?.uid;
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   if (!courseId) throw new HttpsError('invalid-argument', 'courseId مطلوب');
   try {
@@ -592,7 +593,7 @@ exports.setUserBan = onCall(async (request) => {
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   const me = await db.collection('users').doc(uid).get();
   if (!(request.auth.token?.admin === true || me.data()?.isAdmin === true || me.data()?.role === 'admin')) throw new HttpsError('permission-denied', 'ليس لديك صلاحية الأدمن');
-  const targetUid = String(request.data?.uid || '').trim();
+  const targetUid = optionalId(request.data?.uid, 'uid');
   const days = Math.max(1, Math.min(3650, Number(request.data?.days || 1)));
   try {
     const t = await admin.auth().getUser(targetUid);
@@ -654,7 +655,7 @@ async function requireNotifAdmin(request) {
 /** تعديل إشعار (مجدول أو مُرسل): يحدّث السجل ونسخ «داخل التطبيق» عند المستخدمين. إشعار Push الذي وصل للهاتف لا يمكن سحبه. */
 exports.updateNotification = onCall(async (request) => {
   await requireNotifAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   if (!id) throw new HttpsError('invalid-argument', 'معرف الإشعار مطلوب');
   const ref = db.collection('scheduledNotifications').doc(id);
   const snap = await ref.get();
@@ -689,7 +690,7 @@ exports.updateNotification = onCall(async (request) => {
 /** حذف إشعار: يحذف السجل ونسخه داخل التطبيق عند كل المستخدمين (وإن كان مجدولًا لن يُرسل). */
 exports.deleteNotification = onCall(async (request) => {
   await requireNotifAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   if (!id) throw new HttpsError('invalid-argument', 'معرف الإشعار مطلوب');
   const ref = db.collection('scheduledNotifications').doc(id);
   const snap = await ref.get();
@@ -826,7 +827,7 @@ exports.getAgoraMeetingToken = onCall(async (request) => {
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   const profile = (await db.collection('users').doc(uid).get()).data() || {};
   if (profile.status === 'blocked') throw new HttpsError('permission-denied', 'الحساب محظور');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   if (!requestId) throw new HttpsError('invalid-argument', 'معرّف المحاضرة مطلوب');
   const meetingSnap = await db.collection('istifhams').doc(requestId).get();
   if (!meetingSnap.exists) throw new HttpsError('not-found', 'المحاضرة غير موجودة');
@@ -875,7 +876,7 @@ exports.getJaasMeetingToken = onCall(async (request) => {
   const profile = await db.collection('users').doc(uid).get();
   const p = profile.data() || {};
   if (p.status === 'blocked') throw new HttpsError('permission-denied', 'الحساب محظور');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   if (requestId) {
     const meetingDoc = await db.collection('istifhams').doc(requestId).get();
     if (!meetingDoc.exists) throw new HttpsError('not-found', 'المحاضرة غير موجودة');

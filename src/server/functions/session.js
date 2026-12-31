@@ -3,6 +3,7 @@
  * بالإضافة إلى IP الحقيقي كما يراه الخادم (للعلامة المائية).
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { presignedUrl, deleteObject } = require('./r2');
 
@@ -73,10 +74,10 @@ exports.submitSessionRating = onCall(async (request) => {
   const m = Number(request.data?.mufhemRating);
   const ok = (n) => Number.isFinite(n) && n >= 1 && n <= 5;
   if (!ok(q) || !ok(m)) throw new HttpsError('invalid-argument', 'اختر تقييمًا من 1 إلى 5');
-  const requestId = String(request.data?.requestId || '').trim();
-  const groupId = String(request.data?.groupId || '').trim();
-  const sessionId = String(request.data?.sessionId || '').trim();
-  let mufhemId = String(request.data?.mufhemId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
+  const groupId = optionalId(request.data?.groupId, 'groupId');
+  const sessionId = optionalId(request.data?.sessionId, 'sessionId');
+  let mufhemId = optionalId(request.data?.mufhemId, 'mufhemId');
   if (requestId) {
     const r = (await db.collection('istifhams').doc(requestId).get()).data();
     if (!r || (r.mustafhemId !== uid)) throw new HttpsError('permission-denied', 'التقييم للمستفهم صاحب الجلسة فقط');
@@ -163,7 +164,7 @@ exports._ensureIstifhamRecording = ensureIstifhamRecording;
 /** يبدأ تسجيل الجلسة تلقائيًا (آمن للاستدعاء أكثر من مرة). */
 exports.startIstifhamRecording = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   await loadParticipantRequest(uid, requestId);
   return ensureIstifhamRecording(requestId);
 });
@@ -171,7 +172,7 @@ exports.startIstifhamRecording = onCall(async (request) => {
 /** المشاركون يختارون حفظ التسجيل عند المستفهم. data: { requestId, days: 0|1|10|15|30 } (0 = لا أريد الحفظ) */
 exports.setSessionRetention = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const days = Number(request.data?.days || 0);
   if (days !== 0 && !ALLOWED_DAYS.includes(days)) throw new HttpsError('invalid-argument', 'مدة غير مسموحة');
   const { ref, r } = await loadParticipantRequest(uid, requestId);
@@ -224,7 +225,7 @@ async function finalizeIstifhamRecording(ref, r, requestId) {
 /** إنهاء التسجيل من أي طرف عند الخروج. */
 exports.endIstifhamRecording = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const { ref, r } = await loadParticipantRequest(uid, requestId);
   return finalizeIstifhamRecording(ref, r, requestId);
 });
@@ -233,7 +234,7 @@ exports.endIstifhamRecording = onCall(async (request) => {
 exports.adminRetrySessionRecording = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const ref = db.collection('sessionRecordings').doc(requestId);
   const d = (await ref.get()).data();
   if (!d) throw new HttpsError('not-found', 'التسجيل غير موجود');
@@ -248,7 +249,7 @@ exports.adminRetrySessionRecording = onCall(async (request) => {
 /** رابط مشاهدة مؤقت: الأدمن دائمًا، والمستفهم فقط لو اتفق الطرفان على الحفظ ولم تنته المدة. */
 exports.getSessionRecordingUrl = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const s = await db.collection('sessionRecordings').doc(requestId).get();
   if (!s.exists || !s.data().r2Key) throw new HttpsError('not-found', 'التسجيل غير موجود');
   const d = s.data();
@@ -268,7 +269,7 @@ exports.getSessionRecordingUrl = onCall(async (request) => {
 /** شكوى على جلسة: تُبقي التسجيل عند الإدارة حتى 14 يومًا كحد أقصى أو حتى إنهاء الرد. */
 exports.fileSessionComplaint = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const { r } = await loadParticipantRequest(uid, requestId);
   const ref = db.collection('sessionRecordings').doc(requestId);
   const s = await ref.get();
@@ -285,7 +286,7 @@ exports.fileSessionComplaint = onCall(async (request) => {
 exports.adminResolveSessionComplaint = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const ref = db.collection('sessionRecordings').doc(requestId);
   const s = await ref.get();
   if (!s.exists) throw new HttpsError('not-found', 'التسجيل غير موجود');

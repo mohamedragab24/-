@@ -11,6 +11,7 @@
  *  - chatId ثابت = الـuidين مرتّبين موصولين بـ_ (محادثة واحدة لكل زوج).
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -109,7 +110,7 @@ exports.listDirectChats = onCall(async (request) => {
 exports.directChatMessages = onCall(async (request) => {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
-  const chatId = String(request.data?.chatId || '').trim();
+  const chatId = optionalId(request.data?.chatId, 'chatId');
   if (!chatId) throw new HttpsError('invalid-argument', 'رقم المحادثة مطلوب');
   const { ref, chat } = await requireChatFor(chatId, uid);
   const limit = Math.min(200, Math.max(1, Number(request.data?.limit || 100)));
@@ -141,7 +142,7 @@ exports.directChatMessages = onCall(async (request) => {
 exports.sendDirectMessage = onCall(async (request) => {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
-  const chatId = String(request.data?.chatId || '').trim();
+  const chatId = optionalId(request.data?.chatId, 'chatId');
   const text = String(request.data?.text || '').trim().slice(0, 2000);
   const attachmentUrl = String(request.data?.attachmentUrl || '').trim().slice(0, 1000);
   if (!chatId) throw new HttpsError('invalid-argument', 'رقم المحادثة مطلوب');

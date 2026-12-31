@@ -5,12 +5,13 @@
  * الدالة دي بترجّع الميتاداتا بس (عنوان، وصف، ترتيب، مدة، معاينة مجانية)، والفيديو بيمر على getSignedVideoUrl.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
 
 exports.getCourseLessons = onCall(async (request) => {
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'رقم الكورس مطلوب');
   const snap = await db.collection('courses').doc(courseId).collection('lessons').orderBy('order').limit(500).get();
   const lessons = snap.docs.map((d) => {

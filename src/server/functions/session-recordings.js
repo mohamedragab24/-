@@ -15,6 +15,7 @@
  */
 const crypto = require('crypto');
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { db, FV, DAY, HOUR, toMs, isAdminUid, alertAdmins, legal } = require('./session-shared');
 const { presignedUrl, deleteObject } = require('./r2');
 
@@ -131,9 +132,9 @@ async function finalizeIstifham(requestId, whenMs = Date.now()) {
 /** SHR-11: نص إشعار التسجيل من الإعدادات القانونية + تسجيل أنه اتعرض (بدون اختيار مدة). */
 exports.getRecordingNotice = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
-  const groupId = String(request.data?.groupId || '').trim();
-  const sessionId = String(request.data?.sessionId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
+  const groupId = optionalId(request.data?.groupId, 'groupId');
+  const sessionId = optionalId(request.data?.sessionId, 'sessionId');
   const cfg = await legal();
   const days = Number(cfg.sessionRecordingRetentionDays || 35) || 35;
   const text = String(cfg.recordingNoticeText || `يتم تسجيل هذه الجلسة لأغراض المراجعة، ويُحذف التسجيل بعد ${days} يومًا.`).slice(0, 600);
@@ -193,7 +194,7 @@ exports._sessionRecordingKey = sessionRecordingKey;
 
 exports.startIstifhamRecording = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const r = (await db.collection('istifhams').doc(requestId).get()).data();
   if (!r) throw new HttpsError('not-found', 'المحاضرة غير موجودة');
   if (uid !== r.mustafhemId && uid !== r.mufhemId && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'لست من أطراف هذه المحاضرة');
@@ -202,7 +203,7 @@ exports.startIstifhamRecording = onCall(async (request) => {
 
 exports.endIstifhamRecording = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const r = (await db.collection('istifhams').doc(requestId).get()).data();
   if (!r) throw new HttpsError('not-found', 'المحاضرة غير موجودة');
   if (uid !== r.mustafhemId && uid !== r.mufhemId && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'لست من أطراف هذه المحاضرة');
@@ -212,7 +213,7 @@ exports.endIstifhamRecording = onCall(async (request) => {
 /** SHR-03: التسجيل للمنصة وحدها — أدمن فقط، رابط 15 دقيقة، وكل فتح مسجَّل. */
 exports.getSessionRecordingUrl = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'التسجيل للإدارة للمراجعة فقط');
   const reason = String(request.data?.reason || '').trim().slice(0, 300);
   if (!reason) throw new HttpsError('invalid-argument', 'اكتب سبب فتح التسجيل (يُسجَّل في سجل المراجعة)');
@@ -269,7 +270,7 @@ exports._cleanupExpiredRecordings = cleanupExpiredRecordings;
 exports.adminRetrySessionRecording = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const ref = db.collection('sessionRecordings').doc(requestId);
   const d = (await ref.get()).data();
   if (!d) throw new HttpsError('not-found', 'التسجيل غير موجود');
@@ -314,9 +315,9 @@ const MIN_READY_BYTES = 30 * 1024;
 
 /** يحدد الجلسة ويتحقق أن المستدعي من أطرافها. */
 async function resolveDesktopTarget(uid, data) {
-  const requestId = String(data?.requestId || '').trim();
-  const groupId = String(data?.groupId || '').trim();
-  const sessionId = String(data?.sessionId || '').trim();
+  const requestId = optionalId(data?.requestId, 'requestId');
+  const groupId = optionalId(data?.groupId, 'groupId');
+  const sessionId = optionalId(data?.sessionId, 'sessionId');
   if (requestId) {
     const ref = db.collection('istifhams').doc(requestId);
     const r = (await ref.get()).data();

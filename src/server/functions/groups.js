@@ -3,6 +3,7 @@
  * كل الكتابة الحساسة هنا (Admin SDK) — القواعد تمنع العميل من الكتابة المباشرة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { onDocumentCreated } = require('./shim').firestore;
 const { onSchedule } = require('./shim').scheduler;
 const admin = require('firebase-admin');
@@ -226,7 +227,7 @@ const EDITOR_PERM_LABELS = {
 exports.getGroupEditorPermissions = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId, { requireActive: false });
-  const memberUid = String(request.data?.uid || '').trim();
+  const memberUid = optionalId(request.data?.uid, 'uid');
   let current = null;
   if (memberUid) {
     const m = (await ref.collection('members').doc(memberUid).get()).data() || {};
@@ -243,7 +244,7 @@ exports.getGroupEditorPermissions = onCall(async (request) => {
 exports.setGroupEditor = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadOwnedGroup(uid, request.data?.groupId); // صاحب المجموعة فقط
-  const memberUid = String(request.data?.uid || '').trim();
+  const memberUid = optionalId(request.data?.uid, 'uid');
   if (!memberUid) throw new HttpsError('invalid-argument', 'الطالب غير محدد');
   const mRef = ref.collection('members').doc(memberUid);
   const m = await mRef.get();
@@ -263,7 +264,7 @@ exports.setGroupEditor = onCall(async (request) => {
 exports.sendGroupInvite = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadManageableGroup(uid, request.data?.groupId, 'addStudents');
-  const publicId = String(request.data?.publicId || '').trim().toLowerCase();
+  const publicId = optionalId(request.data?.publicId, 'publicId').toLowerCase();
   if (!/^[0-9a-z]{8}$/.test(publicId)) throw new HttpsError('invalid-argument', 'الرقم التعريفي يتكون من 8 أرقام/حروف إنجليزية');
   const idSnap = await db.collection('publicIds').doc(publicId).get();
   if (!idSnap.exists) throw new HttpsError('not-found', 'لا يوجد مستخدم بهذا الرقم التعريفي');
@@ -286,7 +287,7 @@ exports.sendGroupInvite = onCall(async (request) => {
 
 exports.respondGroupInvite = onCall(async (request) => {
   const uid = reqUid(request);
-  const inviteId = String(request.data?.inviteId || '').trim();
+  const inviteId = optionalId(request.data?.inviteId, 'inviteId');
   const accept = request.data?.accept === true;
   const inviteRef = db.collection('groupInvites').doc(inviteId);
   const invite = await inviteRef.get();
@@ -320,7 +321,7 @@ exports.respondGroupInvite = onCall(async (request) => {
 exports.removeGroupMember = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, id } = await loadOwnedGroup(uid, request.data?.groupId, { requireActive: false });
-  const memberUid = String(request.data?.uid || '').trim();
+  const memberUid = optionalId(request.data?.uid, 'uid');
   if (!memberUid) throw new HttpsError('invalid-argument', 'الطالب غير محدد');
   await db.runTransaction(async (t) => {
     const memberRef = ref.collection('members').doc(memberUid);
@@ -401,7 +402,7 @@ exports.deleteGroupContent = onCall({ secrets: R2_SECRETS }, async (request) => 
 /** رابط مشاهدة مؤقت — للتطبيق فقط. المنصة (الويب) لا تستدعيه. */
 exports.getGroupMediaUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   const uid = reqUid(request);
-  const groupId = String(request.data?.groupId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
   const kind = String(request.data?.kind || '');
   if (!['videos', 'files', 'recordings'].includes(kind)) throw new HttpsError('invalid-argument', 'نوع المحتوى غير صحيح');
   const gs = await db.collection('groups').doc(groupId).get();
@@ -428,8 +429,8 @@ exports.getGroupMediaUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
 /** تصحيح تلقائي للاختياري؛ المقالي يبقى "بانتظار مراجعة المُفهم". يستدعيه التطبيق. */
 exports.submitGroupQuiz = onCall(async (request) => {
   const uid = reqUid(request);
-  const groupId = String(request.data?.groupId || '').trim();
-  const quizId = String(request.data?.quizId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
+  const quizId = optionalId(request.data?.quizId, 'quizId');
   const gs = await db.collection('groups').doc(groupId).get();
   if (!gs.exists || gs.data().status !== 'active') throw new HttpsError('failed-precondition', 'المجموعة غير متاحة');
   const member = await gs.ref.collection('members').doc(uid).get();
@@ -480,7 +481,7 @@ exports.startGroupSession = onCall(async (request) => {
 exports.endGroupSession = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref } = await loadManageableGroup(uid, request.data?.groupId, 'manageSessions', { requireActive: false });
-  const sid = String(request.data?.sessionId || '').trim();
+  const sid = optionalId(request.data?.sessionId, 'sessionId');
   const sRef = ref.collection('sessions').doc(sid);
   const s = await sRef.get();
   // الجلسة أُنهيت من قبل (ضغطتين/انقطاع): نعتبر العملية ناجحة بدل خطأ يربك المستخدم
@@ -545,7 +546,7 @@ exports.endGroupSession = onCall(async (request) => {
 exports.saveGroupSessionChat = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref } = await loadManageableGroup(uid, request.data?.groupId, 'manageSessions', { requireActive: false });
-  const sid = String(request.data?.sessionId || '').trim();
+  const sid = optionalId(request.data?.sessionId, 'sessionId');
   if (!sid) throw new HttpsError('invalid-argument', 'الجلسة غير محددة');
   const rRef = ref.collection('recordings').doc(sid);
   if (!(await rRef.get()).exists) return { ok: true, saved: 0 }; // الجلسة لم تكن مسجلة
@@ -560,7 +561,7 @@ exports.saveGroupSessionChat = onCall(async (request) => {
 exports.attachGroupRecording = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, id } = await loadManageableGroup(uid, request.data?.groupId, 'manageSessions', { requireActive: false });
-  const sid = String(request.data?.sessionId || '').trim();
+  const sid = optionalId(request.data?.sessionId, 'sessionId');
   const r2Key = String(request.data?.r2Key || '').trim();
   const size = Math.max(0, Math.floor(Number(request.data?.size || 0)));
   if (!r2Key.startsWith(`groups/${id}/`) || r2Key.includes('..')) throw new HttpsError('invalid-argument', 'مسار الملف غير صحيح');
@@ -573,8 +574,8 @@ exports.attachGroupRecording = onCall(async (request) => {
 
 exports.getGroupMeetingToken = onCall(async (request) => {
   const uid = reqUid(request);
-  const groupId = String(request.data?.groupId || '').trim();
-  const sessionId = String(request.data?.sessionId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
+  const sessionId = optionalId(request.data?.sessionId, 'sessionId');
   const gs = await db.collection('groups').doc(groupId).get();
   if (!gs.exists) throw new HttpsError('not-found', 'المجموعة غير موجودة');
   const g = gs.data();
@@ -731,7 +732,7 @@ exports.listGroupJoinRequests = onCall(async (request) => {
 exports.respondJoinRequest = onCall(async (request) => {
   const uid = reqUid(request);
   const { ref, g, id } = await loadManageableGroup(uid, request.data?.groupId, 'addStudents');
-  const target = String(request.data?.uid || '').trim();
+  const target = optionalId(request.data?.uid, 'uid');
   const accept = request.data?.accept === true;
   const reqRef = ref.collection('joinRequests').doc(target);
   const rs = await reqRef.get();

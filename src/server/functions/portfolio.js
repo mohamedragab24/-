@@ -10,6 +10,7 @@
  * كل الكتابة هنا على السيرفر (Admin SDK).
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -74,7 +75,7 @@ exports.savePortfolioEdit = onCall(async (request) => {
 exports.adminReviewPortfolio = onCall(async (request) => {
   const uid = reqUid(request);
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const outcome = String(request.data?.outcome || '').trim();
   const reason = String(request.data?.reason || '').trim().slice(0, 400);
   if (!['approved', 'rejected'].includes(outcome)) throw new HttpsError('invalid-argument', 'القرار approved أو rejected');

@@ -7,6 +7,7 @@
  *   INFOBIP_EMAIL_FROM ، INFOBIP_WHATSAPP_FROM
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
@@ -117,6 +118,22 @@ exports.confirmPasswordChangeWithCode = onCall(async (request) => {
 
 // ---------------------------------------------------------------- قفل الجهاز الواحد
 /**
+ * استثناء ربط الجهاز — حساب اختبار واحد بس (قرار محمد ٣١ ديسمبر ٢٠٢٦).
+ * الإيميل مكتوب هنا في الكود، **مش حقل على مستند المستخدم**، فمفيش مستخدم يقدر يفعّله لنفسه.
+ * بيتأكد من إيميل توكن الدخول الموثّق (Firebase Auth) وكمان إيميل مستند المستخدم لو موجود،
+ * والاتنين لازم يطابقوا. مفيش أي مطابقة جزئية ولا استثناء عام.
+ */
+const DEVICE_LOCK_EXEMPT_EMAILS = new Set(['test.desktop@fahemt.online']);
+
+function isDeviceLockExempt(request, userDoc) {
+  const tokenEmail = String(request?.auth?.token?.email || '').trim().toLowerCase();
+  if (!tokenEmail || !DEVICE_LOCK_EXEMPT_EMAILS.has(tokenEmail)) return false;
+  const docEmail = String((userDoc && userDoc.email) || '').trim().toLowerCase();
+  return !docEmail || docEmail === tokenEmail;
+}
+exports._isDeviceLockExempt = isDeviceLockExempt;
+
+/**
  * data: { deviceId, fingerprint, deviceName }
  * - أول جهاز يسجّل الدخول يُحجز له الحساب.
  * - جهاز آخر → يُرفض بكود device-locked (التطبيق يخرّج المستخدم ويعرض الرسالة).
@@ -129,6 +146,12 @@ exports.claimDeviceSession = onCall(async (request) => {
   const deviceName = String(request.data?.deviceName || '').slice(0, 80);
   if (!deviceId) throw new HttpsError('invalid-argument', 'معرّف الجهاز مفقود');
   const ip = serverIp(request);
+  // حساب اختبار معفى: بيدخل من أي جهاز، ومنكتبش له قفل جهاز أصلًا
+  const userDoc = (await db.collection('users').doc(uid).get()).data() || {};
+  if (isDeviceLockExempt(request, userDoc)) {
+    await db.collection('loginAttempts').add({ uid, deviceId, deviceName, ip, result: 'ok_exempt', at: FV.serverTimestamp() }).catch(() => {});
+    return { ok: true, exempt: true };
+  }
   const ref = db.collection('deviceLocks').doc(uid);
   let result = 'ok';
   let blocked = null;
@@ -212,7 +235,7 @@ exports.getDeviceRequestStatus = onCall(async (request) => {
 exports.adminDecideDeviceRequest = onCall(async (request) => {
   const adminUid = reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const approve = request.data?.approve === true;
   const note = String(request.data?.note || '').trim().slice(0, 300);
   const rRef = db.collection('deviceChangeRequests').doc(id);
@@ -237,7 +260,7 @@ exports.adminDecideDeviceRequest = onCall(async (request) => {
 exports.adminResetDeviceLock = onCall(async (request) => {
   reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const target = String(request.data?.uid || '').trim();
+  const target = optionalId(request.data?.uid, 'uid');
   if (!target) throw new HttpsError('invalid-argument', 'المستخدم غير محدد');
   await db.collection('deviceLocks').doc(target).delete();
   try { await admin.auth().revokeRefreshTokens(target); } catch (e) { console.error('revoke tokens failed', e); } // إلغاء الجلسات الحالية

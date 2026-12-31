@@ -8,6 +8,7 @@
  *   - الحد الأدنى للسعر: سعر الشريحة (قابل للتعديل من settings/coursePricing).
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -105,7 +106,7 @@ async function getFriendsFloor() {
 /** SHR-28/29: التسعير الكامل لكورس (عدّادات + شريحة سعة + حد أدنى للسعر). */
 exports.getCoursePricing = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   const content = await computeCourseContent(courseId);
   const settings = await getSettings();
   const tier = capacityTier(content.bytes, settings);
@@ -198,7 +199,7 @@ module.exports = Object.assign(exports, {
 exports.getCourseContentStats = onCall(async (request) => {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   const content = await computeCourseContent(courseId);
   const course = (await db.collection('courses').doc(courseId).get()).data() || {};
   const mine = [course.instructorId, course.ownerUid, course.instructorUid, course.createdBy].includes(uid);

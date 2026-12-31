@@ -7,6 +7,7 @@
  *   والدوال (Admin SDK) لازم تتحقق بنفسها لأن الكتابة من السيرفر مش بتخضع للقواعد.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -73,7 +74,7 @@ async function maybeRestrict(uid, policy, now) {
 exports.cancelIstifham = onCall(async (request) => {
   const uid = request?.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const reasonCode = String(request.data?.reasonCode || '').trim();
   const reasonNote = String(request.data?.reasonNote || '').trim().slice(0, 400);
   if (!requestId) throw new HttpsError('invalid-argument', 'رقم الاستفهام مطلوب');
@@ -124,7 +125,7 @@ exports.liftIstifhamRestriction = onCall(async (request) => {
   if (!(me.isAdmin === true || me.role === 'admin' || request.auth.token?.admin === true)) {
     throw new HttpsError('permission-denied', 'للأدمن فقط');
   }
-  const target = String(request.data?.uid || '').trim();
+  const target = optionalId(request.data?.uid, 'uid');
   if (!target) throw new HttpsError('invalid-argument', 'حساب مطلوب');
   await db.collection('users').doc(target).set({ istifhamCancelRestriction: { active: false, liftedAtMs: Date.now(), liftedBy: uid } }, { merge: true });
   await db.collection('adminLogs').add({ action: 'lift_istifham_restriction', targetUserId: target, adminUid: uid, timestamp: FV.serverTimestamp() });

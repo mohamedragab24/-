@@ -6,6 +6,7 @@
  * بنفس النسبة بتتعمل قاعدة الاسترداد (requestCourseRefund) والشهادة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
@@ -45,8 +46,8 @@ const view = (d) => ({
 /** المستفهم المشترك يبلّغ إن درس اتم أو اتلغى. data: { courseId, lessonId, completed? (الافتراضي true) } */
 exports.reportLessonProgress = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
-  const lessonId = String(request.data?.lessonId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
+  const lessonId = optionalId(request.data?.lessonId, 'lessonId');
   const completed = request.data?.completed !== false;
   if (!courseId || !lessonId) throw new HttpsError('invalid-argument', 'الكورس أو الدرس غير محدد');
   if (!(await hasAccess(uid, courseId))) throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');
@@ -93,7 +94,7 @@ exports.reportLessonProgress = onCall(async (request) => {
 /** تقدمي: كورس واحد (courseId) أو كل كورساتي. */
 exports.getMyCourseProgress = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (courseId) {
     const d = (await db.collection('courseProgress').doc(`${uid}_${courseId}`).get()).data();
     return { ok: true, progress: d ? view(d) : { courseId, percent: 0, completedLessons: 0, totalLessons: 0, startedAtMs: null, lastActivityMs: null, completedAtMs: null } };
@@ -105,7 +106,7 @@ exports.getMyCourseProgress = onCall(async (request) => {
 /** تقدم الطلاب: للمفهم صاحب الكورس أو الأدمن. data: { courseId } وللأدمن بدون courseId = آخر 200 نشاط. */
 exports.listCourseProgress = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   const admin_ = await isAdminUid(uid);
   let q = db.collection('courseProgress');
   if (courseId) {
@@ -203,7 +204,7 @@ async function issueCertificate(uid, courseId, prog) {
 /** الطالب يطلب شهادته (لو وصل 100% ولسه ما اتصدرتش). data: { courseId } */
 exports.claimCertificate = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'الكورس غير محدد');
   if (!(await hasAccess(uid, courseId)) && !(await db.collection('certificates').doc(`${uid}_${courseId}`).get()).exists) {
     throw new HttpsError('permission-denied', 'لازم تكون مشترك في الكورس');

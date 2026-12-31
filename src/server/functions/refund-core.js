@@ -8,6 +8,7 @@
  *  - الحالة النهائية (refunded) بتتسجل بإيصال/رقم عملية من adminCompleteRefund في refunds.js.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { db, FV, DAY, round2, toMs, addLedgerEntry, alertAdmins } = require('./session-shared');
 
 const SLA_DAYS = 7; // SHR-08: مهلة 7 أيام تقويمية
@@ -121,7 +122,7 @@ exports.adminCompleteRefundV2 = onCall(async (request) => {
   const uid = reqUid(request);
   const { isAdminUid } = require('./session-shared');
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const receiptUrl = String(request.data?.receiptUrl || '').trim();
   const note = String(request.data?.note || '').trim().slice(0, 300);
   if (!receiptUrl && !note) throw new HttpsError('invalid-argument', 'ارفق إيصال التحويل أو اكتب رقم العملية');
@@ -131,7 +132,7 @@ exports.adminCompleteRefundV2 = onCall(async (request) => {
 /** المستفهم/المفهم: طلب استرداد جلسة (SHR-09 بيستخدمها) — بنفس الوسيلة وبـSLA 7 أيام. */
 exports.requestSessionRefund = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const s = (await db.collection('istifhams').doc(requestId).get()).data();
   if (!s) throw new HttpsError('not-found', 'الجلسة غير موجودة');
   if (s.mustafhemId !== uid && s.mufhemId !== uid) throw new HttpsError('permission-denied', 'لست من أطراف هذه الجلسة');
@@ -148,7 +149,7 @@ exports.adminDecideRefund = onCall(async (request) => {
   const uid = reqUid(request);
   const { isAdminUid } = require('./session-shared');
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const approve = request.data?.approve === true;
   const reason = String(request.data?.reason || '').trim().slice(0, 300);
   if (!id) throw new HttpsError('invalid-argument', 'طلب الاسترداد غير محدد');
@@ -184,7 +185,7 @@ exports.adminCompleteRefund = onCall(async (request) => {
   const uid = reqUid(request);
   const { isAdminUid } = require('./session-shared');
   if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const success = request.data?.success !== false;
   const receiptUrl = String(request.data?.receiptUrl || '').trim();
   const note = String(request.data?.note || '').trim().slice(0, 300);
