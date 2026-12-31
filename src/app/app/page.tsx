@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Download, ShieldCheck, Settings, Smartphone, CheckCircle2 } from "lucide-react";
 
 /**
- * WEB-05 — صفحة تحميل تطبيق أندرويد.
+ * WEB-05 — صفحة تحميل التطبيقات (أندرويد APK + ويندوز exe).
  * الملف من R2 بتاع المنصة عبر /api/app-download (رابط موقّع ١٥ دقيقة)،
  * ومفيش أي قراءة من GitHub ولا أي متجر خارجي.
  */
@@ -16,6 +16,7 @@ const mb = (n?: number) => (n ? `${(n / 1048576).toFixed(0)} م.ب` : "");
 
 export default function AppDownloadPage() {
   const [rel, setRel] = useState<Release | null>(null);
+  const [win, setWin] = useState<Release | null>(null);
 
   useEffect(() => {
     let ok = true;
@@ -23,6 +24,10 @@ export default function AppDownloadPage() {
       .then((r) => (r.ok ? r.json() : { available: false }))
       .then((d) => { if (ok) setRel(d); })
       .catch(() => { if (ok) setRel({ available: false }); });
+    fetch("/api/app-download?platform=windows&meta=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { available: false }))
+      .then((d) => { if (ok) setWin(d); })
+      .catch(() => { if (ok) setWin({ available: false }); });
     return () => { ok = false; };
   }, []);
 
@@ -60,8 +65,24 @@ export default function AppDownloadPage() {
           )}
         </div>
 
+        <div className="bg-white rounded-3xl border-2 border-primary/20 shadow-xl p-6 space-y-4 text-center">
+          <p className="font-black text-lg">
+            {win?.available ? `الإصدار ${win.version || "—"} لويندوز` : "تطبيق ويندوز"}
+          </p>
+          {win && !win.available ? (
+            <p className="text-sm font-black text-amber-700 bg-amber-50 rounded-xl p-3">إصدار ويندوز مش متاح للتحميل حاليًا.</p>
+          ) : (
+            <a href="/api/app-download?platform=windows" download>
+              <Button variant="outline" className="w-full h-16 rounded-2xl text-xl font-black gap-2" disabled={!win?.available}>
+                <Download size={24} /> تحميل تطبيق ويندوز (exe) {win?.size ? `· ${mb(win.size)}` : ""}
+              </Button>
+            </a>
+          )}
+          <p className="text-xs font-bold text-muted-foreground">بعد التحميل افتح الملف وثبّته، وبعدها سجّل الدخول بنفس حسابك على الموقع.</p>
+        </div>
+
         <div className="space-y-4">
-          <h2 className="text-2xl font-black text-center">خطوات التثبيت</h2>
+          <h2 className="text-2xl font-black text-center">خطوات تثبيت تطبيق أندرويد</h2>
           {steps.map((s, i) => (
             <div key={i} className="flex items-start gap-4 bg-white rounded-2xl border p-4 shadow-sm">
               <div className="bg-primary/10 text-primary w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
