@@ -121,7 +121,9 @@ exports.getCoursePricing = onCall(async (request) => {
     maxBytes: Number(settings.maxGb) * GB, overCapacity: !!tier.over,
     minPrice: Number(tier.price), priceOk: Number(content.price) >= Number(tier.price),
     tiers: settings.tiers,
-    friendsFloor: await getFriendsFloor(),
+    // أرضية عرض الصحاب لكورس بعينه = أرضية شريحة سعته (مش رقم عام ومش صفر).
+    // كان بيرجّع getFriendsFloor() وهي أرضية عامة من الإعدادات، وبتطلع 0 لما مفيش إعداد.
+    friendsFloor: Number(tier.friendsFloor || 0),
   };
 });
 

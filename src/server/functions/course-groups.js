@@ -100,6 +100,7 @@ function offerView(c, course) {
     stillCheaper: savings > 0,
     usesCount: Number(c.usedCount || 0), maxUses: Number(c.maxUses || 0),
     createdAtMs: Number(c.createdAtMs || 0), expiresAtMs: Number(c.expiresAtMs || 0),
+    note: String(c.note || ''),
   };
 }
 
@@ -175,12 +176,14 @@ exports.createCourseGroupCode = onCall(async (request) => {
   } else {
     code = await uniqueCode();
   }
-  const days = Math.max(1, Math.floor(num(pick(d, ['expiresInDays', 'days'])) || 30));
+  const days = Math.max(1, Math.floor(num(pick(d, ['expiresInDays', 'days', 'validityDays'])) || 30));
+  const maxUses = Math.max(0, Math.floor(num(pick(d, ['maxUses', 'usageLimit', 'limit'])) || 0));
+  const note = String(pick(d, ['note', 'description']) || '').slice(0, 300);
   const doc = {
     code, courseId, courseTitle: courseTitle(course),
     ownerUid: uid, ownerName: String(request.auth?.token?.name || ''),
     memberCount, totalPrice, perMember: round2(totalPrice / memberCount),
-    active: true, maxUses: 0, usedCount: 0,
+    active: true, maxUses, usedCount: 0, note,
     expiresAtMs: Date.now() + days * DAY, createdAtMs: Date.now(),
     createdAt: FV.serverTimestamp(), updatedAtMs: Date.now(),
   };
@@ -333,9 +336,10 @@ exports.purchaseCourseGroup = onCall(async (request) => {
   }
 
   if (!intent) {
-    // بوابة الدفع مش جاهزة: بنسجّل الطلب بحالة «مستني إيصال» — مفيش استحقاق بيتفعّل قبل تأكيد الدفع
-    await orderRef.set({ ...baseOrder, status: 'awaiting_receipt', needsReceipt: true, activationError: providerError }, { merge: true });
-    return { pending: true, orderId: orderRef.id, needsReceipt: true, message: 'الدفع الأونلاين مش متاح حاليًا — ارفع إيصال التحويل', perMember: floor.perMember, memberCount, totalPrice };
+    // قرار محمد ٣١ ديسمبر: مفيش مسار إيصال دلوقتي — رسالة واضحة للمستخدم، ومفيش أي كتابة ولا استحقاق.
+    const msg = require('../payments/settings').PAYMENT_UNAVAILABLE_MESSAGE;
+    await orderRef.set({ ...baseOrder, status: 'payment_unavailable', needsReceipt: false, activationError: providerError }, { merge: true });
+    throw new HttpsError('failed-precondition', msg, { cause: providerError, fix: 'ضبط إعدادات Paymob من لوحة التحكم ← إعدادات الدفع.', perMember: floor.perMember, memberCount, totalPrice });
   }
 
   await orderRef.set({ ...baseOrder, paymentId: intent.paymentId, orderNumber: intent.orderNumber, checkoutUrl: intent.checkoutUrl || '', status: 'pending_verification', amount: intent.amount, currency: intent.currency }, { merge: true });
