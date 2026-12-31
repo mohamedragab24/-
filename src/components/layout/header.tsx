@@ -14,7 +14,6 @@ import { Badge } from "@/components/ui/badge";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { PlaceHolderImages } from "@/lib/placeholder-images";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 export function Header() {
@@ -72,7 +71,9 @@ export function Header() {
   const isExcludedPath = pathname === "/" || pathname === "/login" || pathname === "/forgot-password" || pathname === "/signup";
   const shouldHideGlobalHeader = isExcludedPath && !user;
 
-  const miniLogo = settings?.miniIconUrl || settings?.logoUrl || PlaceHolderImages.find(img => img.id === 'logo-official')?.imageUrl;
+  // اللوجو لازم يكون له مسار دايمًا: قبل ما إعدادات الموقع توصل (أو لو الرابط مكسور)
+  // كان بيرسم <img> بمسار فاضي فيطلع أيقونة صورة بايظة + نص «فهمت» مكان اللوجو على الموبايل.
+  const miniLogo = String(settings?.miniIconUrl || settings?.logoUrl || "").trim() || "/logo.png";
 
   return (
     <header className={cn(
