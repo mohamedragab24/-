@@ -64,7 +64,9 @@ export default function CourseGroupOfferPage() {
     if (initial) void check(initial);
   }, [initial, check]);
 
-  const saving = data && data.coursePrice > 0 && data.perMember > 0 ? Math.round((data.coursePrice - data.perMember) * 100) / 100 : 0;
+  // بعض الأكواد القديمة اتكتبت من غير perMember — بنحسبه من الإجمالي ÷ العدد (نفس معادلة السيرفر)
+  const perMember = data ? (Number(data.perMember) > 0 ? Number(data.perMember) : (Number(data.memberCount) > 0 ? Math.round((Number(data.totalPrice) / Number(data.memberCount)) * 100) / 100 : 0)) : 0;
+  const saving = data && data.coursePrice > 0 && perMember > 0 ? Math.round((data.coursePrice - perMember) * 100) / 100 : 0;
 
   return (
     <div className="p-6 md:p-10 max-w-3xl mx-auto space-y-6 mb-20" dir="rtl">
@@ -110,7 +112,7 @@ export default function CourseGroupOfferPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-2xl bg-zinc-50 border-2 p-4">
                 <p className="text-xs font-black text-zinc-500">سعر الفرد في العرض</p>
-                <p className="text-2xl font-black text-primary">{egp(data.perMember)}</p>
+                <p className="text-2xl font-black text-primary">{egp(perMember)}</p>
                 {saving > 0 && <p className="text-xs font-bold text-emerald-700">توفير {egp(saving)} عن سعر الكورس</p>}
               </div>
               <div className="rounded-2xl bg-zinc-50 border-2 p-4">
@@ -122,7 +124,7 @@ export default function CourseGroupOfferPage() {
 
             <div className="grid gap-2 sm:grid-cols-2 text-sm font-bold text-zinc-700">
               {data.coursePrice > 0 && <p>سعر الكورس الأصلي: {egp(data.coursePrice)}</p>}
-              {data.seatsLeft !== null && <p>الأماكن المتبقية: {data.seatsLeft}</p>}
+              {Number(data.maxUses) > 0 && data.seatsLeft !== null && <p>الأماكن المتبقية: {data.seatsLeft}</p>}
               <p className="flex items-center gap-1"><Clock size={14} /> ينتهي: {dateAr(data.expiresAtMs)}</p>
               {data.note && <p className="sm:col-span-2">ملاحظة المفهم: {data.note}</p>}
             </div>

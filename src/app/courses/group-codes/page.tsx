@@ -240,11 +240,11 @@ export default function CourseGroupCodesPage() {
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm font-bold text-zinc-700">
                       <p className="flex items-center gap-1"><Users size={15} /> الطلاب: {r.memberCount}</p>
                       <p>الإجمالي: {egp(r.totalPrice)}</p>
-                      <p>سعر الفرد: {egp(r.perMember)}</p>
+                      <p>سعر الفرد: {egp(Number(r.perMember) > 0 ? r.perMember : (Number(r.memberCount) > 0 ? Number(r.totalPrice) / Number(r.memberCount) : 0))}</p>
                       <p>أرضية الشريحة: {egp(r.floor)}</p>
                       <p>ينتهي: {dateAr(r.expiresAtMs)}</p>
                       <p>الاستخدام: {r.usedCount}{r.maxUses ? ` من ${r.maxUses}` : " (بدون حد)"}</p>
-                      {r.seatsLeft !== null && <p>المتبقي: {r.seatsLeft}</p>}
+                      {Number(r.maxUses) > 0 && r.seatsLeft !== null && <p>المتبقي: {r.seatsLeft}</p>}
                       {r.note && <p className="sm:col-span-2">ملاحظة: {r.note}</p>}
                     </div>
                   </CardContent>
