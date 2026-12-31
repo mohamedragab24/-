@@ -5,6 +5,7 @@
  * التطبيق يقارن versionCode (رقم الـ build) بأعلى تحديث مفعّل.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { presignedUrl, deleteObject } = require('./r2');
 const { pushToAll } = require('./push');
@@ -93,7 +94,7 @@ exports.publishAppUpdate = onCall(async (request) => {
 /** حذف تحديث + ملف الـ APK من R2. */
 exports.deleteAppUpdate = onCall({ secrets: R2_SECRETS }, async (request) => {
   await requireAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   if (!id) throw new HttpsError('invalid-argument', 'معرف التحديث مطلوب');
   const ref = db.collection('appUpdates').doc(id);
   const snap = await ref.get();
@@ -109,7 +110,7 @@ exports.deleteAppUpdate = onCall({ secrets: R2_SECRETS }, async (request) => {
 
 /** رابط تنزيل مؤقت للـ APK — بدون تسجيل دخول (التحديث الإجباري يظهر قبل الدخول). */
 exports.getAppUpdateDownloadUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   if (!id) throw new HttpsError('invalid-argument', 'معرف التحديث مطلوب');
   const snap = await db.collection('appUpdates').doc(id).get();
   if (!snap.exists || snap.data()?.active !== true) throw new HttpsError('not-found', 'التحديث غير متاح');
@@ -175,7 +176,7 @@ exports.adminCheckAppRelease = onCall(async (request) => {
 /** قرار الأدمن على مسودة إصدار: approve ينشر (active + إشعار Push اختياري)، reject يرفضها ولا تظهر تاني. */
 exports.adminDecideAppRelease = onCall(async (request) => {
   const uid = await requireAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const decision = String(request.data?.decision || '');
   if (!id.startsWith('gh_') || !['approve', 'reject'].includes(decision)) throw new HttpsError('invalid-argument', 'طلب غير صحيح');
   const ref = db.collection('appUpdates').doc(id);

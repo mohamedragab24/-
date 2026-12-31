@@ -9,6 +9,7 @@
  * كل الكتابة هنا على السيرفر (Admin SDK)؛ القواعد بتمنع العميل من الكتابة المباشرة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -57,7 +58,7 @@ exports.saveIstifhamDraft = onCall(async (request) => {
   const price = Number(fields.amount);
   if (!Number.isFinite(price) || price < MIN_PRICE) throw new HttpsError('invalid-argument', `السعر لا يقل عن ${MIN_PRICE} جنيه`);
   if (!String(fields.title || '').trim()) throw new HttpsError('invalid-argument', 'اكتب عنوان الاستفهام');
-  const requestId = String(request.data?.requestId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
   const now = Date.now();
   if (!requestId) {
     const me = await meOf(uid);
@@ -119,7 +120,7 @@ exports.saveCourseDraft = onCall(async (request) => {
   const me = await meOf(uid);
   if (!(me.role === 'mufhem' || me.mode === 'mofahhem' || me.isAdmin === true || me.role === 'admin')) throw new HttpsError('permission-denied', 'إنشاء الكورسات للمُفهمين فقط');
   const fields = cleanFields(request.data?.fields ?? request.data);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   const now = Date.now();
   if (!courseId) {
     const title = String(fields.title || '').trim();
@@ -161,8 +162,8 @@ exports.withdrawCourseForReview = onCall(async (request) => {
 /** SHR-38 (W-15): سحب العرض بعد الإرسال وقبل القبول — من السيرفر. */
 exports.withdrawOffer = onCall(async (request) => {
   const uid = reqUid(request);
-  const requestId = String(request.data?.requestId || '').trim();
-  const offerId = String(request.data?.offerId || '').trim();
+  const requestId = optionalId(request.data?.requestId, 'requestId');
+  const offerId = optionalId(request.data?.offerId, 'offerId');
   if (!requestId || !offerId) throw new HttpsError('invalid-argument', 'الاستفهام والعرض مطلوبين');
   const iRef = db.collection('istifhams').doc(requestId);
   const oRef = iRef.collection('offers').doc(offerId);

@@ -7,6 +7,7 @@
  *   INFOBIP_EMAIL_FROM ، INFOBIP_WHATSAPP_FROM
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 
@@ -212,7 +213,7 @@ exports.getDeviceRequestStatus = onCall(async (request) => {
 exports.adminDecideDeviceRequest = onCall(async (request) => {
   const adminUid = reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const id = String(request.data?.requestId || '').trim();
+  const id = optionalId(request.data?.requestId, 'requestId');
   const approve = request.data?.approve === true;
   const note = String(request.data?.note || '').trim().slice(0, 300);
   const rRef = db.collection('deviceChangeRequests').doc(id);
@@ -237,7 +238,7 @@ exports.adminDecideDeviceRequest = onCall(async (request) => {
 exports.adminResetDeviceLock = onCall(async (request) => {
   reqUid(request);
   if (!(await isAdminReq(request))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const target = String(request.data?.uid || '').trim();
+  const target = optionalId(request.data?.uid, 'uid');
   if (!target) throw new HttpsError('invalid-argument', 'المستخدم غير محدد');
   await db.collection('deviceLocks').doc(target).delete();
   try { await admin.auth().revokeRefreshTokens(target); } catch (e) { console.error('revoke tokens failed', e); } // إلغاء الجلسات الحالية

@@ -10,6 +10,7 @@
  *  - كل رفض بيتسجل في refundRequests/{uid}_{courseId}.rejectionDetails بسبب من الأربعة.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const { db, FV, DAY, round2, toMs, legal } = require('./session-shared');
 
 const MAX_REFUND_PROGRESS = 30; // SHR-12: «أكثر من 30%»
@@ -73,7 +74,7 @@ async function rejectWith(id, uid, courseId, reason, message) {
  */
 exports.requestCourseRefund = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
   if (!courseId) throw new HttpsError('invalid-argument', 'الكورس غير محدد');
   const cfg = await legal(true);
   const windowDays = Number(cfg.courseRefundWindowDays || 14) || 14;
@@ -124,8 +125,8 @@ exports._REFUND_REJECTION_REASONS = REASONS;
 /** يبلّغ عن مشاهدة/تنزيل درس (mode + ثواني المشاهدة) — الكتابة على السيرفر فقط. */
 exports.reportLessonUsage = onCall(async (request) => {
   const uid = reqUid(request);
-  const courseId = String(request.data?.courseId || '').trim();
-  const lessonId = String(request.data?.lessonId || '').trim();
+  const courseId = optionalId(request.data?.courseId, 'courseId');
+  const lessonId = optionalId(request.data?.lessonId, 'lessonId');
   const mode = request.data?.mode === 'download' ? 'download' : 'stream';
   const seconds = Math.max(0, Math.floor(Number(request.data?.watchedSeconds || 0)));
   if (!courseId || !lessonId) throw new HttpsError('invalid-argument', 'الكورس أو الدرس غير محدد');

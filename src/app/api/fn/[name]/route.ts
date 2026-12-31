@@ -133,6 +133,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ name: stri
     data = {};
   }
 
+  // حماية المعرّفات (P0): نرفض أي معرّف تالف ("undefined" و"null" …) قبل أي قراءة أو كتابة،
+  // لأي دالة — عشان محدش يكتب مستند باسم تالف زي `istifhams/undefined`.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require("../../../../server/functions/validate-id.js").assertPayloadIds(data, name);
+  } catch (e: any) {
+    return failFrom(e, { stage: "validate", fn: name });
+  }
+
   try {
     const result = await entry.handler({ auth, data, rawRequest: req });
     return NextResponse.json({ data: result ?? null });

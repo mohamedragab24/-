@@ -9,6 +9,7 @@
  * - سجل كل الأحداث في groupBillingEvents (للأدمن).
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { getLegal } = require('./legal-settings');
 
@@ -393,7 +394,7 @@ exports.adminListGroupSubscriptions = onCall(async (request) => {
 /** سجل الأحداث. data: { groupId?, type?, limit? } */
 exports.adminListGroupEvents = onCall(async (request) => {
   await requireAdmin(request);
-  const groupId = String(request.data?.groupId || '').trim();
+  const groupId = optionalId(request.data?.groupId, 'groupId');
   const type = String(request.data?.type || '').trim();
   const limit = Math.min(Math.max(Math.floor(Number(request.data?.limit || 200)), 1), 500);
   let q = db.collection('groupBillingEvents');
@@ -407,7 +408,7 @@ exports.adminListGroupEvents = onCall(async (request) => {
 /** إجراء إداري على اشتراك: extend (أيام)، setPlan، suspend، resume. data: { groupId, action, days?, planId?, note? } */
 exports.adminGroupAction = onCall(async (request) => {
   const uid = await requireAdmin(request);
-  const id = String(request.data?.groupId || '').trim();
+  const id = optionalId(request.data?.groupId, 'groupId');
   const action = String(request.data?.action || '');
   const ref = db.collection('groups').doc(id);
   const snap = await ref.get();

@@ -5,6 +5,7 @@
  * المستند: payments/{id}.receipts = [{ key, name, contentType, size, uploadedAtMs }] (آخر 3)
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const { presignedUrl } = require('./r2');
@@ -37,7 +38,7 @@ const ownPayment = async (uid, paymentId) => {
 /** رابط رفع مؤقت (PUT) مباشر إلى R2. data: { paymentId, fileName, contentType, size } */
 exports.createPaymentReceiptUploadUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   const uid = reqUid(request);
-  const paymentId = String(request.data?.paymentId || '').trim();
+  const paymentId = optionalId(request.data?.paymentId, 'paymentId');
   await ownPayment(uid, paymentId);
   const contentType = String(request.data?.contentType || '').toLowerCase();
   const size = Number(request.data?.size || 0);
@@ -52,7 +53,7 @@ exports.createPaymentReceiptUploadUrl = onCall({ secrets: R2_SECRETS }, async (r
 /** بعد اكتمال الرفع: يسجّل الإيصال على الطلب. data: { paymentId, key, fileName, contentType, size } */
 exports.attachPaymentReceipt = onCall(async (request) => {
   const uid = reqUid(request);
-  const paymentId = String(request.data?.paymentId || '').trim();
+  const paymentId = optionalId(request.data?.paymentId, 'paymentId');
   const { ref } = await ownPayment(uid, paymentId);
   const key = String(request.data?.key || '');
   if (!key.startsWith(`payment-receipts/${uid}/${paymentId}/`) || key.includes('..')) throw new HttpsError('invalid-argument', 'ملف الإيصال غير صحيح');
@@ -72,7 +73,7 @@ exports.attachPaymentReceipt = onCall(async (request) => {
 /** رابط عرض مؤقت (10 دقايق) لإيصال. صاحب الطلب أو الأدمن. data: { paymentId, index? } */
 exports.getPaymentReceiptUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   const uid = reqUid(request);
-  const paymentId = String(request.data?.paymentId || '').trim();
+  const paymentId = optionalId(request.data?.paymentId, 'paymentId');
   const p = (await db.collection('payments').doc(paymentId).get()).data();
   if (!p) throw new HttpsError('not-found', 'الطلب غير موجود');
   if (p.uid !== uid && !(await isAdminReq(request))) throw new HttpsError('permission-denied', 'غير مسموح');

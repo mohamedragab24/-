@@ -6,6 +6,7 @@
  * - الموظف ليس مشتركًا: بلا محفظة ولا publicId ولا دور مفهم/مستفهم.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { SECTIONS } = require('../admin-sections');
 
@@ -134,7 +135,7 @@ exports.listStaffAdmins = onCall(async (request) => {
 
 exports.updateStaffAdmin = onCall(async (request) => {
   requireOwner(request);
-  const uid = String(request.data?.uid || '').trim();
+  const uid = optionalId(request.data?.uid, 'uid');
   if (!uid) throw new HttpsError('invalid-argument', 'الحساب مطلوب');
   const ref = db.collection('users').doc(uid);
   const snap = await ref.get();
@@ -175,7 +176,7 @@ exports.updateStaffAdmin = onCall(async (request) => {
 
 exports.deleteStaffAdmin = onCall(async (request) => {
   requireOwner(request);
-  const uid = String(request.data?.uid || '').trim();
+  const uid = optionalId(request.data?.uid, 'uid');
   const ref = db.collection('users').doc(uid);
   const snap = await ref.get();
   if (!uid || !snap.exists || snap.data()?.isStaff !== true) throw new HttpsError('not-found', 'ده مش حساب موظف');
@@ -214,7 +215,7 @@ exports.listAllAdmins = onCall(async (request) => {
 /** إجراء على حساب أدمن: disable | enable | ban | unban | edit | revoke (سحب صلاحية الأدمن) */
 exports.updateAdminAccount = onCall(async (request) => {
   requireOwner(request);
-  const uid = String(request.data?.uid || '').trim();
+  const uid = optionalId(request.data?.uid, 'uid');
   const action = String(request.data?.action || '').trim();
   if (!uid) throw new HttpsError('invalid-argument', 'الحساب مطلوب');
   const ref = db.collection('users').doc(uid);
@@ -285,7 +286,7 @@ exports.updateAdminAccount = onCall(async (request) => {
 
 exports.deleteAdminAccount = onCall(async (request) => {
   requireOwner(request);
-  const uid = String(request.data?.uid || '').trim();
+  const uid = optionalId(request.data?.uid, 'uid');
   const ref = db.collection('users').doc(uid);
   const snap = await ref.get();
   const u = snap.data() || {};

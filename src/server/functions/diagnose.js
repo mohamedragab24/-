@@ -4,6 +4,7 @@
  * - transferContentToMe: نقل ملكية محتوى حساب آخر بنفس البريد (أو بأمر الأدمن) إلى حسابك الحالي.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -51,7 +52,7 @@ exports.diagnoseMyContent = onCall(async (request) => {
 /** data: { fromUid } — يُسمح لو الحساب الآخر بنفس بريد حسابك، أو لو أنت أدمن. */
 exports.transferContentToMe = onCall(async (request) => {
   const to = reqUid(request);
-  const from = String(request.data?.fromUid || '').trim();
+  const from = optionalId(request.data?.fromUid, 'fromUid');
   if (!from || from === to) throw new HttpsError('invalid-argument', 'الحساب المصدر غير صالح');
   const [toU, fromU] = [(await db.collection('users').doc(to).get()).data() || {}, (await db.collection('users').doc(from).get()).data() || {}];
   const toMail = String(toU.email || '').toLowerCase();

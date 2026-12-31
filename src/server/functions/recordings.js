@@ -1,5 +1,6 @@
 /** تسجيلات المحاضرات (lectureRecordings): مشاهدة وحذف من لوحة الأدمن في التطبيق. */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 const { presignedUrl, deleteObject } = require('./r2');
 
@@ -17,7 +18,7 @@ const requireAdmin = async (request) => {
 
 exports.getLectureRecordingUrl = onCall({ secrets: R2_SECRETS }, async (request) => {
   const { uid, profile } = await requireAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const snap = await db.collection('lectureRecordings').doc(id).get();
   if (!snap.exists || !snap.data()?.r2Key) throw new HttpsError('not-found', 'التسجيل غير متاح بعد');
   const signed = presignedUrl({ method: 'GET', key: String(snap.data().r2Key), expiresSeconds: 1800 });

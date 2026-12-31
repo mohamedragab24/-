@@ -7,6 +7,7 @@
  * كلهم أدمن فقط، وكلهم بيسجلوا في adminLogs.
  */
 const { onCall, HttpsError } = require('./shim').https;
+const { optionalId } = require('./validate-id');
 const admin = require('firebase-admin');
 
 const db = admin.firestore();
@@ -47,7 +48,7 @@ exports.adminLogAction = onCall(async (request) => {
 /** { uid, reason? } — فك حظر: يرجع الحساب نشط ويفتح تسجيل الدخول تاني */
 exports.unbanUser = onCall(async (request) => {
   const adminId = await requireAdmin(request);
-  const targetUid = String(request.data?.uid || '').trim();
+  const targetUid = optionalId(request.data?.uid, 'uid');
   if (!targetUid) throw new HttpsError('invalid-argument', 'uid مطلوب');
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -82,7 +83,7 @@ exports.unbanUser = onCall(async (request) => {
  */
 exports.adminCancelDeletionRequest = onCall(async (request) => {
   const adminId = await requireAdmin(request);
-  const id = String(request.data?.id || '').trim();
+  const id = optionalId(request.data?.id, 'id');
   const source = String(request.data?.source || 'form');
   const reason = String(request.data?.reason || '').slice(0, 300);
   if (!id) throw new HttpsError('invalid-argument', 'id مطلوب');
