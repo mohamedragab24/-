@@ -21,7 +21,8 @@ import {
   ArrowLeft,
   BookOpen,
   ArrowLeftRight,
-  Video
+  Video,
+  Ticket,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -461,6 +462,11 @@ export default function CoursesPage() {
 
           {/* تبويب: لوحة المفهم لإنشاء وإدارة الكورسات والمبيعات */}
           <TabsContent value="instructor" className="space-y-8">
+            <div className="flex justify-end">
+              <Button asChild variant="outline" className="rounded-2xl font-black">
+                <Link href="/courses/group-codes"><Ticket size={16} className="ml-1" /> أكواد عرض الصحاب</Link>
+              </Button>
+            </div>
             {/* بطاقات الإحصائيات السريعة للمفهم */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
               <div className="bg-white p-6 rounded-3xl border shadow-sm text-right space-y-1">
