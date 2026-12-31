@@ -286,7 +286,8 @@ function LoginContent() {
           const logAccept = httpsCallable(getFunctions(), "logTermsAcceptance");
           await logAccept({ platform: "web" });
         } catch (e) {
-          console.warn("logTermsAcceptance failed", e);
+          // FIX: الخطأ مايتبلعش — لازم يبان في اللوج (كان firestore/index-required بيضيع هنا)
+          console.error("logTermsAcceptance failed", (e as any)?.code || "", (e as any)?.message || e);
         }
 
         if (otpVerified && otpProof) {

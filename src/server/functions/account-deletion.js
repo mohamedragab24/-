@@ -221,8 +221,10 @@ exports.submitDeletionRequest = onCall(async (request) => {
   if (recent.size >= 40) throw new HttpsError('resource-exhausted', 'طلبات كتير حاليًا. جرب بعد ساعة.');
   const key = email || phone;
   const dup = recent.docs.find((x) => x.data().contactKey === key);
-  const day = await db.collection('accountDeletionRequests').where('contactKey', '==', key).where('createdAtMs', '>=', Date.now() - 24 * 3600 * 1000).limit(1).get();
-  if (dup || !day.empty) return { ok: true, already: true };
+  // FIX(index-required): where(contactKey) + where(createdAtMs >=) محتاج فهرس مركب مش موجود — بنفلتر في الكود.
+  const day = await db.collection('accountDeletionRequests').where('contactKey', '==', key).limit(20).get();
+  const dayDup = day.docs.some((x) => Number((x.data() || {}).createdAtMs || 0) >= Date.now() - 24 * 3600 * 1000);
+  if (dup || dayDup) return { ok: true, already: true };
   await db.collection('accountDeletionRequests').add({
     email, phone, note, contactKey: key, status: 'pending', createdAtMs: Date.now(), createdAt: FV.serverTimestamp(),
   });

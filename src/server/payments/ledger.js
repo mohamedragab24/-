@@ -114,12 +114,13 @@ async function writeRefund(t, data) {
 
 /** سطور دفتر المستخدم (الأحدث أولًا). */
 async function listForUser(uid, { limit = 100 } = {}) {
-  const snap = await db().collection(COLLECTION)
-    .where('uid', '==', String(uid))
-    .orderBy('createdAt', 'desc')
-    .limit(Math.min(300, Math.max(1, Number(limit) || 100)))
-    .get();
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // FIX(index-required): where(uid) + orderBy(createdAt) محتاج فهرس مركب مش موجود — بنرتّب في الكود.
+  const cap = Math.min(300, Math.max(1, Number(limit) || 100));
+  const snap = await db().collection(COLLECTION).where('uid', '==', String(uid)).limit(cap).get();
+  const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(String(v || '')) || 0));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
 }
 
 /** ملخّص للمستخدم: مدفوع، مسترد، الصافي. */

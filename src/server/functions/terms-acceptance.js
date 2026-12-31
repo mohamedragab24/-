@@ -50,11 +50,28 @@ exports.assertTermsAccepted = assertTermsAccepted;
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
 
-/** رقم نسخة سابق للحساب (عشان شاشة الإدارة تعرف النسخة اللي كان عليها) */
+/**
+ * رقم نسخة سابق للحساب (عشان شاشة الإدارة تعرف النسخة اللي كان عليها).
+ * FIX(index-required): مفيش orderBy على acceptance_log — بنقرأ users/{uid}.termsVersion
+ * (قراءة get مباشرة، صفر فهارس) وبنرجع لسجل القبول لو الحقل مش موجود.
+ */
 const lastVersionOf = async (uid) => {
-  const snap = await db.collection('acceptance_log').where('uid', '==', uid).orderBy('createdAt', 'desc').limit(1).get();
-  return snap.empty ? '' : String((snap.docs[0].data() || {}).version || '');
+  try {
+    const u = (await db.collection('users').doc(String(uid)).get()).data() || {};
+    if (u.termsVersion) return String(u.termsVersion);
+  } catch (e) { console.error('[terms] lastVersionOf users read failed', e?.message || e); }
+  try {
+    const snap = await db.collection('acceptance_log').where('uid', '==', String(uid)).limit(20).get();
+    const vs = snap.docs.map((d) => String((d.data() || {}).version || '')).filter(Boolean);
+    return vs.length ? vs[vs.length - 1] : '';
+  } catch (e) {
+    console.error('[terms] lastVersionOf acceptance_log read failed', e?.message || e);
+    return '';
+  }
 };
+
+/** معرّف ثابت لسجل قبول الحساب لكل نسخة: acceptance_log/{uid}_{version} — قراءة get، صفر فهارس. */
+const acceptanceDocId = (uid, version) => `${String(uid)}_${String(version)}`.replace(/\//g, '-').slice(0, 1400);
 
 /** تسجيل قبول الشروط للحساب الحالي. data: { version?, platform? } */
 exports.logTermsAcceptance = onCall(async (request) => {
@@ -80,17 +97,29 @@ exports.logTermsAcceptance = onCall(async (request) => {
   const userAgent = String(hdr['user-agent'] || '').slice(0, 400);
   const previousVersion = await lastVersionOf(uid);
 
-  await db.collection('acceptance_log').add({
+  // FIX(index-required): معرّف ثابت بدل add() + كويري orderBy — كان بيرجع
+  // firestore/index-required فالقبول عمره ما بيتسجل وبوابة assertTermsAccepted بترفض كل المسارات.
+  const acceptedAt = new Date().toISOString();
+  const logRef = db.collection('acceptance_log').doc(acceptanceDocId(uid, version));
+  const prevDoc = (await logRef.get()).data() || {};
+  const history = Array.isArray(prevDoc.history) ? prevDoc.history.slice(-19) : [];
+  history.push({ version, platform, acceptedAt, previousVersion, ip, userAgent });
+  await logRef.set({
     uid, version, platform,
     email: String(request.auth?.token?.email || ''),
     previousVersion,
     ip,
     userAgent,
-    acceptedAt: new Date().toISOString(),
-    createdAt: FV.serverTimestamp(),
-  });
+    acceptedAt,
+    acceptedAtMs: Date.now(),
+    count: Number(prevDoc.count || 0) + 1,
+    history,
+    createdAt: prevDoc.createdAt || FV.serverTimestamp(),
+    updatedAt: FV.serverTimestamp(),
+  }, { merge: true });
   // users/{uid}.termsVersion — عشان تقرير الإدارة يحسب اللي لسه على نسخة قديمة من غير مسح كامل
-  await db.collection('users').doc(uid).set({ termsVersion: version }, { merge: true }).catch(() => {});
+  await db.collection('users').doc(uid).set({ termsVersion: version, termsAcceptedAt: acceptedAt }, { merge: true })
+    .catch((e) => { console.error('[terms] users.termsVersion write failed', uid, e?.message || e); });
 
   return { ok: true, version, previousVersion };
 });
@@ -99,16 +128,16 @@ exports.logTermsAcceptance = onCall(async (request) => {
 exports.getMyTermsAcceptance = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
-  const snap = await db.collection('acceptance_log')
-    .where('uid', '==', uid).orderBy('createdAt', 'desc').limit(1).get();
-  const last = snap.empty ? null : (snap.docs[0].data() || {});
   const cur = await currentTermsVersion();
+  // FIX(index-required): قراءة get على المعرّف الثابت بدل كويري uid + orderBy createdAt.
+  const mine = (await db.collection('acceptance_log').doc(acceptanceDocId(uid, cur.version)).get()).data() || {};
+  const acceptedVersion = mine.version ? String(mine.version) : await lastVersionOf(uid);
   return {
     ok: true,
     currentVersion: cur.version,
-    acceptedVersion: last?.version || '',
-    needsAcceptance: (last?.version || '') !== cur.version,
-    acceptedAt: last?.acceptedAt || '',
+    acceptedVersion: acceptedVersion || '',
+    needsAcceptance: acceptedVersion !== cur.version,
+    acceptedAt: String(mine.acceptedAt || ''),
   };
 });
 
@@ -180,9 +209,8 @@ exports.getTermsAcceptanceReport = onCall(async (request) => {
   const from = String(request.data?.from || '').trim();
   const to = String(request.data?.to || '').trim();
 
-  let q = db.collection('acceptance_log').orderBy('createdAt', 'desc').limit(500);
-  if (versionFilter) q = db.collection('acceptance_log').where('version', '==', versionFilter).orderBy('createdAt', 'desc').limit(500);
-  const snap = await q.get();
+  // FIX(index-required): مفيش where(version) + orderBy(createdAt) — ترتيب/فلترة الإصدار في الكود.
+  const snap = await db.collection('acceptance_log').orderBy('createdAt', 'desc').limit(500).get();
   const rows = snap.docs.map((d) => {
     const v = d.data() || {};
     return {
@@ -197,6 +225,7 @@ exports.getTermsAcceptanceReport = onCall(async (request) => {
       userAgent: v.userAgent || '',
     };
   }).filter((r) => {
+    if (versionFilter && r.version !== versionFilter) return false;
     if (platformFilter && r.platform !== platformFilter) return false;
     if (from && r.acceptedAt && r.acceptedAt.slice(0, 10) < from) return false;
     if (to && r.acceptedAt && r.acceptedAt.slice(0, 10) > to) return false;

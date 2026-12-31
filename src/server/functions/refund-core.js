@@ -32,8 +32,12 @@ async function resolveMethod({ paymentId, uid, refId }) {
     if (r.paymentMethod) return String(r.paymentMethod);
   }
   if (uid) {
-    const last = await db.collection('payments').where('uid', '==', uid).orderBy('createdAtMs', 'desc').limit(1).get().catch(() => null);
-    const m = last?.docs?.[0]?.data?.()?.paymentMethod;
+    // FIX(index-required): مفيش orderBy(createdAtMs) مع where(uid) — بنجيب آخر ٥٠ ونرتّب في الكود.
+    const last = await db.collection('payments').where('uid', '==', uid).limit(50).get()
+      .catch((e) => { console.error('[refund] payments read failed', uid, e?.message || e); return null; });
+    const rows = (last?.docs || []).map((d) => d.data() || {})
+      .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+    const m = rows[0]?.paymentMethod;
     if (m) return String(m);
   }
   return '';

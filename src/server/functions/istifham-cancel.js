@@ -41,9 +41,10 @@ async function getCancelPolicy(force = false) {
 async function maybeRestrict(uid, policy, now) {
   if (!policy.windowDays || !policy.maxCancellations || !policy.restrictionDays) return null;
   const since = now - policy.windowDays * 86400000;
+  // FIX(index-required): where(mufhemId) + where(atMs >=) محتاج فهرس مركب مش موجود — بنفلتر في الكود.
   const snap = await db.collection('cancellationEvents')
-    .where('mufhemId', '==', uid).where('atMs', '>=', since).get();
-  const counted = snap.size; // كل إلغاء بيتحسب — مفيش استثناء بسبب
+    .where('mufhemId', '==', uid).limit(500).get();
+  const counted = snap.docs.filter((d) => Number((d.data() || {}).atMs || 0) >= since).length; // كل إلغاء بيتحسب — مفيش استثناء بسبب
   if (counted < policy.maxCancellations) return null;
 
   const untilMs = now + policy.restrictionDays * 86400000;
