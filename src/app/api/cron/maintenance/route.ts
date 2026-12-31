@@ -11,7 +11,7 @@ export const maxDuration = 60;
  * كل المهام idempotent: بتعدّي على المستندات اللي حالتها لسه محتاجة شغل بس.
  *
  * الجدولة الأصلية:
- *   notifications  كل دقيقة   (الحد الأدنى في GitHub Actions ٥ دقايق → */5)
+ *   notifications  كل دقيقة   (الحد الأدنى في GitHub Actions ٥ دقايق، فالجدولة الفعلية كل ٥ دقايق)
  *   bans           كل ١٥ دقيقة
  *   uploads        كل ٣٠ دقيقة
  *   entitlements   كل ٦ ساعات
