@@ -40,8 +40,16 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
   if (!pid || !uid || !cid) throw new Error('activateCoursePurchase: paymentId/userId/courseId مطلوبة');
   const legal = await getLegal(db);
   const payRef = db.collection('purchases').doc(`${uid}_${cid}`);
+  const courseData = (await db.collection('courses').doc(cid).get()).data() || {};
+  const courseTitle = String(courseData.title || 'الكورس');
+  const instructorUid = String(courseData.instructorId || '');
   const existing = await payRef.get();
   if (existing.exists && String(existing.data()?.paymentId || '') === pid) {
+    // إعادة نداء: سطر الحصة ممكن يكون ما اتكتبش في محاولة سابقة — النداء idempotent
+    await require('./course-earnings').holdCourseShare({
+      paymentId: pid, courseId: cid, instructorUid, buyerUid: uid,
+      amount: Number(existing.data()?.teacherShare || 0), title: courseTitle,
+    }).catch((e) => console.error('course_share hold failed', e?.message || e));
     return { ok: true, already: true, expiresAtMs: existing.data()?.expiresAt == null ? null : Number(existing.data().expiresAt) };
   }
   const paid = round2(amount);
@@ -75,7 +83,11 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
   }
   await stampPurchaseExpiry(db, uid, cid);
   const after = (await payRef.get()).data() || {};
-  const courseTitle = String((await db.collection('courses').doc(cid).get()).data()?.title || 'الكورس');
+  // W-12: حصة المفهم في دفتر المستحقات (محجوز → متاح → مصروف).
+  // الحصة محسوبة فوق (teacherShare) — هنا بنوصّلها للدفتر بس، مفيش أي نسبة جديدة.
+  await require('./course-earnings').holdCourseShare({
+    paymentId: pid, courseId: cid, instructorUid, buyerUid: uid, amount: teacherShare, title: courseTitle,
+  }).catch((e) => console.error('course_share hold failed', e?.message || e));
   await notify(uid, 'تم تأكيد شراء الكورس', `تم تفعيل «${courseTitle}» في حسابك ويمكنك بدء المشاهدة الآن.`, { type: 'purchase_completed', courseId: cid }, `purchase_${pid}`);
   return { ok: true, expiresAtMs: after.expiresAt == null ? null : Number(after.expiresAt) };
 }

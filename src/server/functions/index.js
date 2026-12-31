@@ -1063,6 +1063,9 @@ Object.assign(exports, require('./direct-chat'));
 Object.assign(exports, require('./wallet-admin'));
 Object.assign(exports, require('./portfolio'));
 
+// W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
+exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
+
 // notifyUser موجود كمساعد داخلي في session-shared (دالة عادية مش callable)، وObject.assign
 // بيحطها فوق نسخة admin-ops. بنعيد تصدير النسخة القابلة للنداء بعد كل الـObject.assign.
 exports.notifyUser = require('./admin-ops').notifyUser;

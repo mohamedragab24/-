@@ -193,6 +193,15 @@ async function reflectRefund(r, requestId) {
       if (!q.empty) await q.docs[0].ref.set({ status: 'refunded', refundedAt: FV.serverTimestamp(), refundRequestId: requestId }, { merge: true });
     } catch (e) { console.error('payments_ledger refund mark failed', e?.message || e); }
   }
+  // W-12: استرداد الكورس بيعكس حصة المفهم في الدفتر (void، أو مطالبة سالبة لو اتصرفت)
+  if (String(r.source || 'course') === 'course' || r.courseId) {
+    try {
+      await require('./course-earnings').voidCourseShare({
+        paymentId: String(r.paymentId || ''), courseId: String(r.courseId || r.refId || ''),
+        buyerUid: String(r.uid || ''), reason: 'course_refund',
+      });
+    } catch (e) { console.error('course_share void failed', e?.message || e); }
+  }
 }
 
 /** الأدمن: تأكيد تنفيذ الاسترداد اليدوي (إيصال/رقم عملية) أو تسجيل فشله. data: { requestId, success, receiptUrl?, note? } */

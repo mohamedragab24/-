@@ -85,6 +85,14 @@ async function markRefundDone(id, { receiptUrl, note, adminUid }) {
   }, { merge: true });
   if (r.ledgerId) await db.collection('ledgerEntries').doc(r.ledgerId).set({ status: 'settled', settledAtMs: Date.now() }, { merge: true });
   if (r.source === 'course') await db.collection('purchases').doc(String(r.refId)).set({ status: 'refunded' }, { merge: true });
+  // W-12: استرداد الكورس بيعكس حصة المفهم في الدفتر
+  if (r.source === 'course') {
+    try {
+      await require('./course-earnings').voidCourseShare({
+        paymentId: String(r.paymentId || ''), courseId: String(r.refId || ''), buyerUid: String(r.uid || ''), reason: 'course_refund',
+      });
+    } catch (e) { console.error('course_share void failed', e?.message || e); }
+  }
   return { ok: true, status: 'refunded' };
 }
 

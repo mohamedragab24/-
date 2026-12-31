@@ -28,7 +28,9 @@ export async function GET(req: NextRequest) {
       // SHR-03: تعبئة offersCount المخزّن عشان /browse ما يعملش count لكل صف
       fns._backfillOffersCounts(50).catch((e: any) => ({ error: String(e?.message || e) })),
     ]);
-    return NextResponse.json({ ok: true, cleanup, earnings, refunds, offers });
+    // W-12: تحرير حصص الكورسات بعد مدة الحجز
+    const courseEarnings = await fns._releaseDueCourseEarnings().catch((e: any) => ({ error: String(e?.message || e) }));
+    return NextResponse.json({ ok: true, cleanup, earnings, refunds, offers, courseEarnings });
   } catch (e: any) {
     console.error("session-lifecycle cron failed", e);
     return NextResponse.json({ ok: false, error: String(e?.message || e) }, { status: 500 });
