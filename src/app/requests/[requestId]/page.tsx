@@ -1,5 +1,6 @@
 "use client";
 
+import { NotFoundCard } from "@/components/not-found-card";
 import { useParams, useRouter } from "next/navigation";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { useUser, useFirestore, useDoc, useMemoFirebase, useCollection, initializeFirebase } from "@/firebase";
@@ -118,7 +119,14 @@ export default function RequestDetailsPage() {
     </div>
   );
 
-  if (!request) return <div className="p-20 text-center font-bold text-red-500">الاستفهام غير موجود.</div>;
+  if (!request) return (
+    <NotFoundCard
+      title={isPlausibleId(requestId) ? "الاستفهام غير موجود" : "رابط الاستفهام غير صحيح"}
+      note={isPlausibleId(requestId) ? "يمكن صاحبه حذفه، أو إن الرابط قديم. راجع قايمة طلباتك." : "المعرّف في الرابط ناقص أو مش صالح. افتح الطلب من قايمة طلباتك."}
+      href="/requests"
+      action="رجوع لطلباتي"
+    />
+  );
 
   const isOwner = currentUser?.uid === request.mustafhemId;
   const isMufhem = profile?.role === 'mufhem' || (!['mufhem','mustafhem','admin'].includes(profile?.role) && (profile?.mode === 'mofahhem' || profile?.accountType === 'mofahhem'));

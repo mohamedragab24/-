@@ -1,6 +1,8 @@
 
 "use client";
 
+import { isPlausibleId } from "@/lib/ids";
+import { NotFoundCard } from "@/components/not-found-card";
 import { useParams, useRouter } from "next/navigation";
 import { useFirestore, useDoc, useMemoFirebase, useUser } from "@/firebase";
 import { usePublicProfiles } from "@/lib/public-profiles";
@@ -87,7 +89,14 @@ export default function PortfolioItemDetails() {
   };
 
   if (isWorkLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري تحميل العمل...</div>;
-  if (!work) return <div className="p-20 text-center font-bold text-red-500">العمل غير متاح.</div>;
+  if (!work) return (
+    <NotFoundCard
+      title={isPlausibleId(id) ? "العمل غير موجود" : "رابط العمل غير صحيح"}
+      note="العمل ده مش موجود أو لسه مش معتمد. راجع معرض الأعمال."
+      href="/portfolio"
+      action="رجوع لمعرض الأعمال"
+    />
+  );
 
   return (
     <div className="bg-[#F8FAFC] min-h-screen pb-24 text-right" dir="rtl">

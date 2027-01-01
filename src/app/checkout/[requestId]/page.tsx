@@ -1,6 +1,8 @@
 
 "use client";
 
+import { isPlausibleId } from "@/lib/ids";
+import { NotFoundCard } from "@/components/not-found-card";
 import { useState, useEffect, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
@@ -126,7 +128,14 @@ function CheckoutContent() {
   };
 
   if (isRequestLoading) return <div className="p-20 text-center animate-pulse font-black">جاري التحميل...</div>;
-  if (!request) return <div className="p-20 text-center font-bold text-red-500">الاستفهام غير موجود.</div>;
+  if (!request) return (
+    <NotFoundCard
+      title={isPlausibleId(requestId) ? "الاستفهام غير موجود" : "رابط الدفع غير صحيح"}
+      note={isPlausibleId(requestId) ? "الاستفهام اللي بتحاول تدفعه مش موجود. راجع طلباتك وافتح العرض تاني." : "المعرّف في الرابط ناقص أو مش صالح. ادخل على الطلب من قايمة طلباتك وبعدين اختار العرض."}
+      href="/requests"
+      action="رجوع لطلباتي"
+    />
+  );
 
   return (
     <div className="p-6 md:p-10 max-w-5xl mx-auto space-y-10" dir="rtl">

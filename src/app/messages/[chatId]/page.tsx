@@ -1,6 +1,8 @@
 
 "use client";
 
+import { isPlausibleId } from "@/lib/ids";
+import { NotFoundCard } from "@/components/not-found-card";
 import { useState, useRef, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
@@ -92,7 +94,14 @@ export default function ChatRoomPage() {
   };
 
   if (isChatLoading) return <div className="p-20 text-center animate-pulse font-black">جاري فتح قناة التواصل...</div>;
-  if (!chat) return <div className="p-20 text-center">المحادثة غير موجودة.</div>;
+  if (!chat) return (
+    <NotFoundCard
+      title={isPlausibleId(chatId) ? "المحادثة غير موجودة" : "رابط المحادثة غير صحيح"}
+      note="المحادثة دي مش موجودة أو إنك مش طرف فيها. افتحها من قايمة المحادثات."
+      href="/messages"
+      action="رجوع للمحادثات"
+    />
+  );
 
   const isStudent = user?.uid === chat.studentId;
   const otherPartyName = isStudent ? chat.teacherName : chat.studentName;
