@@ -1117,6 +1117,8 @@ Object.assign(exports, require('./course-groups'));
 Object.assign(exports, require('./course-app'));
 // التصنيفات الموحّدة (المصدر الوحيد للحقيقة) — ٣١ ديسمبر
 Object.assign(exports, require('./categories'));
+// عقود دوال تطبيق ويندوز (٢٣ اسم كان بيرجّع 404) — alias/تجميع لدوال موجودة — ١ يناير
+Object.assign(exports, require('./desktop-aliases'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
