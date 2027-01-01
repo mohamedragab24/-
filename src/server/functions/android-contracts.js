@@ -251,7 +251,9 @@ exports.getUnreadNotificationCount = onCall(async (request) => {
 exports.getMyAdminRole = onCall(async (request) => {
   const uid = reqUid(request);
   const me = await meOf(uid);
-  const isOwner = me.isOwner === true || str(me.role) === 'owner' || str(me.email) === 'ceo@fahemt.online';
+  // بند أمان: مفيش إيميل ثابت في الكود — الصلاحية من claims أو من مستند users
+  const claims = request.auth?.token || {};
+  const isOwner = me.isOwner === true || str(me.role) === 'owner' || claims.master === true || claims.owner === true || claims.admin === true;
   const isAdmin = me.isAdmin === true || str(me.role) === 'admin' || isOwner;
   const isStaff = isAdmin || me.isStaff === true || str(me.role) === 'staff';
   return { isOwner, isAdmin, isStaff, fullName: str(me.name || me.fullName || '') };
