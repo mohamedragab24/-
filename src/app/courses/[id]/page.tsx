@@ -170,23 +170,10 @@ export default function CourseDetailPage() {
     setSelectedLessonIndex(targetIndex);
   }, [course, routeLessonNumber]);
 
-  if (!course) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4 font-body" dir="rtl">
-        <Layers className="w-16 h-16 text-zinc-300" />
-        <h2 className="text-2xl font-black text-zinc-800">جاري تحميل الكورس…</h2>
-        <p className="text-zinc-500 text-sm">إذا استمرت هذه الرسالة، افتح الكورس من التطبيق: <a className="underline" href={`fahmny://course/${courseId}`}>فتح في التطبيق</a></p>
-        <Button asChild className="bg-primary text-white rounded-xl">
-          <Link href="/courses">العودة لدليل الكورسات</Link>
-        </Button>
-      </div>
-    );
-  }
-
   const isMufhem = profile?.role === "mufhem";
   const isAdminUser = (profile as any)?.isAdmin === true || (profile as any)?.role === "admin";
   const isInstructor = Boolean(
-    isMufhem && user?.uid && [course.instructorId, (course as any).ownerUid, (course as any).instructorUid, (course as any).createdBy].filter(Boolean).includes(user.uid)
+    isMufhem && user?.uid && [course?.instructorId, (course as any)?.ownerUid, (course as any)?.instructorUid, (course as any)?.createdBy].filter(Boolean).includes(user.uid)
   );
 
   // Helper to determine if a lesson is locked for the current user
@@ -215,6 +202,23 @@ export default function CourseDetailPage() {
       .finally(() => { if (live) setPlaybackBusy(false); });
     return () => { live = false; };
   }, [canPlayActiveLesson, activeLesson?.id, courseId]);
+
+  // FIX(#310): الـreturn المبكر لازم يبقى بعد آخر hook في المكوّن.
+  // كان فوق useEffect بتاع getSignedVideoUrl (كوميت 7858ea2) فعدد الـhooks كان بيتغيّر
+  // بين رندر التحميل ورندر الكورس → React error #310 والصفحة كانت بتقع بالكامل.
+  if (!course) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4 font-body" dir="rtl">
+        <Layers className="w-16 h-16 text-zinc-300" />
+        <h2 className="text-2xl font-black text-zinc-800">جاري تحميل الكورس…</h2>
+        <p className="text-zinc-500 text-sm">إذا استمرت هذه الرسالة، افتح الكورس من التطبيق: <a className="underline" href={`fahmny://course/${courseId}`}>فتح في التطبيق</a></p>
+        <Button asChild className="bg-primary text-white rounded-xl">
+          <Link href="/courses">العودة لدليل الكورسات</Link>
+        </Button>
+      </div>
+    );
+  }
+
   const isCurrentCompleted = userEnrollment?.completedLessonIds?.includes(activeLesson?.id || "") || false;
 
   const handleToggleLessonComplete = () => {
