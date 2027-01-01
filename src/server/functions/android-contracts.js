@@ -208,7 +208,8 @@ exports.createQuizImageUploadUrl = onCall(async (request) => {
   const d = request.data || {};
   const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
   if (!courseId) throw new HttpsError('invalid-argument', 'معرّف الكورس مطلوب');
-  const out = await callExisting('createCourseUploadUrl', { ...request, data: { ...d, courseId, folder: 'quizzes', fileName: pick(d, ['fileName', 'name']), contentType: pick(d, ['contentType']), size: pick(d, ['size']) } });
+  // createCourseUploadUrl بيقبل kind من ['cover','lesson','file'] — صور أسئلة الاختبار بتمشي كـfile
+  const out = await callExisting('createCourseUploadUrl', { ...request, data: { ...d, courseId, kind: 'file', fileName: pick(d, ['fileName', 'name']), contentType: pick(d, ['contentType']), size: pick(d, ['size']) } });
   return { ...out, ok: true, url: str(out?.url || out?.uploadUrl || ''), key: str(out?.key || out?.objectKey || '') };
 });
 
@@ -274,7 +275,9 @@ exports.revokeOtherSessions = onCall(async (request) => {
 
 exports.adminOverviewStats = onCall(async (request) => {
   const uid = reqUid(request);
-  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'الأدمن فقط');
+  const me = await meOf(uid);
+  const isOwner = me.isOwner === true || str(me.role) === 'owner';
+  if (!(await isAdminUid(uid)) && !isOwner) throw new HttpsError('permission-denied', 'الأدمن فقط');
   const count = async (name, fn) => { try { const s = await db.collection(name).limit(1000).get(); return fn ? s.docs.filter((d) => fn(d.data() || {})).length : s.size; } catch (_) { return 0; } };
   const [users, mufhems, courses, works, groups, requests, paidRequests, pendingPayments, identityPending] = await Promise.all([
     count('users'), count('users', (u) => u.role === 'mufhem' || u.mode === 'mofahhem'), count('courses'),
