@@ -166,6 +166,8 @@ exports.submitOffer = onCall(async (request) => {
     amount, sessionType: str(pick(d, ['sessionType']) || 'single'), sessionDuration: num(pick(d, ['sessionDuration'])) || 0,
     readyAt: str(pick(d, ['readyAt'])), details: str(pick(d, ['details', 'note'])).slice(0, 800),
     source: str(pick(d, ['source']) || 'app'), status: 'pending',
+    // A-07: اختيار المفهم لسطح التشغيل
+    desktop_playback: str(pick(d, ['desktop_playback', 'desktopPlayback'])) || 'mobile_tablet',
     updatedAtMs: nowMs(), updatedAt: FV.serverTimestamp(),
     createdAt: existed ? undefined : FV.serverTimestamp(), createdAtMs: existed ? undefined : nowMs(),
   };
@@ -177,6 +179,7 @@ exports.submitOffer = onCall(async (request) => {
     requestTitle: str(r.title || r.subject || 'استفهام'),
     requestStatus: str(r.status || ''), readyAt: str(pick(d, ['readyAt'])),
     details: str(pick(d, ['details', 'note'])).slice(0, 800),
+    desktop_playback: str(pick(d, ['desktop_playback', 'desktopPlayback'])) || 'mobile_tablet',
     createdAtMs: nowMs(), updatedAtMs: nowMs(),
   }, { merge: true });
   const countSnap = await rRef.collection('offers').limit(200).get();

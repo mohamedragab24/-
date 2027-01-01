@@ -146,64 +146,7 @@ exports.getMyEarnings = onCall(async (request) => {
  * SHR-09: العدول قبل بدء الجلسة وإلغاء المفهم.
  * data: { requestId, choice?: 'refund' | 'replacement' }
  */
-exports.cancelIstifham = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const ref = db.collection('istifhams').doc(requestId);
-  const r = (await ref.get()).data();
-  if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
-  const isStudent = r.mustafhemId === uid;
-  const isMufhem = r.mufhemId === uid;
-  if (!isStudent && !isMufhem && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'غير مسموح');
-  if (r.status === 'cancelled') return { ok: true, already: true, status: 'cancelled' };
-  if (r.recordingStartedAtMs || r.recordingStopped) throw new HttpsError('failed-precondition', 'الجلسة بدأت — الإلغاء بقى من مسار الشكوى', { path: 'sessionComplaint' });
-
-  const cfg = await legal();
-  const contractDays = 7; // SHR-09: رد كامل خلال 7 أيام من التعاقد
-  const startMs = toMs(r.meetingTime) || Number(r.meetingTimeMs || 0);
-  const started = startMs && Date.now() >= startMs;
-  const choice = request.data?.choice === 'replacement' ? 'replacement' : 'refund';
-  // SHR-09: بعد 7 أيام من التعاقد الرد الكامل بيتحول لصفر (المسار الإداري)
-  const contractMs = toMs(r.createdAt) || Number(r.createdAtMs || 0) || Number(r.paidAtMs || 0);
-  const contractExpired = !!contractMs && Date.now() - contractMs > contractDays * DAY;
-
-  // غياب المفهم: بعد 10 دقائق من الموعد بيحق للمستفهم يختار رد كامل أو جلسة بديلة على حساب المفهم
-  const mufhemAbsent = !!startMs && Date.now() >= startMs + 10 * 60 * 1000 && !r.meetingJoins?.mufhem;
-
-  await ref.set({
-    status: 'cancelled', cancelledAtMs: Date.now(), cancelledBy: uid,
-    cancelledBySide: isStudent ? 'mustafhem' : isMufhem ? 'mufhem' : 'admin',
-    cancelChoice: choice, mufhemAbsent, contractWindowDays: contractDays,
-    ...(mufhemAbsent ? { mufhemAbsenceRecorded: true } : {}),
-  }, { merge: true });
-
-  let refundId = '';
-  // SHR-09: بعد نافذة العدول (7 أيام) الرد الكامل = صفر، والبند يتحول لمراجعة إدارية
-  const adminReview = contractExpired && !mufhemAbsent;
-  if (choice === 'refund' || isMufhem || mufhemAbsent === false) {
-    const full = round2(Number(r.amountPaid || r.amount || 0));
-    const amount = adminReview ? 0 : full;
-    if (adminReview) {
-      await ref.set({ contractExpired: true, refundAmount: 0, refundNeedsAdminReview: true, contractExpiredAtMs: Date.now() }, { merge: true });
-      try { await alertAdmins('contract_window_expired', 'عدول بعد نافذة الـ7 أيام', 'طلب إلغاء بعد انتهاء نافذة العدول — الرد الكامل اتحول لصفر للمراجعة الإدارية.', { requestId }); } catch (_) {}
-    }
-    if (amount > 0) {
-      const out = await require('./refund-core')._refund({
-        source: 'session', refId: requestId, uid: r.mustafhemId, amount,
-        reason: `عدول قبل بدء الجلسة (${isStudent ? 'المستفهم' : isMufhem ? 'المفهم' : 'الإدارة'})`, requestedBy: uid,
-      });
-      refundId = out.refundId;
-    }
-    await voidEarning(requestId, 'cancelled', '');
-  } else {
-    // جلسة بديلة على حساب المفهم: الحصة تتحول صفر ولا رد مالي، والمستفهم ياخد جلسة بديلة
-    await ref.set({ replacementSession: true, replacementAtMufhemExpense: true }, { merge: true });
-    await voidEarning(requestId, 'replacement_session', '');
-  }
-  await Promise.all([r.mustafhemId, r.mufhemId].filter(Boolean).map((u) => notifyUser(u, 'تم إلغاء الجلسة', `أُلغيت جلسة «${r.title || ''}» بواسطة ${isStudent ? 'المستفهم' : isMufhem ? 'المفهم' : 'الإدارة'}. ${choice === 'replacement' ? 'اتفقت جلسة بديلة على حساب المفهم.' : 'تم تنفيذ الاسترداد بنفس وسيلة الدفع.'}`, { type: 'session_cancelled', requestId })));
-  return { ok: true, status: 'cancelled', refundId, choice, mufhemAbsent };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** المستفهم يختار بين الرد الكامل والجلسة البديلة (SHR-09) — الاختيار يتسجل. */
 exports.chooseCancellationOption = onCall(async (request) => {
   const uid = reqUid(request);

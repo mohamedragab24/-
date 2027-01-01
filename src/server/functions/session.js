@@ -159,31 +159,9 @@ async function ensureIstifhamRecording(requestId) {
     return { ok: false, error: msg };
   }
 }
-exports._ensureIstifhamRecording = ensureIstifhamRecording;
-
-/** يبدأ تسجيل الجلسة تلقائيًا (آمن للاستدعاء أكثر من مرة). */
-exports.startIstifhamRecording = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  await loadParticipantRequest(uid, requestId);
-  return ensureIstifhamRecording(requestId);
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** المشاركون يختارون حفظ التسجيل عند المستفهم. data: { requestId, days: 0|1|10|15|30 } (0 = لا أريد الحفظ) */
-exports.setSessionRetention = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const days = Number(request.data?.days || 0);
-  if (days !== 0 && !ALLOWED_DAYS.includes(days)) throw new HttpsError('invalid-argument', 'مدة غير مسموحة');
-  const { ref, r } = await loadParticipantRequest(uid, requestId);
-  const side = uid === r.mustafhemId ? 'mustafhem' : uid === r.mufhemId ? 'mufhem' : null;
-  if (!side) throw new HttpsError('permission-denied', 'لأطراف الجلسة فقط');
-  if (r.recordingStopped) throw new HttpsError('failed-precondition', 'انتهت الجلسة ولا يمكن تغيير الاختيار الآن');
-  // كل طرف يكتب اختياره فقط (مع وقت الموافقة)، ولا يملك تغيير اختيار الطرف الآخر
-  await ref.update({ [`retention.${side}`]: days, [`retentionAt.${side}`]: Date.now(), [`retentionBy.${side}`]: uid });
-  return { ok: true };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** يغلق الجلسة (idempotent) وينشئ سجل التسجيل بحالة «بانتظار الرفع» إن لم يكن موجودًا؛ الملف نفسه يصل من جهاز المُفهم. */
 async function finalizeIstifhamRecording(ref, r, requestId) {
   const won = await db.runTransaction(async (tx) => {
@@ -223,81 +201,15 @@ async function finalizeIstifhamRecording(ref, r, requestId) {
 }
 
 /** إنهاء التسجيل من أي طرف عند الخروج. */
-exports.endIstifhamRecording = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const { ref, r } = await loadParticipantRequest(uid, requestId);
-  return finalizeIstifhamRecording(ref, r, requestId);
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** الأدمن: إعادة فحص تسجيل لم يكتمل — هل وصل الملف إلى R2 الآن؟ */
-exports.adminRetrySessionRecording = onCall(async (request) => {
-  const uid = reqUid(request);
-  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const ref = db.collection('sessionRecordings').doc(requestId);
-  const d = (await ref.get()).data();
-  if (!d) throw new HttpsError('not-found', 'التسجيل غير موجود');
-  const key = d.r2Key || `sessions/${requestId}/${requestId}.mp4`;
-  const exists = await r2FileExists(key);
-  await ref.update(exists
-    ? { status: 'ready', error: '', r2Key: key, savedAtMs: Date.now() }
-    : { status: d.status === 'ready' ? 'ready' : 'uploading', error: 'الملف لم يصل بعد. يُستكمل الرفع تلقائيًا من جهاز المُفهم عند فتح التطبيق وتوفر الإنترنت.' });
-  return { ok: exists, status: exists ? 'ready' : 'uploading' };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** رابط مشاهدة مؤقت: الأدمن دائمًا، والمستفهم فقط لو اتفق الطرفان على الحفظ ولم تنته المدة. */
-exports.getSessionRecordingUrl = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const s = await db.collection('sessionRecordings').doc(requestId).get();
-  if (!s.exists || !s.data().r2Key) throw new HttpsError('not-found', 'التسجيل غير موجود');
-  const d = s.data();
-  const adm = await isAdminUid(uid);
-  const studentOk = uid === d.mustafhemId && d.studentSaveDays > 0 && Date.now() < Number(d.studentExpiresAt || 0);
-  if (!adm && !studentOk) throw new HttpsError('permission-denied', 'هذا التسجيل غير متاح لك');
-  const me = (await db.collection('users').doc(uid).get()).data() || {};
-  // سجل مراجعة: من فتح التسجيل ومتى ولماذا
-  await db.collection('sessionRecordingAccess').add({
-    requestId, uid, role: adm ? 'admin' : 'student', reason: String(request.data?.reason || (adm ? 'مراجعة إدارية' : 'مشاهدة النسخة المحفوظة')).slice(0, 300),
-    complaintOpen: d.complaint === true, at: FV.serverTimestamp(),
-  });
-  const signed = presignedUrl({ method: 'GET', key: String(d.r2Key), expiresSeconds: 900 });
-  return { ...signed, watermark: { uid, name: String(me.name || me.fullName || ''), publicId: String(me.publicId || '') } };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** شكوى على جلسة: تُبقي التسجيل عند الإدارة حتى 14 يومًا كحد أقصى أو حتى إنهاء الرد. */
-exports.fileSessionComplaint = onCall(async (request) => {
-  const uid = reqUid(request);
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const { r } = await loadParticipantRequest(uid, requestId);
-  const ref = db.collection('sessionRecordings').doc(requestId);
-  const s = await ref.get();
-  if (!s.exists) throw new HttpsError('failed-precondition', 'لا يوجد تسجيل لهذه الجلسة (ربما انتهت مدة الاحتفاظ)');
-  const d = s.data();
-  if (Date.now() > Number(d.adminExpiresAt || 0)) throw new HttpsError('deadline-exceeded', 'انتهت مدة تقديم الشكوى على هذه الجلسة');
-  const created = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
-  await ref.update({ complaint: true, complaintBy: uid, complaintText: String(request.data?.text || '').slice(0, 800), adminExpiresAt: created + 14 * DAY });
-  await db.collection('sessionComplaints').add({ requestId, uid, mufhemId: r.mufhemId, mustafhemId: r.mustafhemId, text: String(request.data?.text || '').slice(0, 800), status: 'open', createdAt: FV.serverTimestamp() });
-  return { ok: true };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** الأدمن: إنهاء الرد على الشكوى → يُحذف التسجيل خلال يوم (ولا يتجاوز 14 يومًا). */
-exports.adminResolveSessionComplaint = onCall(async (request) => {
-  const uid = reqUid(request);
-  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'للأدمن فقط');
-  const requestId = optionalId(request.data?.requestId, 'requestId');
-  const ref = db.collection('sessionRecordings').doc(requestId);
-  const s = await ref.get();
-  if (!s.exists) throw new HttpsError('not-found', 'التسجيل غير موجود');
-  const d = s.data();
-  const created = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
-  await ref.update({ complaint: false, adminExpiresAt: Math.min(Date.now() + DAY, created + 14 * DAY) });
-  const c = await db.collection('sessionComplaints').where('requestId', '==', requestId).where('status', '==', 'open').get();
-  await Promise.all(c.docs.map((x) => x.ref.update({ status: 'resolved', resolvedAt: FV.serverTimestamp() })));
-  return { ok: true };
-});
-
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
 /** تنظيف المنتهي (يستدعيها الـ cron اليومي). */
 async function cleanupExpiredRecordings() {
   const now = Date.now();
@@ -341,4 +253,4 @@ async function cleanupExpiredRecordings() {
   }
   return { removed, trimmed, finalized };
 }
-exports._cleanupExpiredRecordings = cleanupExpiredRecordings;
+// [dedupe ٢ يناير] النسخة دي اتشالت — التعريف الشغال في ملف تاني (index.js بيرجّح الأخير)
