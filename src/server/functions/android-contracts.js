@@ -579,8 +579,11 @@ exports.adminBroadcastNotification = onCall(async (request) => {
 exports.adminApprovalLog = onCall(async (request) => {
   await requireAdmin(request);
   const limit = Math.min(Math.max(Number(request.data?.limit) || 100, 1), 300);
-  const snap = await db.collection('adminLogs').orderBy('atMs', 'desc').limit(limit).get().catch(async () => db.collection('adminLogs').limit(limit).get());
-  const logs = snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) }));
+  // مفيش orderBy على atMs: مستندات كتير مش فيها الحقل، وorderBy بيستبعدها كلها
+  const snap = await db.collection('adminLogs').limit(500).get();
+  const logs = snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) }))
+    .sort((a, b) => num(b.atMs || b.tsMs || b.createdAtMs) - num(a.atMs || a.tsMs || a.createdAtMs))
+    .slice(0, limit);
   return { ok: true, logs, items: logs, count: logs.length };
 });
 
