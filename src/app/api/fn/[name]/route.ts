@@ -27,14 +27,16 @@ const STATUS: Record<string, number> = {
 const { diagnose } = require("../../../../server/diagnostics.js");
 
 /** يرجّع خطأ منظّمًا: code + message + cause (السبب) + fix (المطلوب) + technical (للنسخ) */
-function fail(code: string, message: string, extra: { cause?: string; fix?: string; technical?: string; link?: string; fn?: string } = {}, status?: number) {
+function fail(code: string, message: string, extra: { cause?: string; fix?: string; technical?: string; link?: string; fn?: string; details?: any } = {}, status?: number) {
   return NextResponse.json({ error: { code, message, ...extra } }, { status: status ?? (STATUS[code] || 500) });
 }
 
 function failFrom(e: any, ctx: { stage?: string; fn?: string }) {
   const d = diagnose(e, ctx);
   const known = STATUS[d.code] !== undefined;
-  return fail(d.code, d.message, { cause: d.cause, fix: d.fix, technical: d.technical, link: d.link, fn: ctx.fn }, known ? STATUS[d.code] : 500);
+  // بند النقل: الـdetails بتاعة الـHttpsError لازم توصل للتطبيق (session_consent_required, no_credit, NOT_PUBLISHED …)
+  const details = e?.details && typeof e.details === 'object' ? e.details : undefined;
+  return fail(d.code, d.message, { cause: d.cause, fix: d.fix, technical: d.technical, link: d.link, fn: ctx.fn, ...(details ? { details } : {}) }, known ? STATUS[d.code] : 500);
 }
 
 /**
