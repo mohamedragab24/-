@@ -1121,6 +1121,8 @@ Object.assign(exports, require('./categories'));
 Object.assign(exports, require('./desktop-aliases'));
 // عقود دوال تطبيق أندرويد (الدفعة الثانية) — تقييمات/عروض/إشعارات/هوية/أدمن/تليمتري — ١ يناير
 Object.assign(exports, require('./android-contracts'));
+// دوال ويندوز المتبقية (٩): أسعار الجلسات، أعمالي، المفضلة، تعديل عمل، الجلسات المباشرة — ٢ يناير
+Object.assign(exports, require('./desktop-remaining'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
