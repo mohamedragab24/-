@@ -5,6 +5,8 @@
  * ملاحظة: مشروع التطبيقات (أندرويد/ويندوز) مسؤول عن الجزء الخاص به.
  */
 const MASTER_EMAILS = Object.freeze([
+  // قرار ٢ يناير ٢٠٢٧: حساب محمد رجب (مالك المنصة) اتضاف للقائمة بعد ما اتشالت مقارنة الإيميل من الدوال
+  'mohamedragabewiess@gmail.com',
   'mohamed.cto@fahemt.online',
   'hassan.ceo@fahemt.online',
   'mohamed76y@gmail.com',
