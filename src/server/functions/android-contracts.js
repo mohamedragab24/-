@@ -440,13 +440,24 @@ exports.createGroupSubscriptionOrder = onCall(async (request) => {
   const uid = reqUid(request);
   const d = request.data || {};
   const groupId = str(pick(d, ['groupId', 'group_id', 'id'])).trim();
-  const planId = str(pick(d, ['planId', 'plan_id', 'tier']) || '').trim();
+  let planId = str(pick(d, ['planId', 'plan_id', 'tier']) || '').trim();
   if (!groupId) throw new HttpsError('invalid-argument', 'معرّف المجموعة مطلوب');
   const gRef = db.collection('groups').doc(groupId);
   const g = (await gRef.get()).data();
   if (!g) throw new HttpsError('not-found', 'المجموعة غير موجودة');
   if (str(g.ownerUid) !== uid && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'اشتراك المجموعة لصاحبها فقط');
 
+  // لو مفيش شريحة محددة: شريحة الاشتراك الحالية للمجموعة، وإلا أول شريحة في التسعير
+  if (!planId) {
+    planId = str(g?.subscription?.planId || '');
+    if (!planId || planId === 'trial') {
+      try {
+        const pricing = await require('./group-plans')._plans.getPricing();
+        const tiers = Array.isArray(pricing?.tiers) ? pricing.tiers : [];
+        planId = str((tiers.find((t) => str(t.id) !== 'trial') || tiers[0] || {}).id || '');
+      } catch (e) { console.error('group pricing read failed', e?.message || e); }
+    }
+  }
   // السعر من نفس دالة العرض المعتمدة (مفيش أي حساب جديد هنا)
   const quote = await callExisting('quoteGroupSubscription', { ...request, data: { ...d, groupId, planId } });
   const amount = num(quote?.price);
