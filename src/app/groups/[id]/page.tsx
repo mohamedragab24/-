@@ -1,5 +1,6 @@
 "use client";
 
+import { NotFoundCard } from "@/components/not-found-card";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -17,8 +18,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Video, FileText, ClipboardList, Radio, Users, Loader2, Trash2, Upload, Snowflake, Smartphone, ShieldCheck, Plus, UserMinus, Send, AlertTriangle, ArrowRight, UserPlus, ShieldPlus, Pencil } from "lucide-react";
-import { SubscriptionPanel } from "@/components/groups/subscription";
+import { Video, FileText, ClipboardList, Radio, Users, Loader2, Trash2, Upload, Snowflake, Smartphone, ShieldCheck, Plus, UserMinus, Send, AlertTriangle, ArrowRight, UserPlus, ShieldPlus, Pencil, HardDrive } from "lucide-react";
+import { SubscriptionPanel, StorageBar } from "@/components/groups/subscription";
 import { FreeSpacePanel } from "@/components/groups/free-space-panel";
 import { callGroupFn, fnErrorMessage, formatBytes, estimateWeeklyFee, uploadGroupFile, GROUP_MIN_PREPAID } from "@/lib/groups";
 import { isPlausibleId } from "@/lib/ids";
@@ -194,12 +195,12 @@ export default function GroupDetailPage() {
 
   if (isUserLoading || isLoading) return <div className="min-h-[60vh] flex items-center justify-center"><Loader2 className="animate-spin h-10 w-10 text-primary" /></div>;
   if (!g) return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-6 text-center" dir="rtl">
-      <ShieldCheck className="h-14 w-14 text-zinc-300" />
-      <h2 className="text-2xl font-black">لا يمكنك الوصول لهذه المجموعة</h2>
-      <p className="text-zinc-500 font-bold">قد تكون محذوفة أو لست عضوًا فيها.</p>
-      <Button asChild className="rounded-xl font-black"><Link href="/groups">العودة للمجموعات</Link></Button>
-    </div>
+    <NotFoundCard
+      title={isPlausibleId(id) ? "المجموعة غير موجودة" : "رابط المجموعة غير صحيح"}
+      note={isPlausibleId(id) ? "المجموعة دي محذوفة، أو إنك مش عضو فيها. راجع قايمة مجموعاتك." : "المعرّف في الرابط ناقص أو مش صالح. افتح المجموعة من قايمة مجموعاتك."}
+      href="/groups"
+      action="رجوع لمجموعاتي"
+    />
   );
 
   return (
@@ -217,6 +218,17 @@ export default function GroupDetailPage() {
           {myMember?.role === "editor" && <Badge className="font-black bg-primary/10 text-primary hover:bg-primary/10">أنت محرر في هذه المجموعة</Badge>}
         </div>
       </div>
+
+      {owner && (
+        <Card className="rounded-3xl border-2">
+          <CardContent className="p-5 text-right space-y-2">
+            <p className="font-black flex items-center gap-2 justify-end"><HardDrive size={18} /> مساحة المجموعة</p>
+            {/* WEB-11: شريط المساحة الحقيقي + تحذيرات 80/95/100% + زر إضافة المساحة الشهرية على صفحة المجموعة نفسها */}
+            <StorageBar groupId={id} fallbackBytes={g.storageBytes || 0} fallbackLimitGb={g.subscription?.gb} />
+            <p className="text-[11px] text-zinc-500 font-bold">الإضافة الشهرية بتوسّع مساحة المجموعة فوق الشريحة، والدفع من وسيلة الدفع مباشرة — مش من رصيد داخل المنصة.</p>
+          </CardContent>
+        </Card>
+      )}
 
       {!active && (
         <div className="bg-red-50 border-2 border-red-200 rounded-3xl p-6 text-right space-y-2">

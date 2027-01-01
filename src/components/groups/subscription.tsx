@@ -126,7 +126,6 @@ export function SubscriptionPanel({ groupId }: { groupId: string }) {
           <p className="text-[11px] text-zinc-500 font-bold">التجديد يدوي بالكامل: مفيش أي خصم تلقائي. بنبعت إشعارًا في آخر 3 أيام قبل انتهاء المدة بالمبلغ المطلوب للتجديد.</p>
           <div className="grid sm:grid-cols-2 gap-3 text-xs font-black text-zinc-600">
             <div>الطلاب: {s.usage.students} من {s.limits?.students}<div className="h-2 bg-zinc-100 rounded-full mt-1"><div className="h-2 bg-primary rounded-full" style={{ width: `${usagePct(s.usage.students, s.limits?.students)}%` }} /></div></div>
-            <div className="sm:col-span-2"><StorageBar groupId={groupId} fallbackBytes={s.usage.storageBytes} fallbackLimitGb={s.limits?.gb} /></div>
           </div>
           {s.state === "grace" && <p className="text-xs font-black text-amber-700">انتهى الاشتراك. عندك {s.graceDays} أيام بوصول كامل ثم {s.readonlyDays} أيام قراءة فقط، ثم الإيقاف. جدّد لتفضل المجموعة شغالة.</p>}
           {s.state === "readonly" && <p className="text-xs font-black text-orange-700">المجموعة بوضع القراءة فقط (لا إضافة طلاب ولا محتوى). جدّد لإعادة التفعيل.</p>}
@@ -197,8 +196,18 @@ export function StorageBar({ groupId, fallbackBytes, fallbackLimitGb }: { groupI
   const buy = async () => {
     setBusy(true);
     try {
-      const r: any = await callGroupFn("buyGroupStorageAddon", { groupId });
-      toast({ title: "طلب الإضافة جاهز", description: `أكمل الدفع لتفعيل ${r.gb} جيجا (${r.amount} ج).` });
+      // WEB-11: الأولوية لطبقة الدفع الموحّدة (بترجّع رابط دفع جاهز)
+      const intent: any = await callGroupFn("createPaymentIntent", { kind: "storage_addon", id: groupId, source: "web" });
+      if (intent?.checkoutUrl) { window.location.href = intent.checkoutUrl; return; }
+      if (intent && intent.ok === false) {
+        // بوابة الدفع مش مضبوطة → مسار الإيصال اليدوي
+        const r: any = await callGroupFn("buyGroupStorageAddon", { groupId, source: "web" });
+        toast({ title: "تم إنشاء طلب الإضافة", description: `حوّل ${r.amount} ج.م لإضافة ${r.gb} جيجا، وبعدين ارفع الإيصال من صفحة الطلب.` });
+        window.location.href = `/order-complete?paymentId=${encodeURIComponent(String(r.paymentId || ""))}`;
+        return;
+      }
+      if (intent?.paymentId) { window.location.href = `/order-complete?paymentId=${encodeURIComponent(String(intent.paymentId))}`; return; }
+      toast({ title: "طلب الإضافة جاهز", description: "أكمل الدفع من «مدفوعاتي» لتفعيل المساحة الإضافية." });
       await load();
     } catch (e: any) {
       toast({ variant: "destructive", title: "تعذر إنشاء طلب الإضافة", description: fnErrorMessage(e) });

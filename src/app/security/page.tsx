@@ -32,6 +32,14 @@ type DeviceInfo = {
 
 const fmt = (ms?: number) => (ms ? new Date(ms).toLocaleDateString("ar-EG", { year: "numeric", month: "long", day: "numeric" }) : "—");
 
+/** آخر شبكة: بنعرض أول جزئين بس من عنوان IP — مش العنوان الكامل. */
+const maskIp = (ip?: string) => {
+  const s = String(ip || "").trim();
+  if (!s) return "";
+  const parts = s.split(".");
+  return parts.length === 4 ? `${parts[0]}.${parts[1]}.•.•` : s.slice(0, 6) + "…";
+};
+
 /** بصمة مبسّطة للمتصفح الحالي (مش معرّف تتبّع — بتتحسب محليًا ومش بتتخزن غير لو المستخدم طلب تغيير الجهاز) */
 function browserFingerprint() {
   const parts = [
@@ -165,6 +173,44 @@ export default function SecurityPage() {
               </p>
             </>
           )}
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-3xl border-2">
+        <CardHeader>
+          <CardTitle className="text-lg font-black flex items-center gap-2"><MonitorSmartphone size={20} /> أجهزتي</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {/* WEB-11: قايمة الأجهزة — الجهاز الحالي (المتصفح) + الجهاز المربوط بالتطبيقات */}
+          <div className="rounded-2xl border p-4 space-y-1">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <Badge variant="secondary" className="font-black">الجهاز الحالي</Badge>
+              <p className="font-black">{browserLabel || "متصفح"}</p>
+            </div>
+            <p className="text-xs font-bold text-muted-foreground">جلسة متصفح — مفيش ربط مطلوب، وتقدر تفتح حسابك من أي متصفح.</p>
+          </div>
+
+          {info?.linked ? (
+            <div className="rounded-2xl border p-4 space-y-1">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <Badge className="font-black">مربوط</Badge>
+                <p className="font-black">{info.deviceName || "جهاز مربوط"}</p>
+              </div>
+              <p className="text-xs font-bold text-muted-foreground">
+                {deviceTypeLabel(info.deviceName)} · تاريخ الربط: {fmt(info.lockedAtMs)}
+                {info.lastSeenAtMs ? ` · آخر ظهور: ${fmt(info.lastSeenAtMs)}` : ""}
+                {info.lastIp ? ` · آخر شبكة: ${maskIp(info.lastIp)}` : ""}
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm font-black text-emerald-700 bg-emerald-50 rounded-xl p-3">
+              مفيش أجهزة مربوطة بحسابك دلوقتي.
+            </p>
+          )}
+
+          <p className="text-xs font-bold text-muted-foreground">
+            الأجهزة دي بس اللي بتفتح تطبيقي أندرويد وويندوز. أي جهاز تاني هيقدر يدخل بعد موافقة الإدارة على طلب تغيير الجهاز من كارت «جهازي» فوق.
+          </p>
         </CardContent>
       </Card>
 
