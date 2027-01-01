@@ -1,0 +1,397 @@
+/**
+ * عقود دوال تطبيق أندرويد (والديسكتوب) — الدفعة الثانية.
+ * المصدر: api-contract-32 (عقد مكتوب بالحرف من كود التطبيق).
+ *
+ * قواعد: الرد plain object، التوثيق من request.auth.uid، أخطاء HttpsError برسالة عربية،
+ * وقبول التكرار بهدوء في مسارات التليمتري.
+ * مفيش أي منطق مالي جديد هنا: أي مسار دفع بيمر على الدوال الموجودة.
+ */
+const { onCall, HttpsError } = require('./shim').https;
+const admin = require('firebase-admin');
+
+const db = admin.firestore();
+const FV = admin.firestore.FieldValue;
+const nowMs = () => Date.now();
+
+const reqUid = (request) => {
+  const uid = request?.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
+  return uid;
+};
+const pick = (d, keys) => {
+  for (const k of keys) { if (d && d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k]; }
+  return undefined;
+};
+const str = (v) => String(v === undefined || v === null ? '' : v);
+const num = (v) => Number(v) || 0;
+const stars = (v) => { const n = Math.round(Number(v) || 0); return n >= 1 && n <= 5 ? n : 0; };
+const iso = (v) => {
+  if (!v) return '';
+  if (typeof v === 'number') return new Date(v).toISOString();
+  if (typeof v === 'string') return v;
+  if (typeof v.toMillis === 'function') return new Date(v.toMillis()).toISOString();
+  if (typeof v.toDate === 'function') return v.toDate().toISOString();
+  return '';
+};
+const callExisting = async (name, request, extraData) => {
+  const fns = require('./index');
+  const entry = fns[name];
+  if (!entry || !entry.__callable) throw new HttpsError('not-found', `الدالة ${name} غير متاحة`);
+  const req = extraData ? { ...request, data: { ...(request?.data || {}), ...extraData } } : request;
+  return entry.handler(req);
+};
+async function meOf(uid) { return (await db.collection('users').doc(String(uid)).get()).data() || {}; }
+async function isAdminUid(uid) { const me = await meOf(uid); return me.isAdmin === true || me.role === 'admin'; }
+
+/* ======================= أ) التقييمات ======================= */
+
+const courseRatingId = (courseId, uid) => `c_${courseId}_${uid}`;
+const sessionRatingKey = (targetId, uid) => `r_${targetId}_${uid}`;
+
+/** تقييمات كورس أو مفهم: المتوسط + العدد + أول الكومنتات. */
+exports.getRatings = onCall(async (request) => {
+  const d = request.data || {};
+  const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
+  const mufhemId = str(pick(d, ['mufhemId', 'mufhem_id'])).trim();
+  if (!courseId && !mufhemId) throw new HttpsError('invalid-argument', 'حدد الكورس أو المفهم');
+  let docs = [];
+  if (courseId) {
+    const snap = await db.collection('courseRatings').where('courseId', '==', courseId).limit(300).get();
+    docs = snap.docs.map((x) => x.data() || {});
+  } else {
+    const a = await db.collection('courseRatings').where('mufhemId', '==', mufhemId).limit(200).get();
+    const b = await db.collection('sessionRatings').where('mufhemId', '==', mufhemId).limit(200).get();
+    docs = [...a.docs, ...b.docs].map((x) => x.data() || {});
+  }
+  const list = docs
+    .map((r) => ({
+      comment: str(r.comment || r.courseComment || r.mufhemComment),
+      stars: stars(r.stars || r.courseStars || r.mufhemStars || r.quality),
+      authorName: r.hideName === true ? '' : str(r.authorName || r.name),
+      authorAvatar: str(r.authorAvatar || ''),
+      createdAt: iso(r.createdAt || r.createdAtMs),
+    }))
+    .filter((r) => r.stars > 0);
+  const count = list.length;
+  const average = count ? Math.round((list.reduce((s, r) => s + r.stars, 0) / count) * 100) / 100 : 0;
+  const comments = list.filter((r) => r.comment).slice(0, 20);
+  return { average, count, commentsTotal: list.filter((r) => r.comment).length, comments, ratings: comments };
+});
+
+/** إرسال/تحديث تقييم — مستخدم واحد = تقييم واحد لكل هدف. */
+exports.submitRating = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const istifhamId = str(pick(d, ['istifhamId', 'requestId'])).trim();
+  const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
+  if (!istifhamId && !courseId) throw new HttpsError('invalid-argument', 'حدد الجلسة أو الكورس');
+  const courseStars = stars(pick(d, ['courseStars', 'stars', 'quality']));
+  const mufhemStars = stars(pick(d, ['mufhemStars', 'mufhemRating']));
+  const hideName = d.hideName === true;
+  const me = await meOf(uid);
+  const authorName = str(me.name || me.fullName || request.auth?.token?.name || '');
+  let ratingId = '';
+  if (istifhamId) {
+    const r = (await db.collection('istifhams').doc(istifhamId).get()).data();
+    if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
+    if (str(r.mustafhemId) !== uid) throw new HttpsError('permission-denied', 'التقييم لصاحب الجلسة فقط');
+    ratingId = sessionRatingKey(istifhamId, uid);
+    await db.collection('sessionRatings').doc(ratingId).set({
+      requestId: istifhamId, uid, mustafhemId: uid, mufhemId: str(r.mufhemId),
+      quality: courseStars || mufhemStars, mufhemRating: mufhemStars || courseStars,
+      stars: courseStars || mufhemStars, comment: str(pick(d, ['courseComment', 'comment', 'details'])).slice(0, 800),
+      mufhemComment: str(pick(d, ['mufhemComment'])).slice(0, 800),
+      hideName, authorName, authorAvatar: str(me.avatarUrl || ''), updatedAtMs: nowMs(), updatedAt: FV.serverTimestamp(),
+    }, { merge: true });
+    return { ok: true, ratingId };
+  }
+  const c = (await db.collection('courses').doc(courseId).get()).data();
+  if (!c) throw new HttpsError('not-found', 'الكورس غير موجود');
+  const bought = await db.collection('purchases').doc(`${uid}_${courseId}`).get();
+  if (!(bought.exists && str(bought.data()?.status) === 'completed')) throw new HttpsError('failed-precondition', 'التقييم بعد شراء الكورس فقط');
+  ratingId = courseRatingId(courseId, uid);
+  await db.collection('courseRatings').doc(ratingId).set({
+    courseId, uid, mufhemId: str(c.instructorId || c.ownerUid || ''),
+    stars: courseStars || mufhemStars, courseStars: courseStars || mufhemStars, mufhemStars,
+    comment: str(pick(d, ['courseComment', 'comment'])).slice(0, 800),
+    mufhemComment: str(pick(d, ['mufhemComment'])).slice(0, 800),
+    hideName, authorName, authorAvatar: str(me.avatarUrl || ''), updatedAtMs: nowMs(), updatedAt: FV.serverTimestamp(),
+  }, { merge: true });
+  return { ok: true, ratingId };
+});
+
+/** هل الحساب مسموح له يقيّم، وهل قيّم بالفعل. */
+exports.getMyRatingStatus = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const kind = str(pick(d, ['kind', 'type']) || 'session').toLowerCase();
+  const requestId = str(pick(d, ['requestId', 'istifhamId'])).trim();
+  const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
+  if (kind === 'course' || courseId) {
+    if (!courseId) throw new HttpsError('invalid-argument', 'معرّف الكورس مطلوب');
+    const rated = (await db.collection('courseRatings').doc(courseRatingId(courseId, uid)).get()).exists;
+    const bought = (await db.collection('purchases').doc(`${uid}_${courseId}`).get());
+    return { rated, eligible: bought.exists && str(bought.data()?.status) === 'completed' };
+  }
+  if (!requestId) throw new HttpsError('invalid-argument', 'معرّف الجلسة مطلوب');
+  const rated = (await db.collection('sessionRatings').doc(sessionRatingKey(requestId, uid)).get()).exists;
+  const r = (await db.collection('istifhams').doc(requestId).get()).data() || {};
+  const ended = ['completed', 'done', 'closed', 'paid'].includes(str(r.status)) || Number(r.endedAtMs || 0) > 0;
+  return { rated, eligible: str(r.mustafhemId) === uid && ended };
+});
+
+/* ======================= ب) عروض المفهم ======================= */
+
+/** يقدّم/يحدّث عرض المفهم على استفهام. */
+exports.submitOffer = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const requestId = str(pick(d, ['requestId', 'istifhamId', 'id'])).trim();
+  const amount = num(pick(d, ['amount', 'price', 'offerAmount']));
+  if (!requestId) throw new HttpsError('invalid-argument', 'معرّف الاستفهام مطلوب');
+  if (!(amount > 0)) throw new HttpsError('invalid-argument', 'اكتب سعر العرض');
+  const me = await meOf(uid);
+  if (!(me.role === 'mufhem' || me.mode === 'mofahhem' || me.isAdmin === true)) throw new HttpsError('permission-denied', 'تقديم العروض للمُفهمين فقط');
+  const rRef = db.collection('istifhams').doc(requestId);
+  const r = (await rRef.get()).data();
+  if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
+  if (str(r.mustafhemId) === uid) throw new HttpsError('failed-precondition', 'مينفعش تقدّم عرض على استفهامك');
+  if (str(r.mufhemId) && str(r.mufhemId) !== uid) throw new HttpsError('failed-precondition', 'الاستفهام مسند لمفهم تاني');
+  const floor = num(r.minPrice || r.friendsFloor || 0);
+  if (floor > 0 && amount < floor) throw new HttpsError('failed-precondition', `سعر العرض أقل من الحد الأدنى (${floor} جنيه)`);
+  const oRef = rRef.collection('offers').doc(uid);
+  const existed = (await oRef.get()).exists;
+  const data = {
+    offerId: uid, requestId, mufhemId: uid, mufhemName: str(me.name || me.fullName || ''),
+    amount, sessionType: str(pick(d, ['sessionType']) || 'single'), sessionDuration: num(pick(d, ['sessionDuration'])) || 0,
+    readyAt: str(pick(d, ['readyAt'])), details: str(pick(d, ['details', 'note'])).slice(0, 800),
+    source: str(pick(d, ['source']) || 'app'), status: 'pending',
+    updatedAtMs: nowMs(), updatedAt: FV.serverTimestamp(),
+    createdAt: existed ? undefined : FV.serverTimestamp(), createdAtMs: existed ? undefined : nowMs(),
+  };
+  Object.keys(data).forEach((k) => data[k] === undefined && delete data[k]);
+  await oRef.set(data, { merge: true });
+  // فهرس مساعد لـ«عروضي» (قراءة مباشرة بدون collectionGroup)
+  await db.collection('myOffers').doc(`${uid}_${requestId}`).set({
+    uid, offerId: uid, requestId, amount, status: 'pending',
+    requestTitle: str(r.title || r.subject || 'استفهام'),
+    requestStatus: str(r.status || ''), readyAt: str(pick(d, ['readyAt'])),
+    details: str(pick(d, ['details', 'note'])).slice(0, 800),
+    createdAtMs: nowMs(), updatedAtMs: nowMs(),
+  }, { merge: true });
+  const countSnap = await rRef.collection('offers').limit(200).get();
+  await rRef.set({ offersCount: countSnap.size, lastOfferAtMs: nowMs() }, { merge: true }).catch(() => {});
+  return { offerId: uid, updated: existed, offersCount: countSnap.size };
+});
+
+/** عروضي — مرتّبة تنازليًا. */
+exports.listMyOffers = onCall(async (request) => {
+  const uid = reqUid(request);
+  const snap = await db.collection('myOffers').where('uid', '==', uid).limit(300).get();
+  const offers = snap.docs.map((x) => {
+    const v = x.data() || {};
+    return {
+      offerId: str(v.offerId || ''), requestId: str(v.requestId || ''), requestTitle: str(v.requestTitle || ''),
+      amount: num(v.amount), status: str(v.status || 'pending'), readyAt: str(v.readyAt || ''),
+      createdAt: iso(v.createdAtMs), details: str(v.details || ''), requestStatus: str(v.requestStatus || ''),
+      createdAtMs: num(v.createdAtMs),
+    };
+  }).sort((a, b) => b.createdAtMs - a.createdAtMs).map(({ createdAtMs, ...rest }) => rest);
+  return { offers, items: offers, count: offers.length };
+});
+
+/* ======================= ج) أعمالي والملفات ======================= */
+
+/** رابط رفع صورة سؤال اختبار — نفس عقد رفع ملفات الكورس. */
+exports.createQuizImageUploadUrl = onCall(async (request) => {
+  reqUid(request);
+  const d = request.data || {};
+  const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
+  if (!courseId) throw new HttpsError('invalid-argument', 'معرّف الكورس مطلوب');
+  const out = await callExisting('createCourseUploadUrl', { ...request, data: { ...d, courseId, folder: 'quizzes', fileName: pick(d, ['fileName', 'name']), contentType: pick(d, ['contentType']), size: pick(d, ['size']) } });
+  return { ...out, ok: true, url: str(out?.url || out?.uploadUrl || ''), key: str(out?.key || out?.objectKey || '') };
+});
+
+/** تفريغ تعليقات ملف في كورس (المالك أو من يملك صلاحية التعديل). */
+exports.clearCourseAnnotations = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const courseId = str(pick(d, ['courseId', 'course_id'])).trim();
+  const fileId = str(pick(d, ['fileId', 'file_id'])).trim();
+  if (!courseId || !fileId) throw new HttpsError('invalid-argument', 'معرّف الكورس والملف مطلوبين');
+  const c = (await db.collection('courses').doc(courseId).get()).data() || {};
+  const owner = [c.instructorId, c.ownerUid, c.instructorUid, c.createdBy].map(str).includes(uid);
+  if (!owner && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'تفريغ التعليقات لصاحب الكورس فقط');
+  const ref = db.collection('courses').doc(courseId).collection('files').doc(fileId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'الملف غير موجود');
+  const before = Array.isArray(snap.data()?.annotations) ? snap.data().annotations.length : 0;
+  await ref.set({ annotations: [], annotationsClearedAtMs: nowMs(), annotationsClearedBy: uid }, { merge: true });
+  return { ok: true, cleared: before };
+});
+
+/* ======================= د) الإشعارات ======================= */
+
+exports.getUnreadNotificationCount = onCall(async (request) => {
+  const uid = reqUid(request);
+  const snap = await db.collection('users').doc(uid).collection('notifications').where('read', '==', false).limit(500).get();
+  const count = snap.docs.filter((x) => {
+    const v = x.data() || {};
+    return v.archived !== true && v.deleted !== true;
+  }).length;
+  return { count };
+});
+
+/* ======================= هـ) الهوية والحساب ======================= */
+
+exports.getMyAdminRole = onCall(async (request) => {
+  const uid = reqUid(request);
+  const me = await meOf(uid);
+  const isOwner = me.isOwner === true || str(me.role) === 'owner' || str(me.email) === 'ceo@fahemt.online';
+  const isAdmin = me.isAdmin === true || str(me.role) === 'admin' || isOwner;
+  const isStaff = isAdmin || me.isStaff === true || str(me.role) === 'staff';
+  return { isOwner, isAdmin, isStaff, fullName: str(me.name || me.fullName || '') };
+});
+
+exports.updateOwnerName = onCall(async (request) => {
+  const uid = reqUid(request);
+  const me = await meOf(uid);
+  const isOwner = me.isOwner === true || str(me.role) === 'owner' || str(me.role) === 'admin' || me.isAdmin === true;
+  if (!isOwner) throw new HttpsError('permission-denied', 'تعديل الاسم للمالك أو الأدمن فقط');
+  const fullName = str(pick(request.data || {}, ['fullName', 'name'])).trim();
+  if (fullName.length < 3 || fullName.length > 80) throw new HttpsError('invalid-argument', 'الاسم من 3 إلى 80 حرفًا');
+  await db.collection('users').doc(uid).set({ name: fullName, fullName, updatedAtMs: nowMs() }, { merge: true });
+  return { fullName };
+});
+
+exports.revokeOtherSessions = onCall(async (request) => {
+  const uid = reqUid(request);
+  await admin.auth().revokeRefreshTokens(uid);
+  return { revoked: true };
+});
+
+/* ======================= و) الأدمن ======================= */
+
+exports.adminOverviewStats = onCall(async (request) => {
+  const uid = reqUid(request);
+  if (!(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'الأدمن فقط');
+  const count = async (name, fn) => { try { const s = await db.collection(name).limit(1000).get(); return fn ? s.docs.filter((d) => fn(d.data() || {})).length : s.size; } catch (_) { return 0; } };
+  const [users, mufhems, courses, works, groups, requests, paidRequests, pendingPayments, identityPending] = await Promise.all([
+    count('users'), count('users', (u) => u.role === 'mufhem' || u.mode === 'mofahhem'), count('courses'),
+    count('portfolio'), count('groups'), count('istifhams'), count('istifhams', (r) => str(r.status) === 'paid'),
+    count('payments', (p) => str(p.status) === 'pending_verification'), count('users', (u) => str(u.verificationStatus) === 'pending'),
+  ]);
+  const students = Math.max(0, users - mufhems);
+  return {
+    users, usersCount: users, totalUsers: users, students, mustafhems: students, mufhems, lecturers: mufhems,
+    courses, works, groups, requests, istifhams: requests, sessions: paidRequests, paidSessions: paidRequests,
+    revenue: 0, walletTopUps: pendingPayments, pendingTopUps: pendingPayments,
+    complaints: await count('sessionComplaints'), pendingContent: await count('courses', (c) => str(c.status) === 'pending'),
+    identityPending, recordings: await count('sessionRecordings'),
+  };
+});
+
+/* ======================= ز) تحليلات الجلسات ======================= */
+
+const logRef = (id) => db.collection('sessionLogs').doc(String(id));
+
+exports.sessionLogStart = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const ref = db.collection('sessionLogs').doc();
+  await ref.set({
+    uid, groupId: str(pick(d, ['groupId'])), requestId: str(pick(d, ['requestId'])),
+    role: str(pick(d, ['role']) || 'student'), mediaMode: str(pick(d, ['mediaMode'])),
+    startedAt: str(pick(d, ['startedAt'])) || new Date().toISOString(),
+    startedAtMs: nowMs(), status: 'open', createdAt: FV.serverTimestamp(),
+  }, { merge: true });
+  return { sessionLogId: ref.id };
+});
+
+exports.sessionHeartbeat = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const id = str(pick(d, ['sessionLogId', 'id'])).trim();
+  if (!id) throw new HttpsError('invalid-argument', 'معرّف سجل الجلسة مطلوب');
+  const ref = logRef(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: true, skipped: 'unknown_log' };
+  if (str(snap.data()?.uid) !== uid) throw new HttpsError('permission-denied', 'السجل مش بتاعك');
+  const beats = Array.isArray(snap.data()?.heartbeats) ? snap.data().heartbeats.slice(-20) : [];
+  beats.push({ at: pick(d, ['at']), rttMs: num(pick(d, ['rttMs'])), packetLossPct: num(pick(d, ['packetLossPct'])), networkQuality: str(pick(d, ['networkQuality'])), networkType: str(pick(d, ['networkType'])), mediaMode: str(pick(d, ['mediaMode'])), audioOnly: d.audioOnly === true, cameraOn: d.cameraOn === true, screenSharing: d.screenSharing === true, batteryPct: num(pick(d, ['batteryPct'])), atMs: nowMs() });
+  await ref.set({ heartbeats: beats, lastBeatMs: nowMs(), appVersion: str(pick(d, ['appVersion'])), platform: str(pick(d, ['platform'])), deviceModel: str(pick(d, ['deviceModel'])), osVersion: str(pick(d, ['osVersion'])) }, { merge: true });
+  return { ok: true };
+});
+
+exports.sessionEvent = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const id = str(pick(d, ['sessionLogId', 'id'])).trim();
+  const events = Array.isArray(d.events) ? d.events.slice(0, 50) : [];
+  if (!id) throw new HttpsError('invalid-argument', 'معرّف سجل الجلسة مطلوب');
+  const ref = logRef(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: true, skipped: 'unknown_log' };
+  if (str(snap.data()?.uid) !== uid) throw new HttpsError('permission-denied', 'السجل مش بتاعك');
+  const prev = Array.isArray(snap.data()?.events) ? snap.data().events.slice(-200) : [];
+  await ref.set({ events: [...prev, ...events.map((e) => ({ ...(e || {}), receivedAtMs: nowMs() }))].slice(-300) }, { merge: true });
+  return { ok: true };
+});
+
+exports.sessionLogEnd = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const id = str(pick(d, ['sessionLogId', 'id'])).trim();
+  if (!id) throw new HttpsError('invalid-argument', 'معرّف سجل الجلسة مطلوب');
+  const ref = logRef(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: true, already_closed: true };
+  if (str(snap.data()?.uid) !== uid) throw new HttpsError('permission-denied', 'السجل مش بتاعك');
+  if (str(snap.data()?.status) === 'closed') return { ok: true, already_closed: true };
+  await ref.set({ status: 'closed', endReason: str(pick(d, ['endReason'])), endedBy: str(pick(d, ['endedBy'])), summary: d.summary || null, endedAtMs: nowMs(), endedAt: FV.serverTimestamp() }, { merge: true });
+  return { ok: true };
+});
+
+exports.sessionLogBatch = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const sessions = Array.isArray(d.sessions) ? d.sessions.slice(0, 40) : [];
+  let written = 0; const skipped = [];
+  for (const s of sessions) {
+    const id = str(pick(s || {}, ['sessionLogId', 'id'])).trim();
+    if (!id) { skipped.push('no_id'); continue; }
+    const ref = logRef(id);
+    const snap = await ref.get();
+    if (snap.exists) { skipped.push(id); continue; }
+    await ref.set({ ...(s || {}), uid, status: 'closed', receivedAtMs: nowMs(), source: 'batch' }, { merge: true });
+    written++;
+  }
+  return { ok: true, written, skipped };
+});
+
+/* ======================= ح) المجموعات ======================= */
+
+/** استخدام خطة المجموعة بالشكل اللي التطبيق بيرسمه (storage/students). */
+exports.getGroupPlanUsage = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const groupId = str(pick(d, ['groupId', 'group_id', 'id'])).trim();
+  if (!groupId) throw new HttpsError('invalid-argument', 'معرّف المجموعة مطلوب');
+  const ref = db.collection('groups').doc(groupId);
+  const g = (await ref.get()).data();
+  if (!g) throw new HttpsError('not-found', 'المجموعة غير موجودة');
+  const allowed = str(g.ownerUid) === uid || (await isAdminUid(uid)) || (await ref.collection('members').doc(uid).get()).exists;
+  if (!allowed) throw new HttpsError('permission-denied', 'لست عضوًا في هذه المجموعة');
+  const base = await callExisting('getGroupUsage', { ...request, data: { ...d, groupId } }).catch(() => ({}));
+  const GB = 1024 ** 3;
+  const usedBytes = num(base?.usedBytes ?? base?.bytes ?? g.storageBytes ?? 0);
+  const limitBytes = num(base?.limitBytes ?? base?.quotaBytes ?? (num(g.storageGb) || 25) * GB);
+  const studentsUsed = num(base?.students ?? g.memberCount ?? 0);
+  const studentsLimit = num(base?.studentsLimit ?? base?.planStudents ?? g.studentLimit ?? 50);
+  const pct = (a, b) => (b > 0 ? Math.min(100, Math.round((a / b) * 1000) / 10) : 0);
+  return {
+    ok: true, state: str(g.status || 'active'), planId: str(g.planId || ''), trial: g.trial === true || str(g.planId) === 'trial', legacy: false,
+    storage: { used: usedBytes, limit: limitBytes, remaining: Math.max(0, limitBytes - usedBytes), full: usedBytes >= limitBytes, percent: pct(usedBytes, limitBytes), usedGb: Math.round((usedBytes / GB) * 100) / 100, limitGb: Math.round((limitBytes / GB) * 100) / 100, remainingGb: Math.round((Math.max(0, limitBytes - usedBytes) / GB) * 100) / 100 },
+    students: { used: studentsUsed, limit: studentsLimit, remaining: Math.max(0, studentsLimit - studentsUsed), full: studentsUsed >= studentsLimit, percent: pct(studentsUsed, studentsLimit) },
+  };
+});

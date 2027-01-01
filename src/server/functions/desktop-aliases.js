@@ -246,7 +246,7 @@ exports.createIdentityUploadUrl = onCall(async (request) => {
 exports.deletePortfolioMedia = onCall(async (request) => {
   const uid = reqUid(request);
   const d = request.data || {};
-  const workId = String(pick(d, ['workId', 'portfolioId', 'id']) || '').trim();
+  const workId = String(pick(d, ['id', 'workId', 'portfolioId']) || '').trim();
   if (!workId) throw new HttpsError('invalid-argument', 'معرّف العمل مطلوب');
   const ref = db.collection('portfolio').doc(workId);
   const w = (await ref.get()).data() || {};
@@ -257,5 +257,5 @@ exports.deletePortfolioMedia = onCall(async (request) => {
   const drop = new Set([...urls, one].map(String).filter(Boolean));
   const media = Array.isArray(w.media) ? w.media.filter((m) => !drop.has(String(m?.url || m))) : [];
   await ref.set({ media, updatedAtMs: Date.now(), updatedAt: FV.serverTimestamp() }, { merge: true });
-  return { ok: true, workId, removed: drop.size, mediaCount: media.length };
+  return { ok: true, workId, deleted: drop.size, removed: drop.size, mediaCount: media.length };
 });
