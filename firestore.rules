@@ -253,19 +253,20 @@ service cloud.firestore {
       // SEC-4: العميل ينشئ طلب بحالة آمنة بس، ومفيش أي حقل فلوس أو حالة نهائية من المتصفح
       allow create: if isSignedIn() && !deleting()
         && request.resource.data.get('status', 'pending_approval') in ['pending_approval', 'pending', 'open', 'active']
-        && !request.resource.data.keys().hasAny(['paidAt', 'paymentId', 'escrowReleased', 'mufhemId', 'acceptedOfferId']);
+        && !request.resource.data.keys().hasAny(['paidAt', 'paymentId', 'escrowReleased', 'mufhemId', 'acceptedOfferId', 'studentPct', 'teacherPct']);
       // SHR-21 + ج-٥ + N1: التحديث لطرفي الاستفهام (المستفهم أو المفهم المسند) أو الأدمن بس
       allow update: if isAdmin() || (isSignedIn() && !deleting()
         && (resource.data.get('mustafhemId', '') == request.auth.uid || resource.data.get('mufhemId', '') == request.auth.uid)
         && !request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(['status', 'cancelledBy', 'cancelledAtMs', 'cancelReasonCode', 'cancelReasonNote', 'cancelSubstantive',
                  'amount', 'amountPaid', 'mufhemShare', 'platformFee', 'studentFee', 'teacherFee', 'totalCharged',
-                 'escrowReleased', 'invoiceNumber', 'paymentId', 'paidAt', 'mufhemId', 'acceptedOfferId']));
+                 'escrowReleased', 'invoiceNumber', 'paymentId', 'paidAt', 'mufhemId', 'acceptedOfferId', 'studentPct', 'teacherPct']));
 
       match /offers/{offerId} {
         // ج-٦: المفهم المتقيّد ما يقدّمش عرض جديد
         allow create: if isSignedIn() && !deleting() && !cancelRestricted() && offerGenderOk(id) && idVerified();
-        allow read: if true;
+        // SHR-40: العروض مش مكشوفة للعامة — مسجّل دخول بس (الليستة العامة للاستفهامات بتمر من الدوال)
+        allow read: if isSignedIn();
         // SEC-3 + W-01: التعديل لصاحب العرض أو صاحب الاستفهام أو الأدمن بس، وبحقول محدودة
         allow update: if isAdmin() || (isSignedIn()
           && (resource.data.get('mufhemId', '') == request.auth.uid

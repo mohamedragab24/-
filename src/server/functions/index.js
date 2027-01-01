@@ -16,6 +16,9 @@ const methodAccounts = (m) => {
   return out;
 };
 const R2_SECRETS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
+// FIX: كان مستخدم في getSignedVideoUrl من غير تعريف (الثابت كان معرّف في course-app.js بس)
+// فالدالة كانت بترمي ReferenceError → 500 → الفيديو المجاني مش بيفتح.
+const SIGNED_URL_TTL_MS = 15 * 60 * 1000;
 const R2_PUBLIC_BASE = process.env.R2_PUBLIC_BASE_URL || 'https://fahmny-r2.mohamedragabewiess.workers.dev';
 const entitlementKey = (uid, courseId) => crypto.createHash('sha256').update(`${uid}:${courseId}`).digest('hex');
 const isAdminRequest = async (request) => { const uid = request.auth?.uid; if (!uid) return false; const me = await db.collection('users').doc(uid).get(); const p = me.data() || {}; return request.auth.token?.admin === true || p.isAdmin === true || p.role === 'admin'; };

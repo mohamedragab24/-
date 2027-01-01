@@ -81,6 +81,15 @@ async function activateCoursePurchase({ paymentId, userId, courseId, amount, pay
       }
     } catch (e) { console.error('coupon usage record failed', e?.message || e); }
   }
+  // SHR-16: كل دفعة مكتملة لازم سطر في payments_ledger — كمان لما التأكيد جاي من مراجعة/تفعيل
+  // مش من عملية مزوّد مباشرة. idempotent على (manual, paymentId).
+  try {
+    await db.runTransaction((t) => require('../payments/ledger').writeCharge(t, {
+      uid, kind: 'course', service: 'course', refId: cid, amount: paid,
+      providerKey: 'manual', providerTxId: pid, orderNumber: String(orderNumber || ''),
+      paymentId: pid, method: String(paymentMethod || ''), source: 'activation',
+    }));
+  } catch (e) { console.error('payments_ledger write failed', e?.message || e); }
   await stampPurchaseExpiry(db, uid, cid);
   const after = (await payRef.get()).data() || {};
   // W-12: حصة المفهم في دفتر المستحقات (محجوز → متاح → مصروف).
