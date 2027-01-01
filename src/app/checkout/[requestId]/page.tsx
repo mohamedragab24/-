@@ -34,6 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { PaymentMethodPicker } from "@/components/payment/payment-method-picker";
+import { SUPPORT_MAILTO } from "@/lib/contact";
 
 // قرار محمد (٣١ ديسمبر): الدفع عبر بوابة الدفع فقط — مفيش دفع من رصيد.
 type PaymentMethod = string;
@@ -74,6 +75,9 @@ function CheckoutContent() {
 
   const { data: request, isLoading: isRequestLoading } = useDoc(requestRef);
 
+  const selectedMethod = methods.find((m) => String(m?.id) === String(paymentMethod)) || null;
+  const selectedNumber = selectedMethod ? String(selectedMethod?.accountNumber || selectedMethod?.accounts?.[0]?.number || "") : "";
+
   const amountToPay = request?.amount || 0;
   const [commPct, setCommPct] = useState(0);
   useEffect(() => {
@@ -104,7 +108,14 @@ function CheckoutContent() {
       const call = httpsCallable(getFunctions(firebaseApp, "us-central1"), "payIstifham")({ requestId, offerId, method: paymentMethod });
       const paid: any = await call;
       const res = paid?.data || paid || {};
+      // بوابة أونلاين: نروح لصفحة الدفع الجاهزة
       if (res?.checkoutUrl) { window.location.href = res.checkoutUrl; return; }
+      // WEB-03: مفيش بوابة → مسار الإيصال اليدوي (بيانات التحويل + رفع الإيصال) في صفحة الطلب
+      if (res?.paymentId) {
+        toast({ title: "تم تسجيل الطلب", description: "حوّل المبلغ على الحساب الظاهر في صفحة الطلب وارفع الإيصال هناك." });
+        window.location.href = `/order-complete?paymentId=${encodeURIComponent(String(res.paymentId))}`;
+        return;
+      }
       toast({ title: "تم تسجيل عملية الدفع", description: "بتتأكد خلال لحظات وتظهر في «مدفوعاتي» برقم عملية المزوّد." });
       window.location.href = "/payments";
     } catch (e: any) {
@@ -149,7 +160,40 @@ function CheckoutContent() {
               </h3>
               
               <PaymentMethodPicker methods={methods} value={paymentMethod} onChange={(v) => setPaymentMethod(v as PaymentMethod)} />
-              {methods.length === 0 && <p className="text-sm font-bold text-zinc-500">مفيش بوابة دفع مفعّلة حاليًا — تواصل مع الدعم.</p>}
+
+              {methods.length > 0 && (
+                <div className="rounded-2xl border-2 border-dashed p-4 space-y-1 text-right bg-zinc-50/60">
+                  <p className="text-xs font-black text-zinc-500">وسائل الدفع المتاحة ({methods.length})</p>
+                  <p className="text-sm font-black text-zinc-800" dir="auto">
+                    {methods.map((m) => String(m?.name || m?.providerName || m?.id || "")).filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              )}
+
+              {methods.length === 0 && (
+                <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-5 space-y-3 text-right">
+                  <p className="font-black text-amber-900 flex items-center gap-2 justify-end"><AlertCircle size={18} /> مفيش بوابة دفع أونلاين مفعّلة حاليًا</p>
+                  <p className="text-sm font-bold text-amber-900 leading-relaxed">
+                    الدفع بيتم بتحويل يدوي: حوّل <span className="font-black">{totalToPay} ج.م</span> على حساب المنصة، وبعدها ابعت صورة الإيصال
+                    من صفحة الطلب أو من صفحة الدعم مع رقم الاستفهام. الإدارة بتراجع الإيصال وبتفعّل الجلسة.
+                  </p>
+                  <ol className="text-sm font-bold text-amber-900 space-y-1 list-decimal pr-5">
+                    <li>اطلب حساب التحويل من الدعم (فودافون كاش / إنستا باي / تحويل بنكي).</li>
+                    <li>حوّل المبلغ بالظبط من رقمك المسجل على المنصة.</li>
+                    <li>ارفع صورة أو PDF للإيصال، أو ابعته للدعم برقم الاستفهام.</li>
+                  </ol>
+                  <div className="flex flex-wrap gap-2 justify-end">
+                    <Button asChild variant="outline" className="rounded-xl font-black"><Link href="/support">صفحة الدعم</Link></Button>
+                    <Button asChild variant="ghost" className="rounded-xl font-black"><a href={SUPPORT_MAILTO}>مراسلة الدعم</a></Button>
+                  </div>
+                </div>
+              )}
+
+              {selectedNumber && (
+                <p className="text-sm font-black text-primary" dir="auto">
+                  حساب {selectedMethod?.name || "التحويل"}: <span className="font-mono" dir="ltr">{selectedNumber}</span>
+                </p>
+              )}
             </div>
 
             <div className="space-y-6 p-8 bg-zinc-50 rounded-[2.5rem] border-2 border-dashed">

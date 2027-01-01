@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Wallet, Smartphone, CreditCard, Landmark, ChevronDown, Check } from "lucide-react";
-import { PAYMENT_GROUPS, gatewayGroup, type PaymentGroupKey } from "@/lib/payment-groups";
+import { PAYMENT_GROUPS, gatewayGroup, gatewayNumber, type PaymentGroupKey } from "@/lib/payment-groups";
 
 const ICONS: Record<PaymentGroupKey, { icon: any; cls: string }> = {
   wallet: { icon: Wallet, cls: "bg-gradient-to-br from-blue-500 to-indigo-600 text-white" },
@@ -58,7 +58,14 @@ export function PaymentMethodPicker({ methods, value, onChange }: { methods: any
                 {g.items.map((m) => (
                   <button type="button" key={m.id} onClick={() => onChange(m.id)} className={`w-full flex items-center gap-3 p-2.5 rounded-xl border bg-white text-right transition ${value === m.id ? "border-primary shadow-sm" : "border-zinc-200 hover:border-zinc-300"}`}>
                     <GatewayLogo m={m} />
-                    <span className="flex-1 font-bold text-sm text-zinc-800">{m.name}</span>
+                    <span className="flex-1 text-right">
+                      <span className="block font-bold text-sm text-zinc-800">{m.name}</span>
+                      {(m.providerName || gatewayNumber(m)) ? (
+                        <span className="block text-[11px] font-bold text-zinc-500" dir="auto">
+                          {[m.providerName, gatewayNumber(m)].filter(Boolean).join(" · ")}
+                        </span>
+                      ) : null}
+                    </span>
                     <Radio on={value === m.id} />
                   </button>
                 ))}
