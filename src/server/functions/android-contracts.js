@@ -511,3 +511,121 @@ exports.createGroupSubscriptionOrder = onCall(async (request) => {
     paymentMethodName, accounts, planId: str(quote?.planId || planId),
   };
 });
+
+/* ======================= ن) شاشات الأدمن ======================= */
+
+async function requireAdmin(request) {
+  const uid = reqUid(request);
+  const me = await meOf(uid);
+  const isOwner = me.isOwner === true || str(me.role) === 'owner';
+  if (!(await isAdminUid(uid)) && !isOwner) throw new HttpsError('permission-denied', 'للأدمن فقط');
+  return { uid, me };
+}
+
+/** قرار مراجعة موحّد: بيوجّه للدالة المعتمدة حسب النوع. data: { type, id, decision, reason? } */
+exports.reviewDecision = onCall(async (request) => {
+  const { uid, me } = await requireAdmin(request);
+  const d = request.data || {};
+  const type = str(pick(d, ['type', 'kind', 'target']) || 'course').toLowerCase();
+  const id = str(pick(d, ['id', 'courseId', 'workId', 'requestId', 'portfolioId']) || '').trim();
+  const decision = str(pick(d, ['decision', 'action']) || '').toLowerCase();
+  if (!id) throw new HttpsError('invalid-argument', 'معرّف العنصر مطلوب');
+  if (!['approve', 'approved', 'reject', 'rejected'].includes(decision)) throw new HttpsError('invalid-argument', 'القرار لازم يكون approve أو reject');
+  const approve = decision.startsWith('approve');
+  const reason = str(pick(d, ['reason', 'note'])).slice(0, 500);
+  const log = async (action, extra = {}) => db.collection('adminLogs').add({
+    action, adminId: uid, adminName: str(me.name || me.fullName || ''), adminEmail: str(me.email || ''),
+    targetId: id, decision: approve ? 'approve' : 'reject', reason, atMs: nowMs(), createdAt: FV.serverTimestamp(), ...extra,
+  }).catch(() => {});
+  if (type.startsWith('course')) {
+    const out = await callExisting('reviewCourse', { ...request, data: { ...d, courseId: id, decision: approve ? 'approve' : 'reject', reason } });
+    await log('review_course');
+    return { ok: true, type: 'course', id, decision: approve ? 'approve' : 'reject', result: out };
+  }
+  if (type.startsWith('portfolio') || type.startsWith('work')) {
+    const out = await callExisting('adminReviewPortfolio', { ...request, data: { ...d, workId: id, portfolioId: id, decision: approve ? 'approve' : 'reject', reason } });
+    await log('review_portfolio');
+    return { ok: true, type: 'portfolio', id, decision: approve ? 'approve' : 'reject', result: out };
+  }
+  if (type.startsWith('identity')) {
+    const out = await callExisting('adminDecideIdentity', { ...request, data: { ...d, uid: id, decision: approve ? 'approve' : 'reject', reason } });
+    await log('identity_decide');
+    return { ok: true, type: 'identity', id, decision: approve ? 'approve' : 'reject', result: out };
+  }
+  throw new HttpsError('invalid-argument', 'نوع غير مدعوم للمراجعة');
+});
+
+/** محتوى مستني المراجعة: كورسات + أعمال + هويات + مدفوعات. */
+exports.adminPendingContent = onCall(async (request) => {
+  await requireAdmin(request);
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 50, 1), 200);
+  const grab = async (col, fn) => { try { const s = await db.collection(col).limit(300).get(); return s.docs.filter((x) => fn(x.data() || {})).slice(0, limit).map((x) => ({ id: x.id, ...(x.data() || {}) })); } catch (_) { return []; } };
+  const [courses, works, identities, payments] = await Promise.all([
+    grab('courses', (c) => str(c.status) === 'pending'),
+    grab('portfolio', (w) => ['pending', 'pending_approval'].includes(str(w.status))),
+    grab('users', (u) => str(u.verificationStatus) === 'pending'),
+    grab('payments', (p) => str(p.status) === 'pending_verification'),
+  ]);
+  return { ok: true, courses, works, identities, payments, counts: { courses: courses.length, works: works.length, identities: identities.length, payments: payments.length, total: courses.length + works.length + identities.length + payments.length } };
+});
+
+/** إشعار جماعي — نفس دالة الحملات المعتمدة. */
+exports.adminBroadcastNotification = onCall(async (request) => {
+  await requireAdmin(request);
+  return callExisting('sendNotificationCampaign', request);
+});
+
+/** سجل قرارات/إجراءات الأدمن. */
+exports.adminApprovalLog = onCall(async (request) => {
+  await requireAdmin(request);
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 100, 1), 300);
+  const snap = await db.collection('adminLogs').orderBy('atMs', 'desc').limit(limit).get().catch(async () => db.collection('adminLogs').limit(limit).get());
+  const logs = snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) }));
+  return { ok: true, logs, items: logs, count: logs.length };
+});
+
+/** سجل الاشتباه/المخالفات — من adminLogs بأنواع الحظر والأمان (مفيش كوليكشن منفصل). */
+exports.adminListFraudLog = onCall(async (request) => {
+  await requireAdmin(request);
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 100, 1), 300);
+  const snap = await db.collection('adminLogs').limit(500).get().catch(() => null);
+  const keys = ['fraud', 'ban', 'block', 'device', 'abuse', 'suspicious', 'restrict'];
+  const rows = (snap ? snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) })) : [])
+    .filter((l) => keys.some((k) => str(l.action).toLowerCase().includes(k)))
+    .sort((a, b) => num(b.atMs) - num(a.atMs)).slice(0, limit);
+  return { ok: true, logs: rows, items: rows, count: rows.length };
+});
+
+/** سجلات الجلسات (تليمتري). */
+exports.adminSessionLogs = onCall(async (request) => {
+  await requireAdmin(request);
+  const d = request.data || {};
+  const limit = Math.min(Math.max(Number(d.limit) || 100, 1), 300);
+  const uidFilter = str(pick(d, ['uid', 'userId'])).trim();
+  let q = db.collection('sessionLogs');
+  if (uidFilter) q = q.where('uid', '==', uidFilter);
+  const snap = await q.limit(limit).get();
+  const logs = snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) })).sort((a, b) => num(b.startedAtMs) - num(a.startedAtMs));
+  return { ok: true, logs, items: logs, count: logs.length };
+});
+
+exports.desktopAdminComplaints = onCall(async (request) => {
+  await requireAdmin(request);
+  return callExisting('adminListComplaints', request);
+});
+
+/** تسجيلات الجلسات للأدمن. */
+exports.desktopAdminRecordings = onCall(async (request) => {
+  await requireAdmin(request);
+  const limit = Math.min(Math.max(Number(request.data?.limit) || 100, 1), 300);
+  const out = [];
+  for (const col of ['sessionRecordings', 'lectureRecordings']) {
+    try {
+      const s = await db.collection(col).limit(limit).get();
+      s.docs.forEach((x) => out.push({ id: x.id, collection: col, ...(x.data() || {}) }));
+    } catch (e) { console.error('recordings read failed', col, e?.message || e); }
+  }
+  out.sort((a, b) => num(b.createdAtMs || b.startedAtMs) - num(a.createdAtMs || a.startedAtMs));
+  const items = out.slice(0, limit);
+  return { ok: true, recordings: items, items, count: items.length };
+});
