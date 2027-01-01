@@ -28,9 +28,26 @@ export default function MufhemPublicProfilePage() {
       Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
 
     // المصدر الأول: دالة السيرفر getPublicProfile (بترجع البروفايل + الأعمال + الكورسات).
+    // الدالة عامة: بنناديها من غير توكن على طول (من غير انتظار جلسة Firebase — ده كان بيأخر الصفحة ~١٠ ثواني).
     const fromFunction = async () => {
-      const r: any = await withTimeout(httpsCallable(getFunctions(), "getPublicProfile")({ publicId }), 9000);
-      return r?.data || null;
+      try {
+        const res = await withTimeout(fetch("/api/fn/getPublicProfile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: { publicId } }),
+        }), 6000);
+        const json: any = await res.json().catch(() => null);
+        if (res.ok && json && !json.error) return json.data || null;
+        if (res.status === 404 && String(json?.error?.code || "").includes("not-found")) {
+          throw Object.assign(new Error(json?.error?.message || "not found"), { code: "functions/not-found" });
+        }
+        throw Object.assign(new Error(json?.error?.message || "public call failed"), { code: `functions/${json?.error?.code || "internal"}` });
+      } catch (e: any) {
+        if (String(e?.code || "").includes("not-found") || /not-found/.test(String(e?.message || ""))) throw e;
+        // لو النداء العام فشل لأي سبب، نجرب بالتوكن
+        const r: any = await withTimeout(httpsCallable(getFunctions(), "getPublicProfile")({ publicId }), 6000);
+        return r?.data || null;
+      }
     };
 
     // مسار احتياطي: قراءة مجموعة `profiles` العامة لو الدالة فشلت لسبب غير «غير موجود».
