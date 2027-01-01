@@ -477,6 +477,20 @@ exports.createGroupSubscriptionOrder = onCall(async (request) => {
       if (!accounts.length && m.accountNumber) accounts = [{ label: str(m.name || ''), number: str(m.accountNumber) }];
     }
   } catch (e) { console.error('payment settings read failed', e?.message || e); }
+  // لو إعدادات الدفع فاضية، نقرا الحسابات من كوليكشن paymentMethods (مصدر اللوحة)
+  if (!accounts.length) {
+    try {
+      const snap = await db.collection('paymentMethods').limit(20).get();
+      const rows = snap.docs.map((x) => x.data() || {}).filter((m) => m.active !== false);
+      const wanted = str(pick(d, ['paymentMethod', 'method']));
+      const chosen = rows.find((m) => str(m.key) === wanted) || rows[0] || null;
+      if (chosen) {
+        paymentMethodName = paymentMethodName || str(chosen.name || chosen.label || chosen.key || '');
+        accounts = (Array.isArray(chosen.accounts) ? chosen.accounts : []).map((a) => ({ label: str(a?.label || ''), number: str(a?.number || '') })).filter((a) => a.number);
+        if (!accounts.length && chosen.accountNumber) accounts = [{ label: str(chosen.name || ''), number: str(chosen.accountNumber) }];
+      }
+    } catch (e) { console.error('paymentMethods read failed', e?.message || e); }
+  }
 
   const orderRef = db.collection('groupSubscriptionOrders').doc();
   const orderNumber = `GS-${Date.now().toString(36).toUpperCase()}`;
