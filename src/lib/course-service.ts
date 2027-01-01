@@ -146,6 +146,46 @@ export async function saveCourseWithLessons(
   await lessonBatch.commit();
 }
 
+/** SHR-37: كتابة دروس الكورس فقط (بعد ما السيرفر يحفظ حقول الكورس في saveCourseDraft). */
+export async function saveCourseLessons(
+  db: Firestore,
+  courseId: string,
+  lessons: CourseLesson[],
+  existingLessonIds: string[] = []
+) {
+  const lessonBatch = writeBatch(db);
+  const keep = new Set(lessons.map((l) => l.id));
+  existingLessonIds.filter((id) => !keep.has(id)).forEach((id) => {
+    lessonBatch.delete(doc(db, 'courses', courseId, 'lessons', id));
+  });
+  lessons.forEach((lesson, index) => {
+    const lessonRef = doc(db, 'courses', courseId, 'lessons', lesson.id);
+    const videoToken = String(lesson.videoUrl || '');
+    const r2Key = videoToken.startsWith('r2:') ? videoToken.split(':').slice(3).join(':') : '';
+    lessonBatch.set(
+      lessonRef,
+      {
+        title: lesson.title,
+        description: lesson.description || '',
+        storagePath: lesson.storagePath || '',
+        r2Key,
+        videoUrl: videoToken,
+        videoFileName: lesson.videoFileName || '',
+        videoFileSize: lesson.videoFileSize || '',
+        durationMinutes: lesson.durationMinutes,
+        durationSeconds: lesson.durationSeconds || Math.round(lesson.durationMinutes * 60),
+        order: index + 1,
+        lessonNumber: index + 1,
+        isPreview: index === 0,
+        isFreePreview: index === 0,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  });
+  await lessonBatch.commit();
+}
+
 export async function reviewCourse(db: Firestore, courseId: string, reviewerId: string, reviewerName: string, decision: 'approved' | 'rejected', rejectionReason?: string) {
   if (decision === 'rejected' && !rejectionReason?.trim()) throw new Error('سبب الرفض مطلوب');
   const batch = writeBatch(db);

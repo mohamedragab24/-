@@ -5,6 +5,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, addDoc, query, orderBy, doc, getDoc } from "firebase/firestore";
+import { callGroupFn } from "@/lib/groups";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
@@ -69,17 +70,11 @@ function CreateRequestContent() {
 
     setIsSubmitting(true);
     try {
-      await addDoc(collection(firestore!, "istifhams"), {
-        ...formData,
-        ...categoryFields(category),
-        originalAmount: price,
-        amount: price,
-        couponApplied: null,
-        status: "pending_approval",
-        mustafhemId: user.uid,
-        mustafhemName: user.displayName || "مستخدم",
-        createdAt: new Date().toISOString()
+      // SHR-38: المسودة والارسال من السيرفر (saveIstifhamDraft ثم submitIstifhamDraft) مش كتابة مباشرة.
+      const saved = await callGroupFn<{ requestId: string }>("saveIstifhamDraft", {
+        fields: { ...formData, ...categoryFields(category), originalAmount: price, amount: price, couponApplied: null },
       });
+      await callGroupFn("submitIstifhamDraft", { requestId: saved.requestId });
       toast({ title: "تم الإرسال بنجاح!", description: "سيتم مراجعة طلبك ونشره خلال دقائق." });
       router.push("/");
     } catch (e) {

@@ -46,7 +46,8 @@ import { CourseCapacityPanel } from "@/components/courses/course-capacity-panel"
 import { CategorySelect } from "@/components/categories/category-select";
 import { CATEGORY_FALLBACK, buildCategoryValue, categoryFields, useCategories, type CategoryValue } from "@/lib/categories";
 import { PlaybackPolicySelect } from "@/components/ui/playback-policy-select";
-import { saveCourseWithLessons } from "@/lib/course-service";
+import { saveCourseLessons } from "@/lib/course-service";
+import { callGroupFn } from "@/lib/groups";
 import { getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
@@ -388,9 +389,20 @@ export function CourseEditorDialog({
         throw new Error("AUTH_REQUIRED: يجب تسجيل الدخول قبل حفظ الكورس");
       }
       const db = getFirestore(getApp());
-      await saveCourseWithLessons(db, { ...courseData, instructorId: courseData.instructorId }, normalizedLessons, courseToEdit?.lessons?.map(l => l.id) || []);
+      // SHR-37: حقول الكورس تتكتب من السيرفر (saveCourseDraft) مش مباشرة من العميل،
+      // والإرسال للمراجعة عبر submitCourseForReview.
+      const { id: _localId, lessons: _lessons, status: _status, ...courseFields } = courseData as any;
+      const saved = await callGroupFn<{ courseId: string }>("saveCourseDraft", {
+        courseId: draftCourseId || courseToEdit?.id || undefined,
+        fields: courseFields,
+      });
+      const courseId = saved?.courseId || courseData.id;
+      await saveCourseLessons(db, courseId, normalizedLessons, courseToEdit?.lessons?.map(l => l.id) || []);
+      if (mode === "submit") {
+        await callGroupFn("submitCourseForReview", { courseId });
+      }
       // Keep local cache only for backward compatibility with the old UI.
-      upsertCourse(courseData);
+      upsertCourse({ ...courseData, id: courseId } as any);
       toast(
         mode === "draft"
           ? { title: "تم الحفظ كمسودة — لم يتم النشر بعد، ويمكنك تعديلها في أي وقت" }
