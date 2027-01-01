@@ -353,8 +353,8 @@ exports.checkCourseAccess = onCall({ secrets: R2_SECRETS }, async (request) => {
 /** Returns purchased course IDs; falls back to the R2 entitlement index. */
 exports.getMyPurchasedCourseIds = onCall({ secrets: R2_SECRETS }, async (request) => {
   const uid = request.auth?.uid;
-  // بعد تسجيل الخروج (أو قبل جاهزية الجلسة) لا نرمي خطأ: نرجّع قائمة فارغة بهدوء
-  if (!uid) return { courseIds: [], source: 'anonymous' };
+  // قرار ٢ يناير: القراءة لازم تكون بتوكن — من غير توثيق نرجّع unauthenticated
+  if (!uid) throw new HttpsError('unauthenticated', 'لازم تسجل الدخول أولاً');
   try {
     const snap = await db.collection('purchases').where('uid', '==', uid).where('status', '==', 'completed').get();
     const ids = snap.docs.filter(d => { const e = d.data()?.expiresAt; return !(typeof e === 'number' && e > 0 && Date.now() > e); }).map(d => String(d.data()?.courseId || '')).filter(Boolean);

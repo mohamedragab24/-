@@ -137,12 +137,6 @@ exports.submitForReview = onCall(async (request) => {
 
 /* ============================ ٤) المجموعات ============================ */
 
-exports.getGroupPlanUsage = onCall(async (request) => {
-  reqUid(request);
-  const d = request.data || {};
-  return callExisting('getGroupUsage', { ...request, data: { ...d, groupId: pick(d, ['groupId', 'group_id', 'id']) } });
-});
-
 /** اختبارات المجموعة — قراءة للمالك/المحرر/العضو المسموح له. */
 exports.getGroupQuizzes = onCall(async (request) => {
   const uid = reqUid(request);
