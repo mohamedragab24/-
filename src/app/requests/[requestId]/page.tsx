@@ -72,12 +72,23 @@ export default function RequestDetailsPage() {
 
   const { data: request, isLoading } = useDoc(requestRef);
 
-  const offersQuery = useMemoFirebase(() => {
-    if (!firestore || !requestId) return null;
-    return query(collection(firestore, "istifhams", requestId, "offers"), orderBy("createdAt", "desc"));
-  }, [firestore, requestId]);
-
-  const { data: offers } = useCollection(offersQuery);
+  // SHR-40: العروض بقت محمية في القواعد (صاحب العرض أو الأدمن بس)،
+  // فصفحة الاستفهام بتقراها من دالة محمية بترجّعها لصاحب الاستفهام.
+  const [offers, setOffers] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    if (!requestId || !currentUser?.uid) { setOffers([]); return () => { alive = false; }; }
+    (async () => {
+      try {
+        const fn = httpsCallable(getFunctions(), "listRequestOffers");
+        const r: any = await fn({ requestId });
+        if (alive) setOffers(Array.isArray(r?.data?.offers) ? r.data.offers : []);
+      } catch {
+        if (alive) setOffers([]);
+      }
+    })();
+    return () => { alive = false; };
+  }, [requestId, currentUser?.uid]);
 
 
   const userRef = useMemoFirebase(() => {

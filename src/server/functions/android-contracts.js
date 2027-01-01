@@ -398,3 +398,91 @@ exports.getGroupPlanUsage = onCall(async (request) => {
     students: { used: studentsUsed, limit: studentsLimit, remaining: Math.max(0, studentsLimit - studentsUsed), full: studentsUsed >= studentsLimit, percent: pct(studentsUsed, studentsLimit) },
   };
 });
+
+/* ======================= ل) عروض الاستفهام (قراءة محمية) ======================= */
+
+/**
+ * عروض استفهام واحد — لصاحب الاستفهام أو المفهم صاحب العرض أو الأدمن فقط.
+ * بديل القراءة المباشرة من القواعد (SHR-40): القواعد بقت تسمح لصاحب العرض بس.
+ */
+exports.listRequestOffers = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const requestId = str(pick(d, ['requestId', 'istifhamId', 'id'])).trim();
+  if (!requestId) throw new HttpsError('invalid-argument', 'معرّف الاستفهام مطلوب');
+  const rRef = db.collection('istifhams').doc(requestId);
+  const r = (await rRef.get()).data();
+  if (!r) throw new HttpsError('not-found', 'الاستفهام غير موجود');
+  const isOwner = str(r.mustafhemId) === uid;
+  const admin = await isAdminUid(uid);
+  const snap = await rRef.collection('offers').limit(200).get();
+  const all = snap.docs.map((x) => ({ id: x.id, ...(x.data() || {}) }));
+  const mine = all.filter((o) => str(o.mufhemId) === uid);
+  if (!isOwner && !admin && !mine.length) throw new HttpsError('permission-denied', 'العروض دي مش متاحة لك');
+  const visible = isOwner || admin ? all : mine;
+  const offers = visible.map((o) => ({
+    id: o.id, offerId: o.id, mufhemId: str(o.mufhemId), mufhemName: str(o.mufhemName || ''),
+    amount: num(o.amount), status: str(o.status || 'pending'), readyAt: str(o.readyAt || ''),
+    details: str(o.details || ''), sessionType: str(o.sessionType || ''), sessionDuration: num(o.sessionDuration),
+    createdAt: iso(o.createdAt || o.createdAtMs), createdAtMs: num(o.createdAtMs),
+  })).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return { ok: true, requestId, offers, items: offers, count: offers.length, isOwner, canSeeAll: isOwner || admin };
+});
+
+/* ======================= م) اشتراك المجموعة بإيصال يدوي ======================= */
+
+/**
+ * طلب اشتراك/تجديد مجموعة بمسار الإيصال اليدوي (من غير أي بوابة دفع).
+ * بيسجّل طلب معلّق + بيرجّع حسابات التحويل، والتفعيل بيحصل بعد مراجعة الإيصال.
+ * data: { groupId, planId, paymentMethod?, phone?, source? }
+ */
+exports.createGroupSubscriptionOrder = onCall(async (request) => {
+  const uid = reqUid(request);
+  const d = request.data || {};
+  const groupId = str(pick(d, ['groupId', 'group_id', 'id'])).trim();
+  const planId = str(pick(d, ['planId', 'plan_id', 'tier']) || '').trim();
+  if (!groupId) throw new HttpsError('invalid-argument', 'معرّف المجموعة مطلوب');
+  const gRef = db.collection('groups').doc(groupId);
+  const g = (await gRef.get()).data();
+  if (!g) throw new HttpsError('not-found', 'المجموعة غير موجودة');
+  if (str(g.ownerUid) !== uid && !(await isAdminUid(uid))) throw new HttpsError('permission-denied', 'اشتراك المجموعة لصاحبها فقط');
+
+  // السعر من نفس دالة العرض المعتمدة (مفيش أي حساب جديد هنا)
+  const quote = await callExisting('quoteGroupSubscription', { ...request, data: { ...d, groupId, planId } });
+  const amount = num(quote?.price);
+  if (!(amount > 0)) throw new HttpsError('failed-precondition', 'تعذر حساب سعر الاشتراك');
+
+  // حسابات التحويل من إعدادات الدفع (قراءة فقط)
+  let accounts = [];
+  let paymentMethodName = '';
+  try {
+    const cfg = await require('../payments/settings').loadPaymentSettings();
+    const methods = (cfg.methods || []).filter((m) => m && m.active !== false);
+    const wanted = str(pick(d, ['paymentMethod', 'method']));
+    const m = methods.find((x) => str(x.key) === wanted) || methods[0] || null;
+    if (m) {
+      paymentMethodName = str(m.name || m.label || m.key || '');
+      accounts = (Array.isArray(m.accounts) ? m.accounts : []).map((a) => ({ label: str(a?.label || ''), number: str(a?.number || '') })).filter((a) => a.number);
+      if (!accounts.length && m.accountNumber) accounts = [{ label: str(m.name || ''), number: str(m.accountNumber) }];
+    }
+  } catch (e) { console.error('payment settings read failed', e?.message || e); }
+
+  const orderRef = db.collection('groupSubscriptionOrders').doc();
+  const orderNumber = `GS-${Date.now().toString(36).toUpperCase()}`;
+  await orderRef.set({
+    orderId: orderRef.id, orderNumber, uid, groupId, groupName: str(g.name || ''),
+    planId: str(quote?.planId || planId), basePrice: num(quote?.basePrice), discountPct: num(quote?.discountPct),
+    amount, currency: 'EGP', students: num(quote?.students), gb: num(quote?.gb),
+    paymentMethod: str(pick(d, ['paymentMethod', 'method'])), paymentMethodName,
+    phone: str(pick(d, ['phone'])), source: str(pick(d, ['source']) || 'app'),
+    status: 'pending_receipt', needsReceipt: true, receiptUrl: '', receiptNote: '',
+    createdAtMs: nowMs(), createdAt: FV.serverTimestamp(),
+  }, { merge: true });
+  await gRef.set({ pendingSubscriptionOrderId: orderRef.id, pendingSubscriptionAtMs: nowMs() }, { merge: true }).catch(() => {});
+
+  return {
+    ok: true, orderId: orderRef.id, orderNumber, paymentId: '', amount,
+    pending: true, status: 'pending_receipt', needsReceipt: true,
+    paymentMethodName, accounts, planId: str(quote?.planId || planId),
+  };
+});

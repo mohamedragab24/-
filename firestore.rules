@@ -265,8 +265,8 @@ service cloud.firestore {
       match /offers/{offerId} {
         // ج-٦: المفهم المتقيّد ما يقدّمش عرض جديد
         allow create: if isSignedIn() && !deleting() && !cancelRestricted() && offerGenderOk(id) && idVerified();
-        // SHR-40: العروض مش مكشوفة للعامة — مسجّل دخول بس (الليستة العامة للاستفهامات بتمر من الدوال)
-        allow read: if isSignedIn();
+        // SHR-40: العروض لصاحب العرض أو الأدمن بس. صاحب الاستفهام بيقراها من listRequestOffers.
+        allow read: if isAdmin() || (isSignedIn() && resource.data.get('mufhemId', '') == request.auth.uid);
         // SEC-3 + W-01: التعديل لصاحب العرض أو صاحب الاستفهام أو الأدمن بس، وبحقول محدودة
         allow update: if isAdmin() || (isSignedIn()
           && (resource.data.get('mufhemId', '') == request.auth.uid
