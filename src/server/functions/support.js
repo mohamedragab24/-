@@ -36,6 +36,10 @@ const ticketRow = (d) => {
     lastMessageAtMs: Number(v.lastMessageAtMs || 0),
     lastSender: String(v.lastSender || ''),
     unreadForUser: Number(v.unreadForUser || 0),
+    // شريط التقييم في التطبيق بيقرا rating من التذكرة — من غيره بيفضل ظاهر بعد التقييم
+    rating: Number(v.rating || 0) || null,
+    ratingComment: String(v.ratingComment || ''),
+    ratedAtMs: Number(v.ratedAtMs || 0) || null,
   };
 };
 

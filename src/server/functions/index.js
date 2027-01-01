@@ -853,6 +853,14 @@ exports.getAgoraMeetingToken = onCall(async (request) => {
   const participant = uid === meeting.mustafhemId || uid === meeting.mufhemId || isAdmin;
   if (!participant) throw new HttpsError('permission-denied', 'لست من أطراف هذه المحاضرة');
   if (meeting.status !== 'paid' && !isAdmin) throw new HttpsError('failed-precondition', 'المحاضرة لم يتم تفعيلها بالدفع');
+  // إقرار التسجيل إجباري قبل الدخول (عدّاد الجلسة بيتبني من رد الدخول)
+  const _consentMod = require('./session-consent')._sessionConsent;
+  const _side = _consentMod.sideOf(meeting, uid);
+  if (_side && !isAdmin && !Number((meeting.consent || {})[`${_side}AtMs`] || 0)) {
+    throw new HttpsError('failed-precondition', 'الجلسة تحتاج إقرار التسجيل', {
+      code: 'session_consent_required', consentText: _consentMod.CONSENT_TEXT, consentButton: _consentMod.CONSENT_BUTTON,
+    });
+  }
   const startMs = meeting.meetingTime?.toDate ? meeting.meetingTime.toDate().getTime() : new Date(meeting.meetingTime || '').getTime();
   if (Number.isFinite(startMs) && Date.now() < startMs - 5 * 60 * 1000 && !isAdmin) throw new HttpsError('failed-precondition', 'لم يحن موعد المحاضرة بعد');
   if (Number.isFinite(startMs) && Date.now() > startMs + 6 * 60 * 60 * 1000 && !isAdmin) throw new HttpsError('failed-precondition', 'انتهت مدة الدخول للمحاضرة');
@@ -883,7 +891,20 @@ exports.getAgoraMeetingToken = onCall(async (request) => {
   numericUid = (numericUid % 2147483646) + 1;
   const expire = Math.floor(Date.now() / 1000) + 60 * 60;
   const token = RtcTokenBuilder.buildTokenWithUid(appId, certificate, channel, numericUid, RtcRole.PUBLISHER, expire);
-  return { appId, channel, uid: numericUid, token, expiresAt: expire };
+  // حقول عدّاد الجلسة (التطبيق بيبني منها المؤقّت وبيمنع الجلسة من إنها تفضل مفتوحة)
+  const _win = _consentMod.sessionWindow(meeting);
+  const _now = Date.now();
+  const _remainingMs = _win.endsAtMs ? Math.max(0, _win.endsAtMs - _now) : 0;
+  return {
+    appId, channel, uid: numericUid, token, expiresAt: expire,
+    sessionType: String(meeting.sessionType || 'video'),
+    sessionDuration: Number(_win.durationMin || 0),
+    sessionEndsAtMs: _win.endsAtMs,
+    remainingMs: _remainingMs,
+    fiveMinuteWarning: _remainingMs > 0 && _remainingMs <= 5 * 60 * 1000,
+    serverNow: _now,
+    consent: { text: _consentMod.CONSENT_TEXT, button: _consentMod.CONSENT_BUTTON },
+  };
 });
 
 /** Mint a short-lived JaaS JWT for an authenticated app user. */
@@ -1123,6 +1144,12 @@ Object.assign(exports, require('./desktop-aliases'));
 Object.assign(exports, require('./android-contracts'));
 // دوال ويندوز المتبقية (٩): أسعار الجلسات، أعمالي، المفضلة، تعديل عمل، الجلسات المباشرة — ٢ يناير
 Object.assign(exports, require('./desktop-remaining'));
+// جلسات الاستفهام: إقرار التسجيل + ساعة الجلسة + مراجعة حجز الجلسة المباشرة — ٢ يناير
+Object.assign(exports, require('./session-consent'));
+// شات الدعم: بوت الأسئلة + التحويل لتذكرة + تقييم التذكرة — ٢ يناير
+Object.assign(exports, require('./support-bot'));
+// إدارة المستخدمين + إيقاف/استئناف البيع — ٢ يناير
+Object.assign(exports, require('./admin-users'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
