@@ -14,8 +14,6 @@ import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 // كتالوج الأقسام مشترك مع السيرفر (src/server/admin-sections.js)
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const catalog = require("@/server/admin-sections.js");
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { MASTER_EMAILS } = require("@/server/master-admins.js");
 
 const GROUP_ICONS: Record<string, any> = {
   home: LayoutDashboard, approvals: FileCheck, complaints: Video, orders: ClipboardList,

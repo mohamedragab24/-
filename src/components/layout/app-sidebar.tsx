@@ -2,7 +2,7 @@
 "use client";
 
 import { useState } from "react";
-import { isMasterEmail } from "@/server/master-admins";
+import { useAdminClaims } from "@/hooks/use-admin-claims";
 import {
   Wallet,
   ClipboardList,
@@ -75,7 +75,7 @@ export function AppSidebar() {
     router.push("/login"); 
   };
 
-  const isMasterAdmin = isMasterEmail(user?.email);
+  const { isMaster: isMasterAdmin } = useAdminClaims();
   const isAdmin = profile?.isAdmin || isMasterAdmin;
   const isMufhem = profile?.role === "mufhem";
 

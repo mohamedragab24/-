@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { isMasterEmail } from "@/server/master-admins";
+import { useAdminClaims } from "@/hooks/use-admin-claims";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, query, where, doc, updateDoc, addDoc, limit } from "firebase/firestore";
@@ -44,7 +44,7 @@ export default function AdminVerification() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = isMasterEmail(user?.email);
+  const { isMaster: isMasterAdmin } = useAdminClaims();
   const canReadVerifications = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingVerQuery = useMemoFirebase(() => {

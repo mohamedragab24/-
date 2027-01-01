@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { isMasterEmail } from "@/server/master-admins";
+import { useAdminClaims } from "@/hooks/use-admin-claims";
 import { useFirestore, useCollection, useMemoFirebase, useUser, useDoc } from "@/firebase";
 import { collection, query, where, doc, orderBy, limit } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
@@ -33,7 +33,7 @@ export default function AdminFinance() {
 
   const { data: adminProfile } = useDoc(userRef);
 
-  const isMasterAdmin = isMasterEmail(user?.email);
+  const { isMaster: isMasterAdmin } = useAdminClaims();
   const canReadFinance = adminProfile?.isAdmin || isMasterAdmin;
 
   const pendingPayoutQuery = useMemoFirebase(() => {

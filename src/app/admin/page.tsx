@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isMasterEmail } from "@/server/master-admins";
+import { useAdminClaims } from "@/hooks/use-admin-claims";
 import { useUser, useFirestore, useDoc, useMemoFirebase } from "@/firebase";
 import { collection, query, where, getDocs, doc, orderBy, limit } from "firebase/firestore";
 import { useRouter } from "next/navigation";
@@ -52,6 +52,7 @@ export default function AdminDashboard() {
   }, [firestore, user?.uid]);
 
   const { data: profile, isLoading: isProfileLoading } = useDoc(userRef);
+  const { isAdminClaim } = useAdminClaims();
 
   // #20: أرقام المال null لحد ما adminFinanceOverview ترد — مفيش صفر مضلّل
   const [stats, setStats] = useState<{
@@ -83,11 +84,11 @@ export default function AdminDashboard() {
   }, [user, isUserLoading, router]);
 
   useEffect(() => {
-    const isMasterAdmin = isMasterEmail(user?.email);
-    if (!isProfileLoading && profile && !profile.isAdmin && !isMasterAdmin) {
+    // WEB-17: الصلاحية من التوكن أو مستند المستخدم — مفيش إيميل مكتوب في الصفحة
+    if (!isProfileLoading && profile && !profile.isAdmin && !isAdminClaim) {
       router.push("/");
     }
-  }, [profile, isProfileLoading, router, user?.email]);
+  }, [profile, isProfileLoading, router, isAdminClaim]);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -169,7 +170,7 @@ export default function AdminDashboard() {
     fetchStats();
   }, [firestore]);
 
-  const isMasterAdmin = isMasterEmail(user?.email);
+  const isMasterAdmin = isAdminClaim;
   
   if (isUserLoading || isProfileLoading) return <div className="p-20 text-center font-black animate-pulse text-2xl">جاري التحقق من صلاحيات المسؤول...</div>;
   if (!profile?.isAdmin && !isMasterAdmin) return null;

@@ -3,7 +3,7 @@
 
 import { useFirestore, useCollection, useMemoFirebase, useDoc, useUser } from "@/firebase";
 import { collection, query, where, doc } from "firebase/firestore";
-import { isMasterEmail } from "@/server/master-admins";
+import { useAdminClaims } from "@/hooks/use-admin-claims";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,8 @@ export default function AdminPendingRequests() {
   // N1: الصفحة تفحص صلاحية الأدمن قبل العرض (القرار مش لأي مستخدم)
   const meRef = useMemoFirebase(() => (firestore && user?.uid ? doc(firestore, "users", user.uid) : null), [firestore, user?.uid]);
   const { data: me, isLoading: meLoading } = useDoc(meRef);
-  const canDecide = !!me?.isAdmin || isMasterEmail(user?.email);
+  const { isAdminClaim } = useAdminClaims();
+  const canDecide = !!me?.isAdmin || isAdminClaim;
 
   const istifhamsQuery = useMemoFirebase(() => {
     if (!firestore) return null;
