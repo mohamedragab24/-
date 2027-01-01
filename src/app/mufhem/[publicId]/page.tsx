@@ -22,35 +22,33 @@ export default function MufhemPublicProfilePage() {
     let live = true;
     setState("loading");
 
-    // N7: البروفايل العام بيتقرأ من مجموعة `profiles` (بيانات عرض عامة فقط، قراءة للزائر
-    // بدون تسجيل دخول). مفيش قراءة لمجموعة `users` هنا، ومفيش إيميل ولا موبايل ولا توثيق.
+    // أي قراءة لازم يكون ليها سقف زمني: قبل كده كانت الصفحة تفضل على السبينر للأبد
+    // لو قراءة Firestore أو نداء السيرفر ما ردّوش.
+    const withTimeout = <T,>(p: Promise<T>, ms: number) =>
+      Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+    // المصدر الأول: دالة السيرفر getPublicProfile (بترجع البروفايل + الأعمال + الكورسات).
+    const fromFunction = async () => {
+      const r: any = await withTimeout(httpsCallable(getFunctions(), "getPublicProfile")({ publicId }), 9000);
+      return r?.data || null;
+    };
+
+    // مسار احتياطي: قراءة مجموعة `profiles` العامة لو الدالة فشلت لسبب غير «غير موجود».
     const fromProfiles = async () => {
       if (!firestore) return null;
-      const snap = await getDocs(query(
+      const snap = await withTimeout(getDocs(query(
         collection(firestore, "profiles"),
         where("publicIdStr", "==", publicId),
         limit(1),
-      ));
+      )), 6000);
       if (snap.empty) return null;
       const docSnap = snap.docs[0];
-      const profile = { ...docSnap.data(), id: docSnap.id };
+      const profile: any = { ...docSnap.data(), id: docSnap.id };
       if (profile.accountDeleted === true || profile.status === "deleted") return null;
       const uid = docSnap.id;
-
-      // التقييم وعدد المتابعين مش متخزنين في profiles (مفيش أرقام قديمة) — بنجيبهم لايف.
-      // من فشل الاستدعاء: الأرقام تختفي، ما بنعرضش قيمة محفوظة.
-      try {
-        const live: any = await httpsCallable(getFunctions(), "getPublicProfile")({ publicId, worksLimit: 1, coursesLimit: 1 });
-        const lp = live?.data?.profile || {};
-        if (typeof lp.rating === "number") profile.rating = lp.rating;
-        if (typeof lp.ratingCount === "number") profile.ratingCount = lp.ratingCount;
-        if (typeof lp.followersCount === "number") profile.followersCount = lp.followersCount;
-      } catch (_) { /* الأرقام الحيّة اختيارية */ }
-
-      // الأعمال المعتمدة والكورسات المنشورة: مجموعتان مقروءتان للعامة أصلًا.
       const [worksSnap, coursesSnap] = await Promise.all([
-        getDocs(query(collection(firestore, "portfolio"), where("mufhemId", "==", uid), limit(300))).catch(() => null),
-        getDocs(query(collection(firestore, "courses"), where("instructorId", "==", uid), limit(300))).catch(() => null),
+        withTimeout(getDocs(query(collection(firestore, "portfolio"), where("mufhemId", "==", uid), limit(300))), 6000).catch(() => null),
+        withTimeout(getDocs(query(collection(firestore, "courses"), where("instructorId", "==", uid), limit(300))), 6000).catch(() => null),
       ]);
       const works = (worksSnap?.docs || [])
         .map((d) => ({ id: d.id, ...(d.data() as any) }))
@@ -66,24 +64,22 @@ export default function MufhemPublicProfilePage() {
           promotionalPrice: c.promotionalPrice != null ? Number(c.promotionalPrice) : null,
           studentsCount: Number(c.totalEnrollments || 0),
         }));
-
       return { profile, works, courses, worksTotal: works.length, coursesTotal: courses.length };
     };
 
-    // مسار احتياطي: الدالة لسه شغالة لو مجموعة `profiles` فاضية أو القواعد ما نشرتش بعد.
-    const fromFunction = () => httpsCallable(getFunctions(), "getPublicProfile")({ publicId }).then((r: any) => r?.data);
-
     (async () => {
       let payload: any = null;
-      try { payload = await fromProfiles(); } catch (_) { payload = null; }
-      if (!payload) {
-        try { payload = await fromFunction(); } catch (e: any) {
-          if (live) setState(String(e?.code || "").includes("not-found") ? "missing" : "error");
-          return;
-        }
+      let missing = false;
+      try {
+        payload = await fromFunction();
+      } catch (e: any) {
+        missing = String(e?.code || "").includes("not-found");
+      }
+      if (!payload && !missing) {
+        try { payload = await fromProfiles(); } catch (_) { payload = null; }
       }
       if (!live) return;
-      if (!payload) { setState("missing"); return; }
+      if (!payload) { setState(missing ? "missing" : "error"); return; }
       setData(payload);
       setState("ok");
     })();
