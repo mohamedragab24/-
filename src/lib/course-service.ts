@@ -25,6 +25,15 @@ export async function getCourseFromFirestore(db: Firestore, courseId: string) {
 }
 
 export async function listPublishedCourses(db: Firestore) {
+  // بلوكر بيع: الزائر كان بيشوف «0 كورس» لأن القراءة المجهولة من المتصفح بترجع فاضي عند بعض الحالات.
+  // المصدر الأول بقى دالة السيرفر العامة listPublicCourses، والقراءة المباشرة احتياطي.
+  try {
+    const r: any = await httpsCallable(getFunctions(), 'listPublicCourses')({ limit: 300 });
+    const rows = Array.isArray(r?.data?.courses) ? r.data.courses : [];
+    if (rows.length) return rows.map((c: any) => mapCourse(String(c.id), c));
+  } catch (e) {
+    console.warn('[listPublishedCourses] server list failed, falling back to Firestore', e);
+  }
   const snap = await getDocs(query(collection(db, 'courses'), where('status', '==', 'published')));
   return snap.docs.map(d => mapCourse(d.id, d.data()));
 }

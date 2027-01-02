@@ -1150,6 +1150,8 @@ Object.assign(exports, require('./session-consent'));
 Object.assign(exports, require('./support-bot'));
 // إدارة المستخدمين + إيقاف/استئناف البيع — ٢ يناير
 Object.assign(exports, require('./admin-users'));
+// قايمة الكورسات المنشورة للعامة (الزائر) — بلوكر بيع: الصفحة كانت بتقرا Firestore من المتصفح — ٢ يناير
+Object.assign(exports, require('./public-courses'));
 
 // W-12: تحرير حصص الكورسات المحجوزة (بيستدعيها الـcron). مش دالة قابلة للنداء — underscore.
 exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCourseEarnings;
