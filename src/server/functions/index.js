@@ -1159,3 +1159,6 @@ exports._releaseDueCourseEarnings = require('./course-earnings').releaseDueCours
 // notifyUser موجود كمساعد داخلي في session-shared (دالة عادية مش callable)، وObject.assign
 // بيحطها فوق نسخة admin-ops. بنعيد تصدير النسخة القابلة للنداء بعد كل الـObject.assign.
 exports.notifyUser = require('./admin-ops').notifyUser;
+
+// توثيق بيانات حساب الإدارة (إيميل + رقم) — ٣ دوال لتطبيق أندرويد.
+Object.assign(exports, require('./admin-contact'));

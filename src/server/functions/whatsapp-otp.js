@@ -531,3 +531,6 @@ module.exports.sendWhatsappOtpTest = onCall(async (request) => {
 
 // حملات واتساب (ملف منفصل)
 Object.assign(module.exports, require('./whatsapp-campaigns'));
+
+// إرسال كود عبر واتساب من موديولات تانية (admin-contact) — دالة عادية، مش callable.
+module.exports._deliverOtp = deliver;
