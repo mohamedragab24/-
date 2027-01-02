@@ -25,6 +25,14 @@ const SETTINGS_COLLECTION = 'settings';
 const SETTINGS_DOC = 'whatsappBot';
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
+// ===== إغلاق المحادثة وتقييمها =====
+// المحادثة بتتقفل من لوحة التحكم (/admin/whatsapp) مع نجوم وملاحظة.
+// بعد الإغلاق البوت بيسكت، وأول رسالة جديدة من العميل بتفتح محادثة جديدة.
+const CLOSED_STATUS = 'closed';
+const RATING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const RATING_ASK_TEXT = 'شكراً لتواصلك مع فهمت 🌟\nلو تحب تقيّم الخدمة، ابعت رقم من ١ لـ ٥ (٥ = ممتاز)، ولو عندك ملاحظة اكتبها بعد الرقم في نفس الرسالة.';
+const RATING_THANKS_TEXT = 'وصلنا تقييمك، شكراً ليك 🙏';
+
 const env = (k) => String(process.env[k] || '').trim();
 const db = () => admin.firestore();
 const now = () => admin.firestore.FieldValue.serverTimestamp();
@@ -153,6 +161,64 @@ function normalizePhone(value) {
   if (!digits) return '';
   if (digits.startsWith('00')) return digits.slice(2);
   return digits;
+}
+
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+/** ينضّف ملاحظة التقييم من الفواصل والمسافات الزايدة */
+function cleanNote(value) {
+  const note = String(value || '').replace(/\s+/g, ' ').replace(/^[-–—:،,؛;.\s]+/, '').trim();
+  return note.length > 1 ? note.slice(0, 300) : '';
+}
+
+/** يحوّل الأرقام العربية الهندية (٠١٢) لأرقام إنجليزية (012) */
+function toLatinDigits(value) {
+  return String(value || '').replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)));
+}
+
+/** شكل النجوم للتقييم: 4 => ★★★★☆ */
+function starsLabel(stars) {
+  const n = Math.max(0, Math.min(5, Math.round(Number(stars) || 0)));
+  return `${'★'.repeat(n)}${'☆'.repeat(5 - n)}`;
+}
+
+/** معرّف جلسة/محادثة جديدة لنفس رقم العميل */
+function newSessionId() {
+  return `s_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+}
+
+/**
+ * قراءة تقييم من رسالة العميل: نجوم ١..٥ + ملاحظة اختيارية.
+ * يرجّع { stars, note } أو null لو الرسالة مش تقييم.
+ * بيتنادى بس بعد ما نطلب التقييم، عشان «٥» في رسالة عادية تفضل رسالة عادية.
+ */
+function parseRating(value) {
+  const raw = String(value || '').trim();
+  if (!raw || raw.length > 240) return null;
+  const text = toLatinDigits(raw);
+
+  // نجوم إيموجي: ⭐⭐⭐⭐
+  const emoji = (text.match(/[⭐🌟✨]/g) || []).length;
+  if (emoji >= 1 && emoji <= 5 && !/[1-5]/.test(text)) {
+    return { stars: emoji, note: cleanNote(text.replace(/[⭐🌟✨]/g, ' ')) };
+  }
+
+  // 5/5 أو 5 من 5 أو 4/5
+  const frac = text.match(/([1-5])\s*(?:\/|من)\s*5(?!\d)/);
+  if (frac) {
+    const note = cleanNote(text.replace(frac[0], ' '));
+    return { stars: Number(frac[1]), note };
+  }
+
+  // رقم في أول الرسالة: «5» أو «5 نجوم» أو «5 - الخدمة حلوة»
+  const single = text.match(/^\s*([1-5])(?!\d)\s*(?:نجوم|نجمه|نجمة|نجمتين|stars?)?\s*[-–:،,]?\s*([\s\S]*)$/i);
+  if (single) {
+    const rest = String(single[2] || '').trim();
+    // كلام كتير بعد الرقم = رسالة جديدة مش تقييم
+    if (rest.length > 120) return null;
+    return { stars: Number(single[1]), note: cleanNote(rest) };
+  }
+  return null;
 }
 
 const DEFAULT_TEXT = {
@@ -758,8 +824,53 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
   });
   if (!created) return { skipped: 'duplicate' };
 
-  // الرسالة محتاجة موظف؟ (المحادثة محوّلة أو البوت مقفول فيها)
-  const humanMode = Boolean(conversation && (conversation.status === 'human' || conversation.botEnabled === false || conversation.handoff === true));
+  // المحادثة مقفولة من لوحة التحكم؟
+  const wasClosed = Boolean(conversation && conversation.status === CLOSED_STATUS);
+
+  // بعد الإغلاق: لو طلبنا تقييم من العميل، أول رسالة ممكن تكون التقييم نفسه — بنسجّله
+  // ونرجّع شكر، والمحادثة تفضل مقفولة. أي رسالة تانية معناها إن العميل رجع يتكلم:
+  // بنفتح محادثة جديدة بدل ما نرمي رسالته أو نسكت.
+  if (wasClosed && inbound.kind === 'text') {
+    const askedAt = Number(conversation.awaitRatingAt || 0);
+    const awaitingRating = askedAt > 0 && Date.now() - askedAt < RATING_WINDOW_MS;
+    const parsed = awaitingRating ? parseRating(inbound.text) : null;
+    if (parsed) {
+      const rating = {
+        stars: parsed.stars,
+        note: parsed.note,
+        by: 'customer',
+        byName: contactName || conversation.name || '',
+        byUid: platformUser?.uid || conversation.userUid || null,
+        atMs: Date.now(),
+      };
+      await upsertConversation(waId, {
+        waId,
+        phone: waId,
+        rating,
+        customerRating: rating,
+        ratings: admin.firestore.FieldValue.arrayUnion(rating),
+        awaitRatingAt: 0,
+        lastInboundAt: now(),
+        lastMessage: inbound.text || '',
+        lastMessageAt: now(),
+        unread: 0,
+      });
+      try {
+        await io.text(waId, RATING_THANKS_TEXT);
+        await logMessage(waId, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
+          direction: 'out', type: 'text', text: RATING_THANKS_TEXT, by: 'bot', status: 'sent', intent: 'rating_thanks',
+        });
+      } catch (e) { console.warn('rating thanks failed', e?.message); }
+      return { stored: true, intent: 'rating_captured', stars: parsed.stars };
+    }
+  }
+
+  // رسالة جديدة بعد الإغلاق = محادثة جديدة (جلسة جديدة بنفس رقم العميل)
+  const reopened = wasClosed;
+  const fresh = !conversation || reopened;
+
+  // الرسالة محتاجة موظف؟ (المحادثة محوّلة أو البوت مقفول فيها) — المحادثة المقفولة بتتفتح من جديد فوق
+  const humanMode = Boolean(conversation && !reopened && (conversation.status === 'human' || conversation.botEnabled === false || conversation.handoff === true));
 
   await upsertConversation(waId, {
     waId,
@@ -769,11 +880,44 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
     lastInboundAt: now(),
     lastMessage: inbound.text || '',
     lastMessageAt: now(),
-    ...(conversation ? {} : { createdAt: now(), status: 'bot', botEnabled: true, handoff: false }),
+    ...(conversation ? {} : {
+      createdAt: now(),
+      status: 'bot',
+      botEnabled: true,
+      handoff: false,
+      sessionId: newSessionId(),
+      sessionStartedAt: now(),
+      sessionStartedAtMs: Date.now(),
+      sessionsCount: 1,
+    }),
+    ...(reopened ? {
+      status: 'bot',
+      botEnabled: true,
+      handoff: false,
+      closedAt: null,
+      closedAtMs: 0,
+      closedBy: '',
+      closedByUid: null,
+      awaitRatingAt: 0,
+      sessionId: newSessionId(),
+      sessionStartedAt: now(),
+      sessionStartedAtMs: Date.now(),
+      sessionsCount: admin.firestore.FieldValue.increment(1),
+    } : {}),
     channel,
     // عدّاد غير المقروء للأدمن: بيزيد بس في المحادثات اللي محتاجة تدخل بشري
     unread: humanMode ? admin.firestore.FieldValue.increment(1) : 0,
   });
+
+  if (reopened) {
+    const closedMs = Number(conversation.closedAtMs || 0);
+    const when = closedMs ? new Date(closedMs).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo' }) : '';
+    const prevStars = Number(conversation.rating?.stars || 0);
+    const line = `محادثة جديدة بعد إغلاق سابقة${when ? ` (${when})` : ''}${prevStars ? ` — التقييم السابق ${starsLabel(prevStars)}` : ''}`;
+    try {
+      await logMessage(waId, `sys_${Date.now()}`, { direction: 'out', type: 'system', text: line, by: 'system', status: 'sent' });
+    } catch (e) { console.warn('reopen log failed', e?.message); }
+  }
 
   await io.markRead(String(m.id));
 
@@ -867,7 +1011,7 @@ async function handleMessage({ m, contactName, metadata, io = cloudIO, channel =
   }
 
   // أول رسالة في المحادثة: نعرض القائمة
-  const isFirst = !conversation;
+  const isFirst = fresh;
   const hasMatch = Array.isArray(settings.botItems)
     ? Boolean(matchItem(inbound.text, settings.botItems)) || (settings.handoff?.enabled !== false && settings.handoffKeywords.some((k) => k && String(inbound.text || '').toLowerCase().includes(String(k).toLowerCase())))
     : Boolean(detectIntent(inbound.text));
@@ -999,6 +1143,113 @@ async function sendAdminReply({ waId, text, imageUrl, actor }) {
   return { ok: true, waMessageId };
 }
 
+/** إرسال نص للعميل على قناته (Cloud API أو طابور الواتساب غير الرسمي) */
+async function sendToCustomer(conversation, phone, body) {
+  if (conversation?.channel === 'web') {
+    const outRef = db().collection('whatsappOutbox').doc();
+    await outRef.set({
+      waId: phone,
+      text: body,
+      imageUrl: '',
+      by: 'system',
+      actorUid: null,
+      status: 'pending',
+      channel: 'web',
+      createdAt: now(),
+    });
+    return { queued: true, outboxId: outRef.id };
+  }
+  return sendText(phone, body);
+}
+
+/**
+ * إغلاق محادثة من لوحة التحكم + تسجيل تقييمها (نجوم وملاحظة).
+ * close=false يضيف/يحدّث التقييم بس من غير ما يغيّر حالة المحادثة.
+ * askCustomer=true يبعت للعميل طلب تقييم، وردّه بعدها بيتسجل كتقييم عميل.
+ * أول رسالة جديدة بعد الإغلاق بتفتح محادثة جديدة (شوف handleMessage).
+ */
+async function closeConversation({ waId, stars, note, actor, askCustomer = false, close = true }) {
+  const phone = normalizePhone(waId);
+  if (!phone) {
+    const e = new Error('رقم غير صالح');
+    e.code = 'invalid-argument';
+    throw e;
+  }
+  const { data: conversation } = await getConversation(phone);
+  if (!conversation) {
+    const e = new Error('المحادثة غير موجودة');
+    e.code = 'not-found';
+    throw e;
+  }
+
+  const rawStars = Number(stars);
+  const starsNum = Number.isFinite(rawStars) ? Math.max(0, Math.min(5, Math.round(rawStars))) : 0;
+  const noteText = String(note || '').trim().slice(0, 500);
+  const actorName = String(actor?.fullName || actor?.email || actor?.uid || '').slice(0, 120);
+  const atMs = Date.now();
+  const rating = (starsNum > 0 || noteText) ? {
+    stars: starsNum,
+    note: noteText,
+    by: 'admin',
+    byName: actorName,
+    byUid: actor?.uid || null,
+    atMs,
+  } : null;
+
+  const patch = {
+    ...(close ? {
+      status: CLOSED_STATUS,
+      botEnabled: false,
+      handoff: false,
+      unread: 0,
+      closedAt: now(),
+      closedAtMs: atMs,
+      closedBy: actorName,
+      closedByUid: actor?.uid || null,
+      awaitRatingAt: askCustomer ? atMs : 0,
+    } : {}),
+    ...(rating ? { rating, ratings: admin.firestore.FieldValue.arrayUnion(rating) } : {}),
+  };
+  await upsertConversation(phone, patch);
+
+  if (close) {
+    const line = rating
+      ? `تم إغلاق المحادثة — تقييم الموظف: ${starsLabel(rating.stars)}${rating.note ? ` (${rating.note})` : ''}`
+      : 'تم إغلاق المحادثة';
+    try {
+      await logMessage(phone, `sys_${atMs}`, { direction: 'out', type: 'system', text: line, by: 'system', status: 'sent' });
+    } catch (e) { console.warn('close log failed', e?.message); }
+  }
+
+  let asked = false;
+  let askError = '';
+  if (close && askCustomer) {
+    try {
+      await sendToCustomer(conversation, phone, RATING_ASK_TEXT);
+      asked = true;
+      await logMessage(phone, `out_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`, {
+        direction: 'out', type: 'text', text: RATING_ASK_TEXT, by: 'bot', status: 'sent', intent: 'rating_ask',
+      });
+      await upsertConversation(phone, { lastOutboundAt: now(), lastMessage: RATING_ASK_TEXT, lastMessageAt: now() });
+    } catch (e) {
+      askError = String(e?.message || e).slice(0, 200);
+      console.warn('rating ask failed', askError);
+    }
+  }
+
+  try {
+    await db().collection('adminLogs').add({
+      action: close ? 'whatsapp_close' : 'whatsapp_rating',
+      targetUserName: conversation.name || phone,
+      details: `${close ? 'إغلاق' : 'تقييم'} محادثة واتساب ${phone}${rating ? ` — ${rating.stars}/5` : ''}${rating?.note ? ` — ${rating.note.slice(0, 120)}` : ''}`,
+      adminUid: actor?.uid || null,
+      timestamp: now(),
+    });
+  } catch (e) { /* السجل اختياري */ }
+
+  return { ok: true, closed: Boolean(close), rating, asked, askError };
+}
+
 /** حالة الإعداد (تظهر في صفحة /api/whatsapp/setup) */
 async function setupStatus() {
   const cfg = config();
@@ -1040,6 +1291,9 @@ module.exports = {
   handleWebhook,
   handleBridgeMessage,
   sendAdminReply,
+  closeConversation,
+  parseRating,
+  starsLabel,
   setupStatus,
   subscribeApp,
   sendText,

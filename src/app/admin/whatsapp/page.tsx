@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { getFunctions, httpsCallable } from "@/lib/fn-client";
 import dynamic from "next/dynamic";
 const CampaignsTab = dynamic(() => import("./campaigns-tab"), { ssr: false, loading: () => <div className="p-6 text-sm text-muted-foreground" dir="rtl">بيحمّل الحملات...</div> });
@@ -31,7 +32,7 @@ import { ImageField, MAX_STEPS } from "./bot-extras";
 import { BotItemsEditor, loadItems, defaultItems, defaultHandoffKeywords, DEF_HANDOFF, type BotItem, type Handoff } from "./bot-items";
 import {
   MessageCircle, Send, Search, Bot, UserRound, Loader2, Copy, CheckCircle2,
-  Phone, Clock, Settings2, BookOpen, RefreshCw, ExternalLink, Plus, Trash2, ShieldAlert,
+  Phone, Clock, Settings2, BookOpen, RefreshCw, ExternalLink, Plus, Trash2, ShieldAlert, Star,
 } from "lucide-react";
 
 /**
@@ -71,6 +72,11 @@ function millis(ts: any): number {
   if (typeof ts?.toMillis === "function") return ts.toMillis();
   if (typeof ts?.seconds === "number") return ts.seconds * 1000;
   return 0;
+}
+
+function starsText(value: any) {
+  const n = Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+  return `${"★".repeat(n)}${"☆".repeat(5 - n)}`;
 }
 
 function timeAgo(ms: number) {
@@ -116,12 +122,19 @@ export default function AdminWhatsApp() {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "human" | "bot">("all");
+  const [filter, setFilter] = useState<"all" | "human" | "bot" | "closed">("all");
   const [setupKey, setSetupKey] = useState("");
   const [setupResult, setSetupResult] = useState<any>(null);
   const [checking, setChecking] = useState(false);
   const [otpPhone, setOtpPhone] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
+  // إغلاق المحادثة وتقييمها
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeMode, setCloseMode] = useState(true);
+  const [closeStars, setCloseStars] = useState(0);
+  const [closeNote, setCloseNote] = useState("");
+  const [closeAsk, setCloseAsk] = useState(true);
+  const [closing, setClosing] = useState(false);
   const [otpResult, setOtpResult] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -211,8 +224,10 @@ export default function AdminWhatsApp() {
   const rows = useMemo(() => {
     const list = (conversations || []) as any[];
     return list.filter((c) => {
+      const closed = c.status === "closed";
       if (filter === "human" && c.status !== "human") return false;
-      if (filter === "bot" && c.status === "human") return false;
+      if (filter === "bot" && (c.status === "human" || closed)) return false;
+      if (filter === "closed" && !closed) return false;
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
       return String(c.name || "").toLowerCase().includes(q) || String(c.waId || "").includes(q) || String(c.lastMessage || "").toLowerCase().includes(q);
@@ -224,6 +239,7 @@ export default function AdminWhatsApp() {
     return {
       total: list.length,
       human: list.filter((c) => c.status === "human").length,
+      closed: list.filter((c) => c.status === "closed").length,
       today: list.filter((c) => millis(c.lastInboundAt) > Date.now() - 86400000).length,
     };
   }, [conversations]);
@@ -263,6 +279,49 @@ export default function AdminWhatsApp() {
       unread: 0,
     });
     toast({ title: enable ? "البوت شغال في المحادثة" : "البوت متوقف — الرد يدوي" });
+  };
+
+  /** فتح نافذة الإغلاق/التقييم. closeIt=false يعني تسجيل تقييم بس من غير تغيير الحالة. */
+  const openCloseDialog = (closeIt: boolean) => {
+    const r = (selected as any)?.rating || {};
+    setCloseMode(closeIt);
+    setCloseStars(Number(r.stars || 0));
+    setCloseNote(String(r.note || ""));
+    setCloseAsk(true);
+    setCloseOpen(true);
+  };
+
+  const submitClose = async () => {
+    if (!selectedId) return;
+    if (closeStars === 0 && !closeNote.trim()) {
+      toast({ variant: "destructive", title: "التقييم ناقص", description: "اختار عدد النجوم (١ لـ ٥) أو اكتب ملاحظة قبل الحفظ." });
+      return;
+    }
+    setClosing(true);
+    try {
+      const idToken = await token();
+      const res = await fetch("/api/whatsapp/close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ waId: selectedId, stars: closeStars, note: closeNote, askCustomer: closeMode && closeAsk, close: closeMode }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ variant: "destructive", title: "لم يتم الحفظ", description: json?.message || json?.error || "خطأ غير معروف" });
+        return;
+      }
+      const base = closeMode ? "المحادثة اتقفلت والتقييم اتسجل" : "التقييم اتسجل";
+      if (json?.askError) {
+        toast({ title: base, description: `بس طلب التقييم من العميل ما اتبعتش: ${json.askError}` });
+      } else {
+        toast({ title: base, description: json?.asked ? "وبعتنا للعميل طلب تقييم على واتساب." : undefined });
+      }
+      setCloseOpen(false);
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "لم يتم الحفظ", description: String(e?.message || e) });
+    } finally {
+      setClosing(false);
+    }
   };
 
   const saveSettings = async () => {
@@ -335,6 +394,7 @@ export default function AdminWhatsApp() {
         <div className="flex gap-3">
           <Badge className="bg-emerald-600 h-8 px-3">محادثات: {stats.total}</Badge>
           <Badge className="bg-orange-500 h-8 px-3">تحتاج موظف: {stats.human}</Badge>
+          <Badge className="bg-zinc-600 h-8 px-3">مقفولة: {stats.closed}</Badge>
           <Badge className="bg-blue-600 h-8 px-3">آخر ٢٤ ساعة: {stats.today}</Badge>
         </div>
       </div>
@@ -363,6 +423,7 @@ export default function AdminWhatsApp() {
                     { id: "all", label: "الكل" },
                     { id: "human", label: "تحتاج موظف" },
                     { id: "bot", label: "البوت" },
+                    { id: "closed", label: "مقفولة" },
                   ].map((f) => (
                     <Button
                       key={f.id}
@@ -411,6 +472,8 @@ export default function AdminWhatsApp() {
                           <Badge variant="outline" className="text-[9px] h-4 border-emerald-300 text-emerald-700">واتساب غير رسمي</Badge>
                         )}
                         {c.status === "human" && <Badge className="bg-orange-500 text-[9px] h-4">موظف</Badge>}
+                        {c.status === "closed" && <Badge className="bg-zinc-500 text-[9px] h-4">مقفولة</Badge>}
+                        {Number(c.rating?.stars || 0) > 0 && <span className="text-[10px] text-yellow-500 tracking-tight">{starsText(c.rating.stars)}</span>}
                         {Number(c.unread || 0) > 0 && <Badge className="bg-red-500 text-[9px] h-4">{c.unread}</Badge>}
                       </div>
                     </div>
@@ -430,27 +493,53 @@ export default function AdminWhatsApp() {
                 <>
                   <div className="p-4 border-b flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <div className="font-black flex items-center gap-2">
+                      <div className="font-black flex items-center gap-2 flex-wrap">
                         {selected.name || selected.waId}
                         {selected.userUid ? <Badge className="bg-blue-600 text-[10px]">حساب منصة</Badge> : <Badge variant="outline" className="text-[10px]">رقم غير مسجّل</Badge>}
+                        {selected.status === "closed" && <Badge className="bg-zinc-500 text-[10px]">مقفولة</Badge>}
                       </div>
                       <div className="text-xs text-muted-foreground flex items-center gap-3 mt-1" dir="ltr">
                         <span className="flex items-center gap-1"><Phone size={12} /> +{selected.waId}</span>
                         <span className="flex items-center gap-1"><Clock size={12} /> {timeAgo(millis(selected.lastInboundAt))}</span>
                       </div>
+                      {Number(selected.rating?.stars || 0) > 0 && (
+                        <div className="text-xs flex items-center gap-1 mt-1">
+                          <span className="text-yellow-500 tracking-tight">{starsText(selected.rating.stars)}</span>
+                          <span className="text-muted-foreground">
+                            تقييم {selected.rating.by === "customer" ? "العميل" : "الموظف"}{selected.rating.byName ? ` (${selected.rating.byName})` : ""}
+                          </span>
+                        </div>
+                      )}
+                      {selected.rating?.note && <div className="text-xs text-muted-foreground mt-1">«{selected.rating.note}»</div>}
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       <span className="text-xs font-bold">{selected.botEnabled === false ? "الرد يدوي" : "البوت شغال"}</span>
                       <Switch
                         checked={selected.botEnabled !== false}
                         onCheckedChange={(v) => toggleBot(selected.id, v)}
                       />
+                      {selected.status === "closed" ? (
+                        <Button size="sm" variant="outline" className="rounded-xl gap-1" onClick={() => openCloseDialog(false)}>
+                          <Star size={14} /> إضافة تقييم
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="outline" className="rounded-xl gap-1 border-orange-500 text-orange-600 hover:bg-orange-50" onClick={() => openCloseDialog(true)}>
+                          <CheckCircle2 size={14} /> إغلاق المحادثة
+                        </Button>
+                      )}
                     </div>
                   </div>
 
                   <ScrollArea className="flex-1 h-[430px] p-4 bg-zinc-50">
                     <div className="space-y-2 p-2">
                       {(messages || []).map((m: any) => {
+                        if (m.by === "system" || m.type === "system") {
+                          return (
+                            <div key={m.id} className="flex justify-center py-1">
+                              <span className="text-[11px] bg-zinc-200 text-zinc-700 rounded-full px-3 py-1 text-center">{m.text}</span>
+                            </div>
+                          );
+                        }
                         const out = m.direction === "out";
                         return (
                           <div key={m.id} className={`flex ${out ? "justify-start" : "justify-end"}`}>
@@ -493,6 +582,61 @@ export default function AdminWhatsApp() {
               )}
             </Card>
           </div>
+
+          {/* نافذة إغلاق المحادثة وتقييمها */}
+          <Dialog open={closeOpen} onOpenChange={setCloseOpen}>
+            <DialogContent dir="rtl" className="rounded-2xl">
+              <DialogHeader>
+                <DialogTitle>{closeMode ? "إغلاق المحادثة وتقييمها" : "إضافة تقييم"}</DialogTitle>
+                <DialogDescription>
+                  {closeMode
+                    ? "التقييم بيتسجل على المحادثة، والبوت بيقف فيها. أول رسالة جديدة من العميل بتفتح محادثة جديدة."
+                    : "التقييم بيتسجل على المحادثة من غير ما تغيّر حالتها."}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-1">
+                  <div className="text-sm font-bold">تقييم المحادثة</div>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setCloseStars(n === closeStars ? 0 : n)}
+                        className="p-1"
+                        aria-label={`${n} نجوم`}
+                      >
+                        <Star size={28} className={n <= closeStars ? "fill-yellow-400 text-yellow-400" : "text-zinc-300"} />
+                      </button>
+                    ))}
+                    <span className="text-xs text-muted-foreground mr-2">{closeStars ? `${closeStars}/5` : "بدون نجوم"}</span>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-sm font-bold">ملاحظة / تعليق</div>
+                  <Textarea
+                    value={closeNote}
+                    onChange={(e) => setCloseNote(e.target.value)}
+                    placeholder="ملاحظة من العميل أو منك على المحادثة (اختياري)"
+                    className="rounded-xl min-h-[90px]"
+                  />
+                </div>
+                {closeMode && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={closeAsk} onChange={(e) => setCloseAsk(e.target.checked)} className="h-4 w-4" />
+                    اطلب من العميل تقييم على واتساب (ردّه بيتسجل تلقائي)
+                  </label>
+                )}
+              </div>
+              <DialogFooter className="gap-2">
+                <Button variant="outline" className="rounded-xl" onClick={() => setCloseOpen(false)} disabled={closing}>إلغاء</Button>
+                <Button className="rounded-xl gap-2" onClick={submitClose} disabled={closing}>
+                  {closing ? <Loader2 className="animate-spin" size={16} /> : <CheckCircle2 size={16} />}
+                  {closeMode ? "إغلاق وتقييم" : "حفظ التقييم"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
 
         {/* ================= إعدادات البوت ================= */}
